@@ -19,16 +19,17 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useDeleteProduct, useProducts, useSetProductActive, useStock } from "@/features/catalog";
-import { useCan, useRole } from "@/store/useSessionStore";
+import { useActiveDistributorId, useRole } from "@/store/useSessionStore";
 import { CATEGORIES } from "@/services/seed/catalog";
 import { normalizePersian, toFaNum } from "@/lib/format";
+import { legacyCatalogImage } from "@/catalogOffer/offer";
 import { paths } from "@/routes/paths";
 import type { Product } from "@/types";
 
 export default function ProductsPage() {
   const navigate = useNavigate();
-  const canManage = useCan("products.manage");
   const role = useRole();
+  const activeDistributorId = useActiveDistributorId();
   const canWrite = role === "super_admin" || role === "distributor_admin";
   const { data: products, isLoading } = useProducts();
   const { data: stock } = useStock();
@@ -37,7 +38,15 @@ export default function ProductsPage() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [status, setStatus] = useState("all");
-  const [deleting, setDeleting] = useState<Product | null>(null);
+  const [pending, setPending] = useState<null | {
+    kind: "deactivate" | "archive" | "offer";
+    product: Product;
+    idempotencyKey: string;
+  }>(null);
+  const owns = (p: Product) => role === "distributor_admin" && p.ownerDistributorId === activeDistributorId;
+  const globalForDa = (p: Product) => role === "distributor_admin" && !p.ownerDistributorId;
+  const ask = (kind: "deactivate" | "archive" | "offer", product: Product) =>
+    setPending({ kind, product, idempotencyKey: crypto.randomUUID() });
 
   const availability = useMemo(() => {
     const map = new Map<string, number>();
@@ -63,12 +72,18 @@ export default function ProductsPage() {
         header: "کالا",
         cell: ({ row }) => (
           <div className="flex items-center gap-3">
-            <img
-              src={row.original.img}
-              alt=""
-              className="size-10 shrink-0 rounded-lg bg-fill object-cover"
-              loading="lazy"
-            />
+            {legacyCatalogImage(row.original.img) ? (
+              <img
+                src={legacyCatalogImage(row.original.img)!}
+                alt=""
+                className="size-10 shrink-0 rounded-lg bg-fill object-cover"
+                loading="lazy"
+              />
+            ) : (
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-fill text-center text-[10px] leading-3 text-label-tertiary">
+                بدون تصویر
+              </span>
+            )}
             <div className="min-w-0">
               <Link
                 to={paths.product(row.original.id)}
@@ -126,15 +141,24 @@ export default function ProductsPage() {
         accessorKey: "active",
         header: "فعال",
         enableSorting: false,
-        cell: ({ row }) => (
-          <Switch
-            checked={row.original.active}
-            disabled={!canManage}
-            onCheckedChange={(v) => setActive.mutate({ id: row.original.id, active: v })}
-            onClick={(e) => e.stopPropagation()}
-            aria-label="فعال"
-          />
-        ),
+        cell: ({ row }) => {
+          const offerOn = stock?.some(
+            (s) => s.productId === row.original.id && s.distributorId === activeDistributorId && s.available,
+          );
+          const checked = globalForDa(row.original) ? Boolean(offerOn) : row.original.active;
+          return (
+            <Switch
+              checked={checked}
+              disabled={!canWrite}
+              onCheckedChange={(v) => {
+                if (!v) ask("deactivate", row.original);
+                else setActive.mutate({ id: row.original.id, active: true, idempotencyKey: crypto.randomUUID() });
+              }}
+              onClick={(e) => e.stopPropagation()}
+              aria-label="فعال"
+            />
+          );
+        },
       },
       {
         id: "actions",
@@ -150,17 +174,23 @@ export default function ProductsPage() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
               <DropdownMenuItem onSelect={() => navigate(paths.product(row.original.id))}>
-                {canManage ? "ویرایش" : "مشاهده"}
+                {role === "super_admin" || owns(row.original) ? "ویرایش" : "مشاهده"}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => navigate(`${paths.stock}?product=${row.original.id}`)}>
                 موجودی در پخش‌ها
               </DropdownMenuItem>
-              {canManage ? (
+              {canWrite ? (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem destructive onSelect={() => setDeleting(row.original)}>
-                    <Trash2 /> حذف
-                  </DropdownMenuItem>
+                  {globalForDa(row.original) ? (
+                    <DropdownMenuItem destructive onSelect={() => ask("offer", row.original)}>
+                      <Trash2 /> حذف از لیست من
+                    </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem destructive onSelect={() => ask("archive", row.original)}>
+                      <Trash2 /> بایگانی
+                    </DropdownMenuItem>
+                  )}
                 </>
               ) : null}
             </DropdownMenuContent>
@@ -168,7 +198,7 @@ export default function ProductsPage() {
         ),
       },
     ],
-    [availability, canManage, navigate, setActive],
+    [availability, activeDistributorId, canWrite, globalForDa, navigate, owns, role, setActive],
   );
 
   return (
@@ -222,16 +252,43 @@ export default function ProductsPage() {
         }
       />
       <ConfirmDialog
-        open={Boolean(deleting)}
-        onOpenChange={(v) => !v && setDeleting(null)}
-        title="حذف محصول"
-        description={`«${deleting?.name}» از کاتالوگ و موجودی همه شرکت‌های پخش حذف می‌شود. سفارش‌های قبلی تغییری نمی‌کنند.`}
-        confirmLabel="حذف"
+        open={Boolean(pending)}
+        onOpenChange={(v) => !v && setPending(null)}
+        title={
+          pending?.kind === "deactivate"
+            ? "غیرفعال کردن"
+            : pending?.kind === "offer"
+              ? "حذف از لیست من"
+              : "بایگانی محصول"
+        }
+        description={
+          pending
+            ? pending.kind === "deactivate"
+              ? globalForDa(pending.product)
+                ? `پیشنهاد «${pending.product.name}» فقط در لیست شما غیرفعال می‌شود.`
+                : `«${pending.product.name}» موقتاً غیرفعال می‌شود و در فروشگاه دیده نمی‌شود.`
+              : pending.kind === "offer"
+                ? `«${pending.product.name}» از لیست شما حذف می‌شود. کالای سراسری برای دیگران می‌ماند.`
+                : `«${pending.product.name}» بایگانی می‌شود. سفارش‌های قبلی می‌مانند.`
+            : ""
+        }
+        confirmLabel={
+          pending?.kind === "deactivate" ? "غیرفعال کردن" : pending?.kind === "offer" ? "حذف از لیست من" : "بایگانی"
+        }
         destructive
-        loading={remove.isPending}
+        loading={remove.isPending || setActive.isPending}
         onConfirm={async () => {
-          if (deleting) await remove.mutateAsync(deleting.id);
-          setDeleting(null);
+          if (!pending) return;
+          if (pending.kind === "deactivate") {
+            await setActive.mutateAsync({
+              id: pending.product.id,
+              active: false,
+              idempotencyKey: pending.idempotencyKey,
+            });
+          } else {
+            await remove.mutateAsync({ id: pending.product.id, idempotencyKey: pending.idempotencyKey });
+          }
+          setPending(null);
         }}
       />
     </>

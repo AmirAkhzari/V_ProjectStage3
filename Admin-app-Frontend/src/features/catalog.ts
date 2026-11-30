@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/services/client";
-import type { ProductWrite } from "@/services/api";
-import type { Distributor, Product, StockEntry } from "@/types";
+import type { AddToListInput, ProductWrite } from "@/services/api";
+import { createId } from "@/lib/format";
+import type { Distributor, StockEntry } from "@/types";
 import { keys, useScopeKey } from "./keys";
 
 export function useProducts() {
@@ -37,29 +38,46 @@ export function useSaveProduct() {
 export function useSetProductActive() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, active }: { id: string; active: boolean }) => api.setProductActive(id, active),
-    onMutate: async ({ id, active }) => {
-      await qc.cancelQueries({ queryKey: keys.products() });
-      const prev = qc.getQueryData<Product[]>(keys.products());
-      qc.setQueryData<Product[]>(keys.products(), (old) => old?.map((p) => (p.id === id ? { ...p, active } : p)));
-      return { prev };
+    mutationFn: ({ id, active, idempotencyKey }: { id: string; active: boolean; idempotencyKey: string }) =>
+      api.setProductActive(id, active, idempotencyKey),
+    retry: false,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.products() });
+      void qc.invalidateQueries({ queryKey: ["stock"] });
     },
-    onError: (_e, _v, ctx) => {
-      if (ctx?.prev) qc.setQueryData(keys.products(), ctx.prev);
-      toast.error("خطا در به‌روزرسانی");
-    },
-    onSettled: () => void qc.invalidateQueries({ queryKey: keys.products() }),
   });
 }
 
 export function useDeleteProduct() {
   const qc = useQueryClient();
+  const undo = useUndoArchive();
   return useMutation({
-    mutationFn: (id: string) => api.deleteProduct(id),
-    onSuccess: () => {
+    mutationFn: ({ id, idempotencyKey }: { id: string; idempotencyKey: string }) =>
+      api.deleteProduct(id, idempotencyKey),
+    retry: false,
+    onSuccess: (result, vars) => {
       void qc.invalidateQueries({ queryKey: keys.products() });
       void qc.invalidateQueries({ queryKey: ["stock"] });
-      toast.success("محصول حذف شد");
+      if (result.kind === "archived") {
+        toast.success("بایگانی شد", {
+          action: {
+            label: "بازگردانی",
+            onClick: () => undo.mutate({ id: vars.id, idempotencyKey: createId("idem") }),
+          },
+        });
+      } else toast.success("از لیست شما حذف شد");
+    },
+  });
+}
+
+export function useUndoArchive() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, idempotencyKey }: { id: string; idempotencyKey: string }) => api.undoArchive(id, idempotencyKey),
+    retry: false,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.products() });
+      toast.success("محصول بازگردانده شد");
     },
   });
 }
@@ -96,6 +114,18 @@ export function useUpdateStock() {
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["stock"] });
       void qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
+}
+
+export function useAddToMyList() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: AddToListInput) => api.addToMyList(input),
+    retry: false,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["stock"] });
+      toast.success("به لیست شما اضافه شد");
     },
   });
 }

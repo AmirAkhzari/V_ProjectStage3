@@ -28,6 +28,7 @@ import type {
 } from "@/types";
 import { PRO_MONTHLY_PRICE } from "@/types";
 import type {
+  AddToListInput,
   AdminApi,
   ApiError,
   ApiOk,
@@ -38,9 +39,9 @@ import type {
   Scope,
   SubscriptionFilters,
 } from "./api";
-import { notFoundError } from "@/lib/adminError";
 import { apiFetch, readBundle, writeBundle, writeScope } from "./http";
 import { ROLE_LABELS } from "@/lib/permissions";
+import { notFoundError, unavailableError } from "@/lib/adminError";
 
 /** Drops image URLs and any caller-supplied owner. The v1.2 contract has neither. */
 export function productWriteBody(product: ProductWrite & { img?: string }) {
@@ -331,7 +332,8 @@ export const httpApi: AdminApi = {
   },
 
   async saveProduct(product: ProductWrite) {
-    if (readBundle()?.session.staff.role === "distributor_admin") throw notFoundError();
+    const role = readBundle()?.session.staff.role;
+    if (role === "distributor_admin") throw notFoundError();
     const body = productWriteBody(product);
     const headers = product.idempotencyKey ? { "Idempotency-Key": product.idempotencyKey } : undefined;
     const row = product.id
@@ -340,12 +342,43 @@ export const httpApi: AdminApi = {
     return mapProduct(row);
   },
 
-  async setProductActive(id, active) {
-    await apiFetch(`/admin/products/${id}`, { method: "PATCH", json: { active } });
+  async addToMyList(input: AddToListInput): Promise<StockEntry> {
+    void input;
+    throw unavailableError();
   },
 
-  async deleteProduct(id) {
-    await apiFetch(`/admin/products/${id}`, { method: "DELETE" });
+  async setProductActive(id, active, idempotencyKey) {
+    void idempotencyKey;
+    if (readBundle()?.session.staff.role === "distributor_admin") throw notFoundError();
+    await apiFetch(`/admin/products/${id}`, { method: "PATCH", json: { active } });
+    return { scope: "product" as const };
+  },
+
+  async deleteProduct(id, idempotencyKey) {
+    void id;
+    void idempotencyKey;
+    throw unavailableError();
+  },
+
+  async undoArchive(id, idempotencyKey) {
+    void id;
+    void idempotencyKey;
+    throw unavailableError();
+  },
+
+  async shopProducts(distributorId) {
+    void distributorId;
+    throw unavailableError();
+  },
+
+  async shopOrder(distributorId, productId) {
+    void distributorId;
+    void productId;
+    throw unavailableError();
+  },
+
+  async getCatalogAudit() {
+    return [];
   },
 
   async getStock() {
