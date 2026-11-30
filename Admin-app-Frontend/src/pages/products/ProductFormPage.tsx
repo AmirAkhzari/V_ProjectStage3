@@ -267,7 +267,12 @@ function ProductEditor({ id }: { id?: string }) {
             </CardHeader>
             <CardContent className="grid gap-3">
               {(isSa || isDa) && product ? (
-                <ImageUpload key={product.id} productId={product.id} legacy={shownImage} />
+                <>
+                  {isDa && !product.ownerDistributorId ? (
+                    <p className="text-[12px] text-label-secondary">فقط برای لیست شما</p>
+                  ) : null}
+                  <ImageUpload key={product.id} productId={product.id} legacy={shownImage} />
+                </>
               ) : (
                 <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-fill">
                   {shownImage ? (
