@@ -15,6 +15,7 @@ import { useSessionStore } from "@/store/useSessionStore";
 import { SEED_PRODUCTS } from "@/services/seed/catalog";
 import ProductFormPage from "@/pages/products/ProductFormPage";
 import ProductsPage from "@/pages/products/ProductsPage";
+import StockPage from "@/pages/stock/StockPage";
 import { shopOrder, shopProducts } from "./shopPreview";
 import { useIdempotencyKey } from "./idempotency";
 import { assertProductionMockOff } from "./mockGate";
@@ -363,6 +364,27 @@ describe("admin offer slice", () => {
     expect(screen.queryByLabelText("آدرس تصویر")).toBeNull();
     expect(screen.getByText("بدون تصویر")).toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain("/images/dairy/");
+  });
+
+  it("shows add-to-list only for the distributor admin", async () => {
+    await asDistributor();
+    shell(
+      <MemoryRouter>
+        <StockPage />
+      </MemoryRouter>,
+    );
+    expect((await screen.findAllByRole("button", { name: "افزودن به لیست من" })).length).toBeGreaterThan(0);
+    cleanup();
+    const sa = await mockApi.loginDemo("super_admin");
+    mockApi.setScope({ distributorId: null });
+    useSessionStore.getState().setSession(sa.data);
+    shell(
+      <MemoryRouter>
+        <StockPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("موجودی و قیمت")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "افزودن به لیست من" })).toBeNull();
   });
 
   it("keeps a distributor inside its own products", async () => {
