@@ -28,4 +28,5 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - run: VITE_API_MODE=http pnpm build
       - run: pnpm check:admin-offer-bundle

@@ -1,3 +1,8 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import {
@@ -34,7 +39,45 @@ describe("admin offer guards", () => {
 
   it("fails a production build when the media mock flag is on", () => {
     expect(() => assertProductionMockOff("build", "production", "1")).toThrow(/VITE_ADMIN_MEDIA_MOCK/);
+    expect(() => assertProductionMockOff("build", "development", undefined)).toThrow(/VITE_ADMIN_MEDIA_MOCK/);
+    expect(() => assertProductionMockOff("build", "production", undefined, true)).toThrow(/VITE_ADMIN_MEDIA_MOCK/);
+    expect(() => assertProductionMockOff("build", "production", undefined, false)).not.toThrow();
     expect(() => assertProductionMockOff("serve", "development", "1")).not.toThrow();
+  });
+
+  it("fails the bundle scan when a dist fixture contains a catalog mock token", () => {
+    const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "admin-mock-"));
+    const scan = () => execFileSync("node", ["scripts/assert-no-admin-offer-mock.mjs", dir], { cwd: appRoot });
+    fs.writeFileSync(path.join(dir, "app.js"), `const key = "visitor-admin:db:v1";`);
+    expect(scan).toThrow(/leaked/);
+    fs.writeFileSync(path.join(dir, "app.js"), ADMIN_OFFER_MOCK_MARKER);
+    expect(scan).toThrow(/leaked/);
+  });
+
+  it("treats an apiFetch error that only carries status as a typed failure", async () => {
+    const logout = vi.fn(async () => undefined);
+    const redirect = vi.fn();
+    const cleaned = vi.fn();
+    registerAdminErrorCleaner(cleaned);
+    const now = Date.parse("2026-11-30T12:00:00.000Z");
+    const notice = await handleAdminError(Object.assign(new Error("leak-token"), { status: 401 }), {
+      logout,
+      redirect,
+      now,
+    });
+    expect(logout).toHaveBeenCalledTimes(1);
+    expect(cleaned).toHaveBeenCalledTimes(1);
+    expect(redirect).toHaveBeenCalledWith("/login");
+    expect(notice.message).not.toContain("leak");
+    const limited = await handleAdminError(Object.assign(new Error("raw"), { status: 429, retryAfter: "12" }), {
+      logout,
+      redirect,
+      now,
+    });
+    expect(limited.autoRetry).toBe(false);
+    expect(limited.retryAt).toBe(now + 12_000);
+    expect(submitBlocked(limited, now)).toBe(true);
   });
 
   it("re-auths once on 401, clears caches, and never auto-retries 429", async () => {

@@ -52,6 +52,7 @@ import {
   SEED_SUBSCRIPTIONS,
   SEED_WALLETS,
 } from "./seed/orders";
+import { ADMIN_OFFER_MOCK_MARKER } from "@/catalogOffer/mockMarker";
 import { ROLE_LABELS, ROLE_PERMISSIONS } from "@/lib/permissions";
 import { canTransition, ORDER_STATUS_LABELS } from "@/lib/orderStatus";
 import { createId, normalizePersian } from "@/lib/format";
@@ -1366,3 +1367,6 @@ export const mockApi: AdminApi = {
     writeDb(db);
   },
 };
+
+// Runtime reference so a build that still ships this module keeps the marker for the bundle scan.
+Object.defineProperty(mockApi, "catalogMockMarker", { value: ADMIN_OFFER_MOCK_MARKER });

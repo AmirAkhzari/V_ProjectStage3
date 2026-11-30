@@ -83,6 +83,16 @@ export function submitBlocked(notice: AdminNotice | null, now: number) {
   return notice.retryAt > now;
 }
 
+/** ApiClientError and the plain Error shape apiFetch used to throw. */
+export function readHttpFailure(err: unknown): { status?: number; retryAfter?: string | null } {
+  if (!err || typeof err !== "object") return {};
+  const row = err as { status?: unknown; retryAfter?: unknown };
+  return {
+    status: typeof row.status === "number" ? row.status : undefined,
+    retryAfter: typeof row.retryAfter === "string" ? row.retryAfter : null,
+  };
+}
+
 export function publicError(err: ApiClientError) {
   return { status: err.status, code: err.code, message: err.message };
 }
@@ -91,9 +101,10 @@ export async function handleAdminError(
   err: unknown,
   deps: { logout: () => Promise<void> | void; redirect: (path: string) => void; now?: number },
 ): Promise<AdminNotice> {
-  const status = err instanceof ApiClientError ? err.status : undefined;
+  const failure = readHttpFailure(err);
+  const status = failure.status;
   const now = deps.now ?? Date.now();
-  const retryAt = parseRetryAfter(err instanceof ApiClientError ? err.retryAfter : null, now);
+  const retryAt = parseRetryAfter(failure.retryAfter, now);
   const message = (status != null && STATUS_MESSAGE[status]) || GENERIC;
   if (status === 401) {
     if (!reauthStarted) {

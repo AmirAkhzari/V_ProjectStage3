@@ -37,6 +37,7 @@ function adminMockGate(): Plugin {
         config.command,
         config.mode,
         config.env.VITE_ADMIN_MEDIA_MOCK ?? process.env.VITE_ADMIN_MEDIA_MOCK,
+        config.command === "build" && !config.isProduction,
       );
     },
   };
