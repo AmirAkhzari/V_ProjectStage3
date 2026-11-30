@@ -149,7 +149,7 @@ export const mediaMock: MediaApi = {
     const pending =
       latest && latest.status !== "approved" ? { status: latest.status, reason: latest.reason } : undefined;
     if (!latest && !live) return null;
-    return { status: latest?.status ?? "approved", reason: latest?.reason, url, live, pending };
+    return { live, pending };
   },
 
   async getReviewQueue() {

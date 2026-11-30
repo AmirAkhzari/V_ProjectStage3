@@ -169,7 +169,6 @@ describe("admin media", () => {
     await asRole("super_admin");
     await mediaMock.reject(second.uploadId, "<b>رد</b>");
     const state = await mediaMock.getEditorState(globalId);
-    expect(state?.status).toBe("rejected");
     expect(state?.pending?.status).toBe("rejected");
     expect(state?.live?.url).toBe(`https://upload.invalid/u/${created.uploadId}`);
     const audit = await mockApi.getCatalogAudit();
@@ -214,12 +213,12 @@ describe("admin media", () => {
     await expect(mediaMock.createUpload({ ...uploadInput, mime: "image/png" })).rejects.toMatchObject({ status: 422 });
     await mediaMock.putFile(created.putUrl, jpeg(), created.headers);
     await mediaMock.completeUpload(created.uploadId);
-    const approved = (await mediaMock.getEditorState(globalId))?.status;
+    const approved = (await mediaMock.getEditorState(globalId))?.live?.status;
     await expect(mediaMock.putFile(created.putUrl, jpeg(), created.headers)).rejects.toMatchObject({ status: 404 });
-    expect((await mediaMock.getEditorState(globalId))?.status).toBe(approved);
+    expect((await mediaMock.getEditorState(globalId))?.live?.status).toBe(approved);
     await asRole("distributor_admin");
     await expect(mediaMock.putFile(created.putUrl, jpeg(), created.headers)).rejects.toMatchObject({ status: 404 });
-    expect((await mediaMock.getEditorState(globalId))?.status).toBe("approved");
+    expect((await mediaMock.getEditorState(globalId))?.live?.status).toBe("approved");
     const cleared = mockApi.getSession();
     if (cleared) cleared.staff = { ...cleared.staff, distributorId: "" };
     await expect(mediaMock.completeUpload(created.uploadId)).rejects.toMatchObject({ status: 404 });
@@ -234,7 +233,7 @@ describe("admin media", () => {
     await expect(mediaMock.approve(pending.uploadId)).rejects.toMatchObject({ status: 404 });
     await expect(mediaMock.reject(pending.uploadId, "رد")).rejects.toMatchObject({ status: 404 });
     await expect(mediaMock.getReviewQueue()).rejects.toMatchObject({ status: 404 });
-    expect((await mediaMock.getEditorState(globalId))?.status).toBe("pending_review");
+    expect((await mediaMock.getEditorState(globalId))?.pending?.status).toBe("pending_review");
   });
 
   it("renders only an approved live image", async () => {
@@ -245,10 +244,14 @@ describe("admin media", () => {
           <ImageUpload
             productId={globalId}
             legacy={null}
-            api={{ ...mediaMock, getEditorState: async () => ({ status, url, pending: { status } }) }}
+            api={{
+              ...mediaMock,
+              getEditorState: async () => ({ url, pending: { status } }) as { pending: { status: string } },
+            }}
           />
         </MemoryRouter>,
       );
+      await waitFor(() => expect(screen.getByRole("status").textContent).not.toBe("بدون تصویر"));
       expect(screen.queryByRole("img")).toBeNull();
       view.unmount();
     }
@@ -259,7 +262,7 @@ describe("admin media", () => {
           legacy={null}
           api={{
             ...mediaMock,
-            getEditorState: async () => ({ status: "approved", live: { status: "approved", url } }),
+            getEditorState: async () => ({ live: { status: "approved" as const, url } }),
           }}
         />
       </MemoryRouter>,
