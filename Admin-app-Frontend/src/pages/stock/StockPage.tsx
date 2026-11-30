@@ -16,6 +16,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useDistributors, useProducts, useSetPriceMultiplier, useStock, useUpdateStock } from "@/features/catalog";
 import AddToListDialog from "@/pages/stock/AddToListDialog";
+import ImageUpload from "@/media/ImageUpload";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useCan, useIsDistributorAdmin } from "@/store/useSessionStore";
 import { CATEGORIES } from "@/services/seed/catalog";
 import { formatMultiplier, normalizePersian, toAsciiDigits, toFaNum } from "@/lib/format";
@@ -38,6 +40,7 @@ export default function StockPage() {
   const [category, setCategory] = useState("all");
   const [onlyLow, setOnlyLow] = useState(false);
   const [adding, setAdding] = useState<Product | null>(null);
+  const [imageId, setImageId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!distributorId && distributors?.length) setDistributorId(distributors[0].id);
@@ -284,6 +287,11 @@ export default function StockPage() {
                             افزودن به لیست من
                           </Button>
                         ) : null}
+                        {isDistributor && canManage && e.available ? (
+                          <Button type="button" size="sm" variant="ghost" onClick={() => setImageId(p.id)}>
+                            تصویر کالا
+                          </Button>
+                        ) : null}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -294,6 +302,16 @@ export default function StockPage() {
         )}
       </Card>
       {adding ? <AddToListDialog key={adding.id} product={adding} onClose={() => setAdding(null)} /> : null}
+      {imageId ? (
+        <Dialog open onOpenChange={(open) => !open && setImageId(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>تصویر کالا</DialogTitle>
+            </DialogHeader>
+            <ImageUpload key={imageId} productId={imageId} />
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </>
   );
 }

@@ -1,4 +1,8 @@
+import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { mockApi } from "@/services/mockApi";
 import { mediaMock } from "@/media/mock/mediaMock";
 import { ADMIN_MEDIA_MOCK_MARKER, solidPng } from "@/media/mock/fixtures";
@@ -8,6 +12,7 @@ import { putFile } from "@/media/put";
 import { displayImage, mediaLabel, plainReason } from "@/media/status";
 import { notFoundError, publicError } from "@/lib/adminError";
 import { httpMedia } from "@/media/api";
+import ImageUpload from "@/media/ImageUpload";
 import { SEED_PRODUCTS } from "@/services/seed/catalog";
 import { shopProducts } from "@/catalogOffer/shopPreview";
 
@@ -171,11 +176,27 @@ describe("admin media", () => {
     expect(JSON.stringify(audit)).not.toContain("0912");
   });
 
-  it("auto-approves a platform admin and leaves http media unavailable", async () => {
+  it("auto-approves a super admin and revokes the local preview", async () => {
     await asRole("super_admin");
     const created = await mediaMock.createUpload(uploadInput);
     await mediaMock.putFile(created.putUrl, jpeg(), created.headers);
     expect(await mediaMock.completeUpload(created.uploadId)).toEqual({ status: "approved" });
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    function Probe() {
+      useEffect(() => () => undefined, []);
+      return <ImageUpload productId={globalId} api={mediaMock} legacy={null} />;
+    }
+    const view = render(
+      <MemoryRouter>
+        <Probe />
+      </MemoryRouter>,
+    );
+    const input = document.querySelector("input[type=file]") as HTMLInputElement;
+    await userEvent.upload(input, jpeg());
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    view.unmount();
+    expect(revoke).toHaveBeenCalled();
     await expect(httpMedia.createUpload(uploadInput)).rejects.toMatchObject({ status: 503 });
   });
 
