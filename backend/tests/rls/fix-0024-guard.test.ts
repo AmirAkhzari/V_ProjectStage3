@@ -189,34 +189,37 @@ describe('FIX 0024 guard fails closed (Findings A and B)', () => {
   });
 
   it('4: a fresh install equals an upgrade from the 0023 state', async () => {
-    const db2 = await startPostgresWithRoles();
-    const owner2 = new pg.Pool({ connectionString: db2.ownerUrl });
-    attachPgTeardownGuard(owner2);
+    // Same database, sequentially: this install (through 0024) is the fresh reference.
+    const freshFn = await ownerPool.query<Row>(FN);
+    const freshTrigger = await ownerPool.query<{ def: string }>(TRIGGER);
+    let before: Row | undefined,
+      upgradedFn: Row | undefined,
+      upgradedTrigger: { def: string } | undefined;
     try {
-      await owner2.query(
+      await ownerPool.query(
         `DROP TRIGGER IF EXISTS shopkeepers_guard_self_write ON customers.shopkeepers;`,
       );
-      await owner2.query(tail0023);
-      const before = await owner2.query<Row>(FN);
-      await owner2.query(migration0024);
-      const freshFn = await ownerPool.query<Row>(FN);
-      const upgradedFn = await owner2.query<Row>(FN);
-      expect(upgradedFn.rows[0]).toEqual(freshFn.rows[0]);
-      const freshTrigger = await ownerPool.query<{ def: string }>(TRIGGER);
-      const upgradedTrigger = await owner2.query<{ def: string }>(TRIGGER);
-      expect(upgradedTrigger.rows[0]).toEqual(freshTrigger.rows[0]);
-      expect(before.rows[0]?.['prosrc_md5']).not.toBe(upgradedFn.rows[0]?.['prosrc_md5']);
-      expect(upgradedFn.rows[0]?.['prosecdef']).toBe(false);
-      expect(upgradedFn.rows[0]?.['proacl']).not.toBeNull();
-      expect(freshFn.rows[0]?.['proacl']).not.toBeNull();
-      const acl = await owner2.query<{ acl: string[] }>(`
-        SELECT COALESCE(ARRAY(SELECT unnest(p.proacl)::text), '{}') AS acl FROM pg_proc p
-        JOIN pg_namespace n ON n.oid = p.pronamespace
-        WHERE n.nspname = 'customers' AND p.proname = 'shopkeepers_guard_self_write'`);
-      expect((acl.rows[0]?.acl ?? []).filter((entry) => entry.startsWith('='))).toEqual([]);
+      await ownerPool.query(tail0023);
+      before = (await ownerPool.query<Row>(FN)).rows[0];
+      await ownerPool.query(migration0024);
+      upgradedFn = (await ownerPool.query<Row>(FN)).rows[0];
+      upgradedTrigger = (await ownerPool.query<{ def: string }>(TRIGGER)).rows[0];
     } finally {
-      await owner2.end();
-      await db2.postgres.stop();
+      // Whatever threw, leave the database in the 0024 state.
+      await ownerPool.query(migration0024);
     }
+    expect(upgradedFn).toEqual(freshFn.rows[0]);
+    expect(upgradedTrigger).toEqual(freshTrigger.rows[0]);
+    expect(before?.['prosrc_md5']).not.toBe(upgradedFn?.['prosrc_md5']);
+    expect(upgradedFn?.['prosecdef']).toBe(false);
+    expect(upgradedFn?.['proacl']).not.toBeNull();
+    expect(freshFn.rows[0]?.['proacl']).not.toBeNull();
+    const acl = await ownerPool.query<{ acl: string[] }>(`
+      SELECT COALESCE(ARRAY(SELECT unnest(p.proacl)::text), '{}') AS acl FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'customers' AND p.proname = 'shopkeepers_guard_self_write'`);
+    expect((acl.rows[0]?.acl ?? []).filter((entry) => entry.startsWith('='))).toEqual([]);
+    expect((await ownerPool.query<{ n: number }>(TRIGGER_COUNT)).rows[0]?.n).toBe(1);
+    await denyUnsetSubject();
   });
 });
