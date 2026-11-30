@@ -9,6 +9,7 @@ import { displayImage, mediaLabel, plainReason } from "@/media/status";
 import { notFoundError, publicError } from "@/lib/adminError";
 import { httpMedia } from "@/media/api";
 import { SEED_PRODUCTS } from "@/services/seed/catalog";
+import { shopProducts } from "@/catalogOffer/shopPreview";
 
 const idem = "0123456789abcdef";
 const globalId = SEED_PRODUCTS[0].id;
@@ -135,7 +136,7 @@ describe("admin media", () => {
 
   it("keeps a distributor upload pending and tenant scoped", async () => {
     await asRole("distributor_admin");
-    const before = (await mockApi.shopProducts("d2")).find((row) => row.id === globalId)?.img;
+    const before = (await shopProducts("d2")).find((row) => row.id === globalId)?.img;
     await expect(mediaMock.createUpload({ ...uploadInput, distributorId: "d1" })).rejects.toEqual(
       expect.objectContaining(publicError(notFoundError())),
     );
@@ -146,7 +147,7 @@ describe("admin media", () => {
     expect(JSON.stringify(created)).not.toContain("note.bin");
     await mediaMock.putFile(created.putUrl, jpeg(), created.headers);
     expect(await mediaMock.completeUpload(created.uploadId)).toEqual({ status: "pending_review" });
-    expect((await mockApi.shopProducts("d2")).find((row) => row.id === globalId)?.img).toBe(before);
+    expect((await shopProducts("d2")).find((row) => row.id === globalId)?.img).toBe(before);
     expect(localStorage.getItem("visitor-admin:db:v1") ?? "").not.toContain(ADMIN_MEDIA_MOCK_MARKER);
     await asRole("super_admin");
     const queue = await mediaMock.getReviewQueue();
@@ -154,13 +155,15 @@ describe("admin media", () => {
     await mediaMock.approve(created.uploadId);
     await asRole("distributor_admin");
     const second = await mediaMock.createUpload({ ...uploadInput, idempotencyKey: `${idem}b` });
+    await mediaMock.putFile(second.putUrl, jpeg(), second.headers);
     await mediaMock.completeUpload(second.uploadId);
-    expect((await mediaMock.getEditorState(globalId))?.url).toMatch(/^https:\/\/upload\.invalid\/u\/up_1$/);
+    expect((await mediaMock.getEditorState(globalId))?.live?.url).toBe(`https://upload.invalid/u/${created.uploadId}`);
     await asRole("super_admin");
     await mediaMock.reject(second.uploadId, "<b>رد</b>");
     const state = await mediaMock.getEditorState(globalId);
     expect(state?.status).toBe("rejected");
-    expect(state?.url).toMatch(/^https:\/\/upload\.invalid\/u\/up_1$/);
+    expect(state?.pending?.status).toBe("rejected");
+    expect(state?.live?.url).toBe(`https://upload.invalid/u/${created.uploadId}`);
     const audit = await mockApi.getCatalogAudit();
     expect(audit.some((row) => row.action === "upload")).toBe(true);
     expect(audit.some((row) => row.action === "approve")).toBe(true);
@@ -171,7 +174,40 @@ describe("admin media", () => {
   it("auto-approves a platform admin and leaves http media unavailable", async () => {
     await asRole("super_admin");
     const created = await mediaMock.createUpload(uploadInput);
+    await mediaMock.putFile(created.putUrl, jpeg(), created.headers);
     expect(await mediaMock.completeUpload(created.uploadId)).toEqual({ status: "approved" });
     await expect(httpMedia.createUpload(uploadInput)).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("refuses a put or a replay that does not match the open slot", async () => {
+    await asRole("super_admin");
+    const created = await mediaMock.createUpload(uploadInput);
+    const before = created.uploadId;
+    await expect(mediaMock.completeUpload(created.uploadId)).rejects.toMatchObject({ status: 404 });
+    expect(created.uploadId).toBe(before);
+    await expect(mediaMock.createUpload({ ...uploadInput, mime: "image/png" })).rejects.toMatchObject({ status: 422 });
+    await mediaMock.putFile(created.putUrl, jpeg(), created.headers);
+    await mediaMock.completeUpload(created.uploadId);
+    const approved = (await mediaMock.getEditorState(globalId))?.status;
+    await expect(mediaMock.putFile(created.putUrl, jpeg(), created.headers)).rejects.toMatchObject({ status: 404 });
+    expect((await mediaMock.getEditorState(globalId))?.status).toBe(approved);
+    await asRole("distributor_admin");
+    await expect(mediaMock.putFile(created.putUrl, jpeg(), created.headers)).rejects.toMatchObject({ status: 404 });
+    expect((await mediaMock.getEditorState(globalId))?.status).toBe("approved");
+    const cleared = mockApi.getSession();
+    if (cleared) cleared.staff = { ...cleared.staff, distributorId: "" };
+    await expect(mediaMock.completeUpload(created.uploadId)).rejects.toMatchObject({ status: 404 });
+    expect(await mediaMock.getEditorState(globalId)).toBeNull();
+    await asRole("distributor_admin");
+    const pending = await mediaMock.createUpload({ ...uploadInput, idempotencyKey: `${idem}c` });
+    await mediaMock.putFile(pending.putUrl, jpeg(), pending.headers);
+    await mediaMock.completeUpload(pending.uploadId);
+    await asRole("super_admin");
+    const reviewer = mockApi.getSession();
+    if (reviewer) reviewer.permissions = reviewer.permissions.filter((item) => item !== "products.manage");
+    await expect(mediaMock.approve(pending.uploadId)).rejects.toMatchObject({ status: 404 });
+    await expect(mediaMock.reject(pending.uploadId, "رد")).rejects.toMatchObject({ status: 404 });
+    await expect(mediaMock.getReviewQueue()).rejects.toMatchObject({ status: 404 });
+    expect((await mediaMock.getEditorState(globalId))?.status).toBe("pending_review");
   });
 });

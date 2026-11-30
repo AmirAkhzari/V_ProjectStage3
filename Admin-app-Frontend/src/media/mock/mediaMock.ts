@@ -6,6 +6,7 @@ import { MEDIA_LIMITS } from "@/media/limits";
 import { setLiveImageReader } from "@/media/live";
 import { approvedHttps } from "@/media/status";
 import { putFile as transmit } from "@/media/put";
+import { ADMIN_MEDIA_MOCK_MARKER } from "@/media/mock/fixtures";
 import { mockApi, recordMediaAudit, registerMediaReset } from "@/services/mockApi";
 
 type Slot = {
@@ -20,7 +21,7 @@ type Slot = {
 
 const slots = new Map<string, Slot>();
 const liveKey = new Map<string, string>();
-const created = new Map<string, string>();
+const created = new Map<string, { id: string; mime: string; bytes: number }>();
 
 function reset() {
   slots.clear();
@@ -49,7 +50,13 @@ function session(): AdminSession {
 }
 
 function canTouch(current: AdminSession, slot: Slot) {
-  return current.staff.role === "super_admin" || slot.tenantId === current.staff.distributorId;
+  if (current.staff.role === "super_admin") return true;
+  const tenant = current.staff.distributorId;
+  return current.staff.role === "distributor_admin" && Boolean(tenant) && slot.tenantId === tenant;
+}
+
+function canReview(current: AdminSession) {
+  return current.staff.role === "super_admin" && current.permissions.includes("products.manage");
 }
 
 setLiveImageReader(liveOf);
@@ -66,11 +73,14 @@ export const mediaMock: MediaApi = {
       throw notFoundError();
     }
     const idem = `${current.staff.id}:${assertIdempotencyKey(input.idempotencyKey)}`;
-    const replayId = created.get(idem);
-    if (replayId && slots.get(replayId)) {
+    const prior = created.get(idem);
+    if (prior) {
+      const existing = slots.get(prior.id);
+      if (!existing || prior.mime !== input.mime || prior.bytes !== input.bytes || existing.status !== "uploading")
+        throw validationError();
       return {
-        uploadId: replayId,
-        putUrl: `https://upload.invalid/u/${replayId}`,
+        uploadId: prior.id,
+        putUrl: `https://upload.invalid/u/${prior.id}`,
         headers: { "Content-Type": input.mime },
       };
     }
@@ -87,7 +97,7 @@ export const mediaMock: MediaApi = {
     const scope = editScope(current, product);
     if (scope === "none") throw notFoundError();
     const slot: Slot = {
-      uploadId: `up_${slots.size + 1}`,
+      uploadId: `up_${crypto.randomUUID()}`,
       productId: product.id,
       tenantId: scope === "offer" ? (current.staff.distributorId ?? null) : productOwner(product),
       kind: scope === "offer" ? "offer" : "master",
@@ -95,7 +105,7 @@ export const mediaMock: MediaApi = {
     };
     if (slot.kind === "offer" && !slot.tenantId) throw notFoundError();
     slots.set(slot.uploadId, slot);
-    created.set(idem, slot.uploadId);
+    created.set(idem, { id: slot.uploadId, mime: input.mime, bytes: input.bytes });
     recordMediaAudit("upload", slot.uploadId);
     return {
       uploadId: slot.uploadId,
@@ -105,6 +115,8 @@ export const mediaMock: MediaApi = {
   },
 
   async putFile(putUrl, file, headers) {
+    const slot = slots.get(new URL(putUrl).pathname.split("/").pop() ?? "");
+    if (!slot || !canTouch(session(), slot) || slot.status !== "uploading") throw notFoundError();
     const seen: string[] = [];
     await transmit(putUrl, file, headers, {
       allowOrigins: ["https://upload.invalid"],
@@ -115,17 +127,13 @@ export const mediaMock: MediaApi = {
         return new Response(null, { status: 200 });
       },
     });
-    const slot = slots.get(new URL(putUrl).pathname.split("/").pop() ?? "");
-    if (!slot) throw notFoundError();
     slot.status = "processing";
   },
 
   async completeUpload(uploadId) {
     const current = session();
     const slot = slots.get(uploadId);
-    if (!slot || !canTouch(current, slot)) throw notFoundError();
-    if (slot.status === "approved" || slot.status === "pending_review" || slot.status === "rejected")
-      return { status: slot.status };
+    if (!slot || !canTouch(current, slot) || slot.status !== "processing") throw notFoundError();
     if (current.staff.role === "super_admin") publish(slot);
     else slot.status = "pending_review";
     return { status: slot.status };
@@ -135,14 +143,18 @@ export const mediaMock: MediaApi = {
     const current = session();
     const own = current.staff.distributorId ?? null;
     const latest = [...slots.values()].filter((slot) => slot.productId === productId && canTouch(current, slot)).at(-1);
+    if (current.staff.role === "distributor_admin" && !own) return null;
     const url = liveOf(productId, latest?.kind === "offer" ? latest.tenantId : own) ?? undefined;
-    if (!latest) return url ? { status: "approved", url } : null;
-    return { status: latest.status, reason: latest.reason, url };
+    const live = url ? { status: "approved" as const, url } : undefined;
+    const pending =
+      latest && latest.status !== "approved" ? { status: latest.status, reason: latest.reason } : undefined;
+    if (!latest && !live) return null;
+    return { status: latest?.status ?? "approved", reason: latest?.reason, url, live, pending };
   },
 
   async getReviewQueue() {
     const current = session();
-    if (current.staff.role !== "super_admin" || !current.permissions.includes("products.manage")) throw notFoundError();
+    if (!canReview(current)) throw notFoundError();
     return [...slots.values()]
       .filter((slot) => slot.status === "pending_review")
       .map((slot) => ({
@@ -156,7 +168,7 @@ export const mediaMock: MediaApi = {
 
   async approve(uploadId) {
     const current = session();
-    if (current.staff.role !== "super_admin") throw notFoundError();
+    if (!canReview(current)) throw notFoundError();
     const slot = slots.get(uploadId);
     if (!slot || slot.status !== "pending_review") throw notFoundError();
     publish(slot);
@@ -165,7 +177,7 @@ export const mediaMock: MediaApi = {
 
   async reject(uploadId, reason) {
     const current = session();
-    if (current.staff.role !== "super_admin") throw notFoundError();
+    if (!canReview(current)) throw notFoundError();
     const slot = slots.get(uploadId);
     if (!slot || slot.status !== "pending_review") throw notFoundError();
     slot.status = "rejected";
@@ -173,3 +185,5 @@ export const mediaMock: MediaApi = {
     recordMediaAudit("reject", uploadId);
   },
 };
+
+Object.defineProperty(mediaMock, "marker", { value: ADMIN_MEDIA_MOCK_MARKER });

@@ -10,7 +10,13 @@ export type CreateUploadInput = {
   idempotencyKey: string;
 };
 
-export type EditorState = { status: string; reason?: string; url?: string } | null;
+export type EditorState = {
+  status: string;
+  reason?: string;
+  url?: string;
+  live?: { status: "approved"; url: string };
+  pending?: { status: string; reason?: string };
+} | null;
 export type ReviewItem = {
   uploadId: string;
   productId: string;
