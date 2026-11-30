@@ -16,6 +16,7 @@ interface Snapshot {
   columnGrants: string[];
   triggers: string[];
   guardFunction: string[];
+  rls: string[];
 }
 
 const SYSTEM_SCHEMAS = `('pg_catalog', 'information_schema')`;
@@ -42,12 +43,12 @@ describe('PR1b golden snapshot: 0024 policies, grants, triggers', () => {
            JOIN pg_namespace n ON n.oid = c.relnamespace
            CROSS JOIN LATERAL aclexplode(c.relacl) a
           WHERE n.nspname NOT IN ${SYSTEM_SCHEMAS} AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+            AND a.grantee <> c.relowner
        )
        SELECT schema, table_name, grantee,
               string_agg(privilege_type || CASE WHEN is_grantable THEN '*' ELSE '' END, ','
                          ORDER BY privilege_type) AS privileges
          FROM grants
-        WHERE grantee IN ('vproject_app', 'vproject_identity', 'vproject_worker', 'PUBLIC')
         GROUP BY schema, table_name, grantee
         ORDER BY schema, table_name, grantee`,
     );
@@ -62,12 +63,12 @@ describe('PR1b golden snapshot: 0024 policies, grants, triggers', () => {
            CROSS JOIN LATERAL aclexplode(att.attacl) a
           WHERE n.nspname NOT IN ${SYSTEM_SCHEMAS} AND c.relkind = 'r'
             AND att.attnum > 0 AND NOT att.attisdropped
+            AND a.grantee <> c.relowner
        )
        SELECT schema, table_name, column_name, grantee,
               string_agg(privilege_type || CASE WHEN is_grantable THEN '*' ELSE '' END, ','
                          ORDER BY privilege_type) AS privileges
          FROM grants
-        WHERE grantee IN ('vproject_app', 'vproject_identity', 'vproject_worker', 'PUBLIC')
         GROUP BY schema, table_name, column_name, grantee
         ORDER BY schema, table_name, column_name, grantee`,
     );
@@ -81,6 +82,15 @@ describe('PR1b golden snapshot: 0024 policies, grants, triggers', () => {
          JOIN pg_proc p ON p.oid = t.tgfoid
         WHERE NOT t.tgisinternal AND n.nspname NOT IN ${SYSTEM_SCHEMAS}
         ORDER BY n.nspname, c.relname, t.tgname`,
+    );
+    const rls = await ownerPool.query<Record<string, string | boolean | null>>(
+      `SELECT n.nspname AS schema, c.relname AS table_name,
+              c.relrowsecurity, c.relforcerowsecurity
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname NOT IN ${SYSTEM_SCHEMAS} AND n.nspname NOT LIKE 'pg\\_%'
+          AND c.relkind IN ('r', 'p')
+        ORDER BY n.nspname, c.relname`,
     );
     const guardFunction = await ownerPool.query<Record<string, string | boolean | null>>(
       `SELECT n.nspname AS schema, p.proname, p.prosecdef,
@@ -142,25 +152,30 @@ describe('PR1b golden snapshot: 0024 policies, grants, triggers', () => {
           row['prosrc'],
         ),
       ),
+      rls: rls.rows.map((row) =>
+        line(row['schema'], row['table_name'], row['relrowsecurity'], row['relforcerowsecurity']),
+      ),
     };
   };
 
-  const canUpdateShopkeepers = async (role: string): Promise<boolean> => {
-    const grantee = `CASE WHEN $1 = 'PUBLIC' THEN 0 ELSE (SELECT oid FROM pg_roles WHERE rolname = $1) END`;
-    const result = await ownerPool.query<{ allowed: boolean }>(
-      `SELECT EXISTS (
-         SELECT 1 FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
-          WHERE c.oid = 'customers.shopkeepers'::regclass
-            AND a.privilege_type = 'UPDATE' AND a.grantee = ${grantee}
-       ) OR EXISTS (
-         SELECT 1 FROM pg_attribute att CROSS JOIN LATERAL aclexplode(att.attacl) a
-          WHERE att.attrelid = 'customers.shopkeepers'::regclass
-            AND att.attnum > 0 AND NOT att.attisdropped
-            AND a.privilege_type = 'UPDATE' AND a.grantee = ${grantee}
-       ) AS allowed`,
-      [role],
+  /** Every grantee, by role name (PUBLIC for grantee 0), that holds UPDATE on customers.shopkeepers at table or column level. The relation owner is excluded by OID: owner rights are expected and its name differs between local and CI. */
+  const updateHolders = async (): Promise<string[]> => {
+    const result = await ownerPool.query<{ grantee: string }>(
+      `SELECT DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee
+         FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+        WHERE c.oid = 'customers.shopkeepers'::regclass
+          AND a.privilege_type = 'UPDATE' AND a.grantee <> c.relowner
+       UNION
+       SELECT DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END
+         FROM pg_class c
+         JOIN pg_attribute att ON att.attrelid = c.oid
+         CROSS JOIN LATERAL aclexplode(att.attacl) a
+        WHERE c.oid = 'customers.shopkeepers'::regclass
+          AND att.attnum > 0 AND NOT att.attisdropped
+          AND a.privilege_type = 'UPDATE' AND a.grantee <> c.relowner
+       ORDER BY 1`,
     );
-    return result.rows[0]?.allowed === true;
+    return result.rows.map((row) => row.grantee);
   };
 
   beforeAll(async () => {
@@ -192,19 +207,24 @@ describe('PR1b golden snapshot: 0024 policies, grants, triggers', () => {
   });
 
   it('pins the PR9-1 substitute: only the app role may UPDATE customers.shopkeepers', async () => {
-    const holders = {
-      vproject_app: await canUpdateShopkeepers('vproject_app'),
-      vproject_identity: await canUpdateShopkeepers('vproject_identity'),
-      vproject_worker: await canUpdateShopkeepers('vproject_worker'),
-      PUBLIC: await canUpdateShopkeepers('PUBLIC'),
-    };
-    // Table owner and vproject_migrator keep owner rights; this pin is about runtime roles/PUBLIC.
-    expect(holders).toEqual({
-      vproject_app: true,
-      vproject_identity: false,
-      vproject_worker: false,
-      PUBLIC: false,
-    });
+    // The guard returns NEW for every role but vproject_app (PR9-1 denylist), so this pin over every
+    // role is what keeps the denylist safe: any other role with UPDATE (table or column) bypasses it.
+    // The relation owner is excluded because owner rights are expected.
+    expect(await updateHolders()).toEqual(['vproject_app']);
+  });
+
+  it('detects an UPDATE grant to any other role (mutation proof for the pin)', async () => {
+    await ownerPool.query(`DROP ROLE IF EXISTS pr23_tmp_role`);
+    try {
+      await ownerPool.query(`CREATE ROLE pr23_tmp_role NOLOGIN`);
+      await ownerPool.query(`GRANT UPDATE (name) ON customers.shopkeepers TO pr23_tmp_role`);
+      expect(await updateHolders()).toContain('pr23_tmp_role');
+    } finally {
+      await ownerPool
+        .query(`REVOKE UPDATE (name) ON customers.shopkeepers FROM pr23_tmp_role`)
+        .catch(() => {});
+      await ownerPool.query(`DROP ROLE IF EXISTS pr23_tmp_role`);
+    }
   });
 
   it('pins the guard as SECURITY INVOKER with a pg_catalog-first search_path', async () => {

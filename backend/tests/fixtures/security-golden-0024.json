@@ -76,5 +76,24 @@
   ],
   "guardFunction": [
     "customers|shopkeepers_guard_self_write|false|vproject_migrator|search_path=pg_catalog, customers, pg_temp|f|672f894721781825ffba677336af584a|\nDECLARE\n  -- Read once, so every condition below is a non-NULL boolean (Finding B: an unset GUC used to\n  -- make `NOT (NULL AND ...)` NULL, which skipped the check and let a raw app connection write).\n  v_subject text := COALESCE(current_setting('app.subject_type', true), '');\n  v_platform text := COALESCE(current_setting('app.is_platform', true), '');\nBEGIN\n  -- The migrator, the test owner and any other role keep their existing behaviour.\n  IF current_user <> 'vproject_app' THEN\n    RETURN NEW;\n  END IF;\n  -- B35/B36 and the platform scope are the operational writers.\n  IF v_platform = 'true' OR v_subject = 'staff' THEN\n    RETURN NEW;\n  END IF;\n  IF NEW.status IS DISTINCT FROM OLD.status THEN\n    RAISE EXCEPTION 'shopkeeper status is not writable in shop context'\n      USING ERRCODE = '42501';\n  END IF;\n  -- A16 may make the one-time choice from NULL, but may never move a chosen shop. Written\n  -- positively: an unset or empty subject GUC is '' and falls through to the denial (fail closed).\n  IF NEW.primary_distributor_id IS DISTINCT FROM OLD.primary_distributor_id THEN\n    IF v_subject = 'shopkeeper'\n       AND OLD.primary_distributor_id IS NULL\n       AND NEW.primary_distributor_id IS NOT NULL THEN\n      RETURN NEW;\n    END IF;\n    RAISE EXCEPTION 'shopkeeper primary distributor is not writable in shop context'\n      USING ERRCODE = '42501';\n  END IF;\n  RETURN NEW;\nEND;\n"
+  ],
+  "rls": [
+    "customers|addresses|true|true",
+    "customers|shopkeepers|true|true",
+    "drizzle|__drizzle_migrations|false|false",
+    "identity|accounts|true|true",
+    "identity|driver_credentials|true|true",
+    "identity|otp_challenges|true|true",
+    "identity|pending_session_denies|true|true",
+    "identity|refresh_tokens|true|true",
+    "identity|sessions|true|true",
+    "identity|staff_memberships|true|true",
+    "membership|subscriptions|true|true",
+    "payment|payments|true|true",
+    "platform|audit_log|false|false",
+    "platform|idempotency_keys|true|true",
+    "platform|inbox_processed|false|false",
+    "platform|outbox_events|false|false",
+    "tenancy|distributors|true|true"
   ]
 }

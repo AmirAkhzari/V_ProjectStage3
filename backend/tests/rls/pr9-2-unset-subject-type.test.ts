@@ -20,19 +20,31 @@ describe('PR9-2 shopkeepers guard with app.subject_type unset', () => {
   const rawTx = async <T>(
     shopkeeperId: string,
     subjectType: string | undefined,
-    fn: (client: pg.PoolClient) => Promise<T>,
+    fn: (client: pg.Client) => Promise<T>,
   ): Promise<T> => {
-    const client = await appPool.connect();
+    // L-23-1: an "unset" subject_type must not depend on which pooled backend served us or on test
+    // order (a prior set_config leaves the placeholder defined). Use a fresh connection and prove
+    // the GUC is NULL inside the same transaction, before the denied write.
+    const unset = subjectType === undefined;
+    const pooled = unset ? null : await appPool.connect();
+    const client = pooled ?? new pg.Client({ connectionString: deps.appUrl });
+    if (!pooled) await client.connect();
     try {
       await client.query('BEGIN');
       await client.query(`SELECT set_config('app.shopkeeper_id', $1, true)`, [shopkeeperId]);
       if (subjectType !== undefined) {
         await client.query(`SELECT set_config('app.subject_type', $1, true)`, [subjectType]);
+      } else {
+        const check = await client.query<{ unset: boolean }>(
+          `SELECT current_setting('app.subject_type', true) IS NULL AS unset`,
+        );
+        expect(check.rows[0]).toEqual({ unset: true });
       }
       return await fn(client);
     } finally {
       await client.query('ROLLBACK').catch(() => {});
-      client.release();
+      if (pooled) pooled.release();
+      else await client.end();
     }
   };
 

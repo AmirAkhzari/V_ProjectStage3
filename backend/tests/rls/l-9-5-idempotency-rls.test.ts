@@ -26,25 +26,38 @@ describe('L-9-5 idempotency_keys RLS on the real role pools', () => {
   const rawTx = async <T>(
     pool: pg.Pool,
     settings: [string, string][],
-    fn: (client: pg.PoolClient) => Promise<T>,
+    fn: (client: pg.Client) => Promise<T>,
   ): Promise<T> => {
-    const client = await pool.connect();
+    // L-23-1: an "unset" GUC must not depend on which pooled backend served us or on test order (a
+    // prior set_config leaves the placeholder defined). Use a fresh connection and prove the GUC is
+    // NULL inside the same transaction, before the denied write.
+    const subjectUnset = !settings.some(([name]) => name === 'app.subject_id');
+    const pooled = subjectUnset ? null : await pool.connect();
+    const client = pooled ?? new pg.Client({ connectionString: pool.options.connectionString });
+    if (!pooled) await client.connect();
     try {
       await client.query('BEGIN');
       for (const [name, value] of settings) {
         await client.query(`SELECT set_config($1, $2, true)`, [name, value]);
       }
+      if (subjectUnset) {
+        const check = await client.query<{ unset: boolean }>(
+          `SELECT current_setting('app.subject_id', true) IS NULL AS unset`,
+        );
+        expect(check.rows[0]).toEqual({ unset: true });
+      }
       return await fn(client);
     } finally {
       await client.query('ROLLBACK').catch(() => {});
-      client.release();
+      if (pooled) pooled.release();
+      else await client.end();
     }
   };
 
   const expectCode = (run: Promise<unknown>, code: string) =>
     expect(run).rejects.toMatchObject({ code });
 
-  const insertKey = (client: pg.PoolClient, scope: string, subject: string) =>
+  const insertKey = (client: pg.Client, scope: string, subject: string) =>
     client.query(
       `INSERT INTO platform.idempotency_keys
          (scope, subject_id, key, request_hash, response, status_code, created_at)
@@ -160,6 +173,29 @@ describe('L-9-5 idempotency_keys RLS on the real role pools', () => {
 
     it("different tenant T2 cannot see, update or insert T1's B27 row (tenant isolation)", async () => {
       await expectBlindToT1([['app.distributor_id', T2]]);
+    });
+
+    it('positive control: subject binding plus T1 sees exactly the seeded B27 row', async () => {
+      const rows = await rawTx(
+        appPool,
+        [
+          ['app.distributor_id', T1],
+          ['app.subject_id', VALID_SUBJECT],
+        ],
+        async (client) => {
+          const result = await client.query<{
+            scope: string;
+            subject_id: string;
+            response: unknown;
+          }>(`SELECT scope, subject_id, response FROM platform.idempotency_keys WHERE scope = $1`, [
+            `B27:${T1}`,
+          ]);
+          return result.rows;
+        },
+      );
+      expect(rows).toEqual([
+        { scope: `B27:${T1}`, subject_id: VALID_SUBJECT, response: { n: 'b27' } },
+      ]);
     });
   });
 
