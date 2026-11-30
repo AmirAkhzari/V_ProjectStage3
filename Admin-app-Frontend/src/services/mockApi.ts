@@ -218,6 +218,18 @@ function clearSliceIdempotency() {
   undoIdempotency.clear();
 }
 
+let resetMediaState = () => {};
+export function registerMediaReset(fn: () => void) {
+  resetMediaState = fn;
+}
+
+export function recordMediaAudit(action: "upload" | "approve" | "reject", targetId: string) {
+  const db = readDb();
+  const session = assertSignedIn(db.session);
+  catalogRecord(db, session, action, targetId);
+  writeDb(db);
+}
+
 function catalogRecord(db: Db, session: AdminSession, action: CatalogAuditEntry["action"], targetId: string) {
   db.catalogAudit.push({
     id: createId("ca"),
@@ -1566,6 +1578,7 @@ export const mockApi: AdminApi = {
     const db = seedDb();
     db.session = session;
     clearSliceIdempotency();
+    resetMediaState();
     writeDb(db);
   },
 };

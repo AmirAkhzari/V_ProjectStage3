@@ -3,7 +3,9 @@
  * pass another tenant id through the app client.
  */
 import { notFoundError } from "@/lib/adminError";
+import { readLiveImage } from "@/media/live";
 import { productOwner } from "./access";
+import { legacyCatalogImage } from "./offer";
 import type { Product, StockEntry } from "@/types";
 
 const KEY = "visitor-admin:db:v1";
@@ -21,7 +23,10 @@ export async function shopProducts(distributorId: string): Promise<Product[]> {
     return (data.stock ?? []).some(
       (row) => row.distributorId === distributorId && row.productId === product.id && row.available,
     );
-  });
+  }).map((product) => ({
+    ...product,
+    img: readLiveImage(product.id, distributorId) || legacyCatalogImage(product.img) || "",
+  }));
 }
 
 export async function shopOrder(distributorId: string, productId: string) {
