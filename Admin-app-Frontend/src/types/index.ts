@@ -73,6 +73,19 @@ export type Product = {
   active: boolean;
   createdAt: string;
   description?: string;
+  /** Null or omitted: global catalog. A distributor id: visible only in that tenant. */
+  ownerDistributorId?: string | null;
+  /** Soft delete. The row stays for order history. */
+  archivedAt?: string | null;
+};
+
+export type CatalogAuditEntry = {
+  id: string;
+  at: string;
+  actorId: string;
+  tenantId: string | null;
+  action: "create" | "deactivate" | "archive" | "undo" | "offer_removed";
+  targetId: string;
 };
 
 export type Distributor = {
@@ -265,6 +278,10 @@ export type StockEntry = {
   available: boolean;
   priceOverride?: number;
   cartonsLeft: number;
+  /** Offer barcode. Absent on catalog seed rows that were never added by this slice. */
+  barcode?: string;
+  /** Offer minimum order, in cartons. */
+  minOrderQty?: number;
 };
 
 export type CouponKind = "percent" | "fixed";
