@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/services/client";
+import type { ProductWrite } from "@/services/api";
 import type { Distributor, Product, StockEntry } from "@/types";
 import { keys, useScopeKey } from "./keys";
 
@@ -22,7 +23,8 @@ export function useProduct(id: string | undefined) {
 export function useSaveProduct() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: Omit<Product, "id" | "createdAt"> & { id?: string }) => api.saveProduct(input),
+    mutationFn: (input: ProductWrite) => api.saveProduct(input),
+    retry: false,
     onSuccess: (product) => {
       void qc.invalidateQueries({ queryKey: keys.products() });
       void qc.invalidateQueries({ queryKey: ["stock"] });

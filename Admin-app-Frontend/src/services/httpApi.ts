@@ -32,13 +32,24 @@ import type {
   ApiError,
   ApiOk,
   OrderFilters,
+  ProductWrite,
   RetailerFilters,
   RetailerListQuery,
   Scope,
   SubscriptionFilters,
 } from "./api";
+import { notFoundError } from "@/lib/adminError";
 import { apiFetch, readBundle, writeBundle, writeScope } from "./http";
 import { ROLE_LABELS } from "@/lib/permissions";
+
+/** Drops image URLs and any caller-supplied owner. The v1.2 contract has neither. */
+export function productWriteBody(product: ProductWrite & { img?: string }) {
+  const { idempotencyKey, img, ownerDistributorId, ...fields } = product;
+  void idempotencyKey;
+  void img;
+  void ownerDistributorId;
+  return fields;
+}
 
 function ok<T>(data: T): ApiOk<T> {
   return { ok: true, data };
@@ -319,17 +330,13 @@ export const httpApi: AdminApi = {
     }
   },
 
-  async saveProduct(product) {
-    const body = {
-      ...product,
-      category: product.category,
-      price: product.price,
-      original: product.original,
-      img: product.img,
-    };
+  async saveProduct(product: ProductWrite) {
+    if (readBundle()?.session.staff.role === "distributor_admin") throw notFoundError();
+    const body = productWriteBody(product);
+    const headers = product.idempotencyKey ? { "Idempotency-Key": product.idempotencyKey } : undefined;
     const row = product.id
-      ? await apiFetch<Record<string, unknown>>(`/admin/products/${product.id}`, { method: "PUT", json: body })
-      : await apiFetch<Record<string, unknown>>("/admin/products", { method: "POST", json: body });
+      ? await apiFetch<Record<string, unknown>>(`/admin/products/${product.id}`, { method: "PUT", json: body, headers })
+      : await apiFetch<Record<string, unknown>>("/admin/products", { method: "POST", json: body, headers });
     return mapProduct(row);
   },
 

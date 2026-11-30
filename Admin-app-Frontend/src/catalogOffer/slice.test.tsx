@@ -3,8 +3,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { mockApi } from "@/services/mockApi";
+import { httpApi, productWriteBody } from "@/services/httpApi";
+import { writeBundle } from "@/services/http";
+import { useSessionStore } from "@/store/useSessionStore";
+import ProductFormPage from "@/pages/products/ProductFormPage";
+import ProductsPage from "@/pages/products/ProductsPage";
 import {
   ApiClientError,
   clearAdminErrorCache,
@@ -30,8 +39,28 @@ function session(role: "super_admin" | "distributor_admin", distributorId?: stri
   };
 }
 
+const idem = "0123456789abcdef";
+
+function shell(node: ReactNode) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>);
+}
+
+async function asDistributor() {
+  const res = await mockApi.loginDemo("distributor_admin");
+  mockApi.setScope({ distributorId: res.data.staff.distributorId ?? null });
+  useSessionStore.getState().setSession(res.data);
+  return res.data;
+}
+
 describe("admin offer guards", () => {
-  beforeEach(() => resetAdminReauthForTests());
+  beforeEach(async () => {
+    localStorage.clear();
+    resetAdminReauthForTests();
+    await mockApi.resetDemoData();
+    await mockApi.logout();
+    cleanup();
+  });
 
   it("keeps the mock marker out of the app entry", () => {
     expect(ADMIN_OFFER_MOCK_MARKER).toContain("ADMIN_OFFER_SLICE_MOCK");
@@ -140,5 +169,119 @@ describe("admin offer guards", () => {
     const first = screen.getByTestId("k").textContent;
     view.rerender(<Harness id="b" />);
     expect(screen.getByTestId("k").textContent).not.toBe(first);
+  });
+
+  it("sets ownership from the session and ignores a body tenant", async () => {
+    const session = await asDistributor();
+    const draft = {
+      name: "کالای آزمایشی تازه",
+      brand: "نمونه",
+      sku: "ZZ-1",
+      category: "لبنیات",
+      subCategory: "شیر",
+      size: "۱ لیتر",
+      unitsPerCarton: 12,
+      minOrderQty: 1,
+      price: 10_000,
+      active: true,
+    };
+    const owned = await mockApi.saveProduct({ ...draft, idempotencyKey: idem, ownerDistributorId: null });
+    const ignored = await mockApi.saveProduct({
+      ...draft,
+      name: "کالای آزمایشی دوم",
+      sku: "ZZ-2",
+      idempotencyKey: `${idem}2`,
+      ownerDistributorId: "d1",
+    });
+    expect(owned.ownerDistributorId).toBe(session.staff.distributorId);
+    expect(ignored.ownerDistributorId).toBe("d2");
+    const sa = await mockApi.loginDemo("super_admin");
+    const global = await mockApi.saveProduct({
+      ...draft,
+      name: "کالای سراسری تازه",
+      sku: "ZZ-3",
+      idempotencyKey: `${idem}3`,
+      ownerDistributorId: "d2",
+    });
+    expect(global.ownerDistributorId).toBeNull();
+    await mockApi.verifyOtp("09131112233", "12345");
+    expect((await mockApi.getProducts()).some((row) => row.id === owned.id)).toBe(false);
+    await expect(mockApi.getProduct(owned.id)).rejects.toMatchObject({ status: 404, code: "NOT_FOUND" });
+    await expect(mockApi.getProduct("missing-product")).rejects.toMatchObject({ status: 404, code: "NOT_FOUND" });
+    expect(sa.data.staff.role).toBe("super_admin");
+  });
+
+  it("omits image urls and does not call the network for a distributor create", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect(
+      productWriteBody({
+        name: "کالا",
+        brand: "ب",
+        sku: "S",
+        category: "لبنیات",
+        subCategory: "شیر",
+        size: "۱",
+        unitsPerCarton: 1,
+        minOrderQty: 1,
+        price: 1000,
+        active: true,
+        img: "/images/dairy/dkp_1.webp",
+      }),
+    ).not.toHaveProperty("img");
+    writeBundle({
+      accessToken: "token",
+      refreshToken: "refresh",
+      session: {
+        token: "token",
+        staff: {
+          id: "st_2",
+          name: "سارا",
+          phone: "09120000000",
+          role: "distributor_admin",
+          roleLabel: "مدیر شرکت پخش",
+          distributorId: "d2",
+          active: true,
+        },
+        permissions: ["stock.manage"],
+      },
+    });
+    await expect(
+      httpApi.saveProduct({
+        name: "کالا",
+        brand: "ب",
+        sku: "S",
+        category: "لبنیات",
+        subCategory: "شیر",
+        size: "۱",
+        unitsPerCarton: 1,
+        minOrderQty: 1,
+        price: 1000,
+        active: true,
+      }),
+    ).rejects.toMatchObject({ status: 404, code: "NOT_FOUND" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows new-product to a distributor and drops the url field", async () => {
+    await asDistributor();
+    shell(
+      <MemoryRouter initialEntries={["/products"]}>
+        <ProductsPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "محصول جدید" })).toBeInTheDocument();
+    cleanup();
+    shell(
+      <MemoryRouter initialEntries={["/products/new"]}>
+        <Routes>
+          <Route path="/products/new" element={<ProductFormPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("heading", { name: "محصول جدید" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("آدرس تصویر")).toBeNull();
+    expect(document.body.innerHTML).not.toContain("/images/dairy/");
   });
 });

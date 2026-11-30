@@ -4,6 +4,7 @@ import type {
   AdminSession,
   AuditEntry,
   Banner,
+  CatalogAuditEntry,
   City,
   Coupon,
   DashboardStats,
@@ -28,7 +29,25 @@ import type {
   WalletAccount,
 } from "@/types";
 import { DEMO_OTP } from "@/types";
-import type { AdminApi, ApiError, ApiOk, RetailerFilters, RetailerListQuery, Scope, SubscriptionFilters } from "./api";
+import type {
+  AdminApi,
+  ApiError,
+  ApiOk,
+  ProductWrite,
+  RetailerFilters,
+  RetailerListQuery,
+  Scope,
+  SubscriptionFilters,
+} from "./api";
+import {
+  assertIdempotencyKey,
+  assertSignedIn,
+  canSeeProduct,
+  createOwner,
+  editScope,
+  productOwner,
+} from "@/catalogOffer/access";
+import { notFoundError } from "@/lib/adminError";
 import {
   DRIVER_DEMO_ADDRESSES,
   DRIVER_DEMO_ORDERS,
@@ -80,6 +99,7 @@ type Db = {
   settings: PlatformSettings;
   staff: Staff[];
   audit: AuditEntry[];
+  catalogAudit: CatalogAuditEntry[];
   drivers: Driver[];
   deliveries: Delivery[];
   adminNotifications: AdminNotification[];
@@ -112,6 +132,7 @@ function seedDb(): Db {
     settings: SEED_SETTINGS,
     staff: SEED_STAFF,
     audit: SEED_AUDIT,
+    catalogAudit: [],
   } satisfies Db);
 }
 
@@ -155,6 +176,7 @@ function readDb(): Db {
           ...parsed.settings,
           proMonthlyPrice: parsed.settings?.proMonthlyPrice ?? seeded.settings.proMonthlyPrice,
         },
+        catalogAudit: parsed.catalogAudit ?? [],
       };
     }
   } catch {
@@ -180,6 +202,26 @@ function fail(error: string): ApiError {
 }
 
 let scope: Scope = { distributorId: null };
+const productIdempotency = new Map<string, Product>();
+
+function clearSliceIdempotency() {
+  productIdempotency.clear();
+}
+
+function catalogRecord(db: Db, session: AdminSession, action: CatalogAuditEntry["action"], targetId: string) {
+  db.catalogAudit.push({
+    id: createId("ca"),
+    at: new Date().toISOString(),
+    actorId: session.staff.id,
+    tenantId: session.staff.role === "distributor_admin" ? (session.staff.distributorId ?? null) : null,
+    action,
+    targetId,
+  });
+}
+
+function replayKey(session: AdminSession, idempotencyKey: string) {
+  return `${session.staff.id}:${assertIdempotencyKey(idempotencyKey)}`;
+}
 
 function inScope<T extends { distributorId?: string }>(rows: T[]) {
   return scope.distributorId ? rows.filter((r) => r.distributorId === scope.distributorId) : rows;
@@ -556,38 +598,69 @@ export const mockApi: AdminApi = {
 
   async getProducts() {
     await delay(140);
-    return readDb().products;
+    const session = assertSignedIn(readDb().session);
+    return readDb().products.filter((p) => !p.archivedAt && canSeeProduct(session, p));
   },
 
   async getProduct(id) {
     await delay(100);
-    return readDb().products.find((p) => p.id === id) ?? null;
+    const db = readDb();
+    const session = assertSignedIn(db.session);
+    const product = db.products.find((p) => p.id === id);
+    if (!product || !canSeeProduct(session, product)) throw notFoundError();
+    return product;
   },
 
-  async saveProduct(input) {
+  async saveProduct(input: ProductWrite) {
     await delay(260);
     const db = readDb();
+    const session = assertSignedIn(db.session);
+    const key = input.idempotencyKey ? replayKey(session, input.idempotencyKey) : undefined;
+    if (!input.id && key) {
+      const replay = productIdempotency.get(key);
+      if (replay) return replay;
+    }
     const existing = input.id ? db.products.find((p) => p.id === input.id) : undefined;
+    if (input.id && (!existing || existing.archivedAt || editScope(session, existing) !== "product"))
+      throw notFoundError();
+    const { idempotencyKey, ownerDistributorId, ...fields } = input;
+    void idempotencyKey;
+    void ownerDistributorId;
     const product: Product = {
-      ...input,
+      ...fields,
+      img: existing?.img ?? "",
+      ownerDistributorId: existing ? productOwner(existing) : createOwner(session),
+      archivedAt: existing?.archivedAt ?? null,
       id: existing?.id ?? createId("prd"),
       createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
     if (existing) db.products = db.products.map((p) => (p.id === product.id ? product : p));
     else {
       db.products = [product, ...db.products];
+      const owner = product.ownerDistributorId;
       db.stock = [
         ...db.stock,
-        ...db.distributors.map((d) => ({
-          distributorId: d.id,
-          productId: product.id,
-          available: false,
-          cartonsLeft: 0,
-        })),
+        ...(owner
+          ? [
+              {
+                distributorId: owner,
+                productId: product.id,
+                available: true,
+                cartonsLeft: 0,
+                minOrderQty: product.minOrderQty,
+              },
+            ]
+          : db.distributors.map((d) => ({
+              distributorId: d.id,
+              productId: product.id,
+              available: false,
+              cartonsLeft: 0,
+            }))),
       ];
+      catalogRecord(db, session, "create", product.id);
     }
-    audit(db, `${existing ? "ویرایش" : "ایجاد"} محصول «${product.name}»`, "product", product.id);
     writeDb(db);
+    if (!existing && key) productIdempotency.set(key, product);
     return product;
   },
 
@@ -1360,6 +1433,7 @@ export const mockApi: AdminApi = {
   },
 
   async resetDemoData() {
+    clearSliceIdempotency();
     const session = readDb().session;
     const db = seedDb();
     db.session = session;
