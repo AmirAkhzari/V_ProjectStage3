@@ -211,6 +211,31 @@ describe("admin offer guards", () => {
     expect(sa.data.staff.role).toBe("super_admin");
   });
 
+  it("records a product edit without a phone", async () => {
+    const session = await asDistributor();
+    const draft = {
+      name: "کالای آزمایشی تازه",
+      brand: "نمونه",
+      sku: "ZZ-EDIT",
+      category: "لبنیات",
+      subCategory: "شیر",
+      size: "۱ لیتر",
+      unitsPerCarton: 12,
+      minOrderQty: 1,
+      price: 10_000,
+      active: true,
+    };
+    const owned = await mockApi.saveProduct({ ...draft, idempotencyKey: `${idem}edit` });
+    await mockApi.saveProduct({ ...draft, id: owned.id, name: "کالای ویرایش‌شده", price: 11_000 });
+    const stored = JSON.parse(localStorage.getItem("visitor-admin:db:v1") ?? "{}") as {
+      catalogAudit: { action: string; targetId: string; tenantId: string | null; actorName?: string }[];
+    };
+    const edit = stored.catalogAudit.find((row) => row.action === "edit");
+    expect(edit).toMatchObject({ targetId: owned.id, tenantId: session.staff.distributorId });
+    expect(edit?.actorName).toBeUndefined();
+    expect(JSON.stringify(edit)).not.toContain("0912");
+  });
+
   it("omits image urls and does not call the network for a distributor create", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

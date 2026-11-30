@@ -634,8 +634,10 @@ export const mockApi: AdminApi = {
       id: existing?.id ?? createId("prd"),
       createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
-    if (existing) db.products = db.products.map((p) => (p.id === product.id ? product : p));
-    else {
+    if (existing) {
+      db.products = db.products.map((p) => (p.id === product.id ? product : p));
+      catalogRecord(db, session, "edit", product.id);
+    } else {
       db.products = [product, ...db.products];
       const owner = product.ownerDistributorId;
       db.stock = [
