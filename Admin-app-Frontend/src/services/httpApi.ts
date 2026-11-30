@@ -366,19 +366,8 @@ export const httpApi: AdminApi = {
     throw unavailableError();
   },
 
-  async shopProducts(distributorId) {
-    void distributorId;
-    throw unavailableError();
-  },
-
-  async shopOrder(distributorId, productId) {
-    void distributorId;
-    void productId;
-    throw unavailableError();
-  },
-
   async getCatalogAudit() {
-    return [];
+    throw unavailableError();
   },
 
   async getStock() {

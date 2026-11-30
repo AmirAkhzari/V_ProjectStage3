@@ -279,16 +279,20 @@ export default function ProductsPage() {
         loading={remove.isPending || setActive.isPending}
         onConfirm={async () => {
           if (!pending) return;
-          if (pending.kind === "deactivate") {
-            await setActive.mutateAsync({
-              id: pending.product.id,
-              active: false,
-              idempotencyKey: pending.idempotencyKey,
-            });
-          } else {
-            await remove.mutateAsync({ id: pending.product.id, idempotencyKey: pending.idempotencyKey });
+          try {
+            if (pending.kind === "deactivate") {
+              await setActive.mutateAsync({
+                id: pending.product.id,
+                active: false,
+                idempotencyKey: pending.idempotencyKey,
+              });
+            } else {
+              await remove.mutateAsync({ id: pending.product.id, idempotencyKey: pending.idempotencyKey });
+            }
+            setPending(null);
+          } catch {
+            /* The mutation reports this through handleAdminError. */
           }
-          setPending(null);
         }}
       />
     </>

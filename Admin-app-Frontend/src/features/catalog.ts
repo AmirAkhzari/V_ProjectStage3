@@ -3,8 +3,19 @@ import { toast } from "sonner";
 import { api } from "@/services/client";
 import type { AddToListInput, ProductWrite } from "@/services/api";
 import { createId } from "@/lib/format";
+import { handleAdminError } from "@/lib/adminError";
+import { useSessionStore } from "@/store/useSessionStore";
 import type { Distributor, StockEntry } from "@/types";
 import { keys, useScopeKey } from "./keys";
+
+export async function reportCatalogError(err: unknown) {
+  const notice = await handleAdminError(err, {
+    logout: () => useSessionStore.getState().logout(),
+    redirect: (path) => window.location.assign(path),
+  });
+  if (!notice.reauth) toast.error(notice.message);
+  return notice;
+}
 
 export function useProducts() {
   return useQuery({
@@ -45,6 +56,7 @@ export function useSetProductActive() {
       void qc.invalidateQueries({ queryKey: keys.products() });
       void qc.invalidateQueries({ queryKey: ["stock"] });
     },
+    onError: (err) => void reportCatalogError(err),
   });
 }
 
@@ -67,6 +79,7 @@ export function useDeleteProduct() {
         });
       } else toast.success("از لیست شما حذف شد");
     },
+    onError: (err) => void reportCatalogError(err),
   });
 }
 
@@ -79,6 +92,7 @@ export function useUndoArchive() {
       void qc.invalidateQueries({ queryKey: keys.products() });
       toast.success("محصول بازگردانده شد");
     },
+    onError: (err) => void reportCatalogError(err),
   });
 }
 

@@ -134,9 +134,6 @@ export interface AdminApi {
   setProductActive(id: string, active: boolean, idempotencyKey: string): Promise<CatalogActiveResult>;
   deleteProduct(id: string, idempotencyKey: string): Promise<CatalogDeleteResult>;
   undoArchive(id: string, idempotencyKey: string): Promise<Product>;
-  /** Shop list for one tenant. Archived, inactive and foreign products are absent. */
-  shopProducts(distributorId: string): Promise<Product[]>;
-  shopOrder(distributorId: string, productId: string): Promise<void>;
   getCatalogAudit(): Promise<CatalogAuditEntry[]>;
 
   // stock

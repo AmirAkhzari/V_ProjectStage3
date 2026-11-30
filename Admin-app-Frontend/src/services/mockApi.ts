@@ -237,6 +237,12 @@ function inScope<T extends { distributorId?: string }>(rows: T[]) {
   return scope.distributorId ? rows.filter((r) => r.distributorId === scope.distributorId) : rows;
 }
 
+/** A distributor admin is pinned to the session tenant. A missing tenant sees nothing. */
+function stockTenant(session: AdminSession | null) {
+  if (session?.staff.role !== "distributor_admin") return scope.distributorId;
+  return session.staff.distributorId ?? "";
+}
+
 function actor(db: Db) {
   return db.session?.staff ?? { id: "system", name: "سیستم" };
 }
@@ -753,23 +759,14 @@ export const mockApi: AdminApi = {
     return product;
   },
 
-  async shopProducts(distributorId) {
-    await delay(40);
-    const db = readDb();
-    return db.products.filter((p) => {
-      const owner = productOwner(p);
-      if (p.archivedAt || !p.active || (owner !== null && owner !== distributorId)) return false;
-      return db.stock.some((s) => s.distributorId === distributorId && s.productId === p.id && s.available);
-    });
-  },
-
-  async shopOrder(distributorId, productId) {
-    const visible = (await this.shopProducts(distributorId)).some((p) => p.id === productId);
-    if (!visible) throw notFoundError();
-  },
-
   async getCatalogAudit() {
-    return readDb().catalogAudit.map((row) => ({ ...row }));
+    const db = readDb();
+    const session = assertSignedIn(db.session);
+    const rows =
+      session.staff.role === "distributor_admin"
+        ? db.catalogAudit.filter((row) => row.tenantId === session.staff.distributorId)
+        : db.catalogAudit;
+    return rows.map((row) => ({ ...row }));
   },
 
   async addToMyList(input: AddToListInput) {
@@ -811,14 +808,19 @@ export const mockApi: AdminApi = {
 
   async getStock() {
     await delay(160);
-    return inScope(readDb().stock);
+    const db = readDb();
+    const tenant = stockTenant(db.session);
+    if (tenant === "") return [];
+    return tenant ? db.stock.filter((row) => row.distributorId === tenant) : db.stock;
   },
 
   async updateStock(entries) {
     await delay(200);
     const db = readDb();
+    const tenant = stockTenant(db.session);
+    if (tenant === "") throw notFoundError();
     for (const e of entries) {
-      if (scope.distributorId && e.distributorId !== scope.distributorId) continue;
+      if (tenant && e.distributorId !== tenant) continue;
       const idx = db.stock.findIndex((s) => s.distributorId === e.distributorId && s.productId === e.productId);
       if (idx >= 0) db.stock[idx] = { ...db.stock[idx], ...e };
       else
