@@ -274,7 +274,13 @@ export default function StockPage() {
                           aria-label="موجود"
                         />
                         {isDistributor && canManage && !e.available ? (
-                          <Button type="button" size="sm" variant="outline" onClick={() => setAdding(p)}>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            aria-label={`افزودن ${p.name} به لیست من`}
+                            onClick={() => setAdding(p)}
+                          >
                             افزودن به لیست من
                           </Button>
                         ) : null}

@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import FormField from "@/components/shared/FormField";
 import { useAddToMyList } from "@/features/catalog";
 import { useIdempotencyKey } from "@/catalogOffer/idempotency";
-import { handleAdminError, submitBlocked, validationError, type AdminNotice } from "@/lib/adminError";
+import { handleAdminError, submitBlocked, type AdminNotice } from "@/lib/adminError";
 import { parseOfferDraft } from "@/catalogOffer/offer";
 import { toAsciiDigits, toFaNum } from "@/lib/format";
 import { useSessionStore } from "@/store/useSessionStore";
@@ -42,9 +42,8 @@ export default function AddToListDialog({ product, onClose }: { product: Product
       await add.mutateAsync({ ...draft, productId: product.id, idempotencyKey });
       onClose();
     } catch (err) {
-      const resolved = err instanceof Error && err.name !== "ApiClientError" ? validationError() : err;
       setNotice(
-        await handleAdminError(resolved, {
+        await handleAdminError(err, {
           logout: () => useSessionStore.getState().logout(),
           redirect: (path) => navigate(path),
         }),
@@ -79,6 +78,7 @@ export default function AddToListDialog({ product, onClose }: { product: Product
           <FormField label="بارکد" htmlFor="offer-barcode">
             <Input
               id="offer-barcode"
+              dir="ltr"
               inputMode="numeric"
               value={barcode}
               onChange={(e) => setBarcode(digits(e.target.value))}
