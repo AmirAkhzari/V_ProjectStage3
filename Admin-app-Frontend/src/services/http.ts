@@ -1,3 +1,5 @@
+import { ApiClientError } from "@/lib/adminError";
+
 const TOKEN_KEY = "visitor-admin:http:v1";
 const SCOPE_KEY = "visitor-admin:scope:v1";
 
@@ -118,9 +120,16 @@ export async function apiFetch<T>(
     if (res.status === 204) return undefined as T;
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = new Error(errorMessage(data, `HTTP ${res.status}`));
-      (err as Error & { status?: number }).status = res.status;
-      throw err;
+      const code =
+        data && typeof data === "object" && "code" in data && typeof (data as { code?: unknown }).code === "string"
+          ? (data as { code: string }).code
+          : undefined;
+      throw new ApiClientError(
+        errorMessage(data, `HTTP ${res.status}`),
+        code,
+        res.status,
+        res.headers.get("Retry-After"),
+      );
     }
     return data as T;
   };
