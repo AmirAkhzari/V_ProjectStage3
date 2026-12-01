@@ -68,6 +68,7 @@
     "customers|shopkeepers|status|vproject_app|UPDATE",
     "payment|payments|authority|vproject_app|UPDATE",
     "payment|payments|redirect_url|vproject_app|UPDATE",
+    "payment|payments|start_count|vproject_app|UPDATE",
     "payment|payments|updated_at|vproject_app|UPDATE",
     "tenancy|distributors|name|vproject_app|UPDATE"
   ],
