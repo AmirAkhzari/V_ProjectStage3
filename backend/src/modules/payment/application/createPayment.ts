@@ -9,7 +9,7 @@ import { defaultPaymentProvider } from '../infra/providers/registry.js';
  * unique in 0022, so a replay — even one racing the first request — returns the same payment row and
  * the same redirect. There is no second place that could remember a different answer.
  *
- * The insert goes through `payment.create_pending_payment` (0024) because FIX-PR1 keeps the app role out
+ * The insert goes through `payment.create_pending_payment` (0025) because FIX-PR1 keeps the app role out
  * of every financial column: the function checks the caller's shop scope itself and returns the stored
  * id when the key already exists, which is the same `ON CONFLICT DO NOTHING` race settlement as before.
  *

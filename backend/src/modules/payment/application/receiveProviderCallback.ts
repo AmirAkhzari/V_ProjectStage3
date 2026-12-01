@@ -11,7 +11,7 @@ import { findPaymentProvider } from '../infra/providers/registry.js';
  * posting to this route, because the mock provider only verifies authorities it issued.
  *
  * It runs in the platform scope: there is no session on a PSP callback, so the shop comes from the
- * stored payment row. The settlement itself is `payment.settle_pending_payment` (0024), a SECURITY
+ * stored payment row. The settlement itself is `payment.settle_pending_payment` (0025), a SECURITY
  * DEFINER function that refuses every non-platform caller, flips only a `pending` row and grants the
  * period in the same statement — FIX-PR1 keeps the app role out of the financial columns, so this is
  * the only path that can mark a payment paid or mint a period.

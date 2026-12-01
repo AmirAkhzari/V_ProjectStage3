@@ -174,7 +174,14 @@
       "idx": 24,
       "version": "7",
       "when": 1795100000000,
-      "tag": "0024_s12_a36_payment_start_callback",
+      "tag": "0024_fix_guard_fail_closed",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795200000000,
+      "tag": "0025_s12_a36_payment_start_callback",
       "breakpoints": true
     }
   ]

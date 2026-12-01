@@ -1,12 +1,20 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { RedisContainer } from '@testcontainers/redis';
 import pg from 'pg';
-import { runMigrations } from '../../src/platform/db/migrate.js';
-import { databaseUrlAs } from '../../src/platform/db/roles.js';
+import { assertLocalRolesTarget } from '../../src/platform/db/localRoles.js';
+import {
+  applyRoles,
+  LOCAL_GRANTS_SQL_PATH,
+  MIGRATIONS_FOLDER,
+  runMigrations,
+} from '../../src/platform/db/migrate.js';
+import { databaseUrlAs, provisionLocalRolePasswords } from '../../src/platform/db/roles.js';
 
 /** N10-1: swallow only admin-terminate; every other pool error rethrows (A-11-11). */
 export function ignoreAdminTerminate(err: Error & { code?: string }): void {
@@ -185,9 +193,35 @@ async function startPostgresWithoutRoles(): Promise<StartedPostgres> {
   return { postgres, ownerUrl };
 }
 
+/**
+ * PR1b item 1: apply role DDL and every migration up to (and including) `tag`, then the local grants,
+ * so a test can start from a real 0022 cluster and then apply 0023 and 0024 itself. Test-only; the production
+ * migrator (`src/platform/db/migrate.ts`) is never touched.
+ */
+async function applyMigrationsThrough(databaseUrl: string, tag: string): Promise<void> {
+  assertLocalRolesTarget(databaseUrl, 'test');
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await applyRoles(client);
+    await provisionLocalRolePasswords(client, TEST_ROLE_PASSWORD);
+    const journal = JSON.parse(
+      readFileSync(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'),
+    ) as { entries: { tag: string }[] };
+    for (const entry of journal.entries) {
+      if (entry.tag > tag) break;
+      await client.query(readFileSync(join(MIGRATIONS_FOLDER, `${entry.tag}.sql`), 'utf8'));
+    }
+    await client.query(readFileSync(LOCAL_GRANTS_SQL_PATH, 'utf8'));
+  } finally {
+    await client.end();
+  }
+}
+
 async function createExternalDatabase(
   adminUrl: string,
   applyRoles = true,
+  stopAtTag?: string,
 ): Promise<StartedPostgresRoles & StartedPostgres> {
   const database = `vproject_test_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
   const admin = new pg.Client({ connectionString: adminUrl });
@@ -200,11 +234,15 @@ async function createExternalDatabase(
     if (applyRoles) {
       await admin.query('SELECT pg_advisory_lock($1)', [ROLE_DDL_LOCK_KEY]);
       try {
-        await runMigrations(ownerUrl, {
-          applyRoles: true,
-          nodeEnv: 'test',
-          rolePassword: TEST_ROLE_PASSWORD,
-        });
+        if (stopAtTag) {
+          await applyMigrationsThrough(ownerUrl, stopAtTag);
+        } else {
+          await runMigrations(ownerUrl, {
+            applyRoles: true,
+            nodeEnv: 'test',
+            rolePassword: TEST_ROLE_PASSWORD,
+          });
+        }
       } finally {
         await admin.query('SELECT pg_advisory_unlock($1)', [ROLE_DDL_LOCK_KEY]);
       }
@@ -251,6 +289,15 @@ export async function startPostgresWithRoles(): Promise<StartedPostgresRoles> {
     nodeEnv: 'test',
     rolePassword: TEST_ROLE_PASSWORD,
   });
+  return { postgres, ownerUrl, ...roleUrls(ownerUrl) };
+}
+
+/** A role-bearing cluster migrated only through `tag` (PR1b item 1: 0001–0022 only, then 0023 and 0024 under test). */
+export async function startPostgresWithRolesThrough(tag: string): Promise<StartedPostgresRoles> {
+  if (externalAdminUrl) return createExternalDatabase(externalAdminUrl, true, tag);
+  const postgres = await new PostgreSqlContainer('postgres:16-alpine').start();
+  const ownerUrl = postgres.getConnectionUri();
+  await applyMigrationsThrough(ownerUrl, tag);
   return { postgres, ownerUrl, ...roleUrls(ownerUrl) };
 }
 

@@ -341,4 +341,119 @@ describe('B27 tenant profile update', () => {
       await noDb.close();
     }
   });
+
+  it('L-9-4 replays an upper-case id against the lower-case scope without a second write', async () => {
+    const DIST_HEX = '0abcdef0-0000-4000-8000-0000000000ab';
+    const upper = DIST_HEX.toUpperCase();
+    const lower = DIST_HEX;
+    expect(upper).not.toBe(lower);
+    await ownerPool.query(
+      `INSERT INTO tenancy.distributors (id, name, status, created_at)
+       VALUES ($1, 'Distributor Hex', 'active', now())`,
+      [lower],
+    );
+    try {
+      const key = 'b27-case-key-0123456789';
+      const body = { name: 'پخش حروف' };
+      const first = await put('sa', upper, body, { 'idempotency-key': key });
+      const second = await put('sa', lower, body, { 'idempotency-key': key });
+      expect(first.statusCode, first.body).toBe(200);
+      expect(second.statusCode, second.body).toBe(200);
+      expect(second.body).toBe(first.body);
+      expect(second.json()).toEqual(first.json());
+
+      const audited = await auditRows();
+      expect(audited).toHaveLength(1);
+      expect(audited[0]).toMatchObject({
+        action: 'distributor_profile_updated',
+        actor_id: 'staff-sid-sa',
+        data: { distributorId: lower, nameBefore: 'Distributor Hex', nameAfter: body.name },
+      });
+      const keys = await ownerPool.query<{ scope: string; subject_id: string; response: unknown }>(
+        `SELECT scope, subject_id, response FROM platform.idempotency_keys
+          WHERE subject_id = 'staff-sid-sa'`,
+      );
+      expect(keys.rows).toEqual([
+        { scope: `B27:${lower}`, subject_id: 'staff-sid-sa', response: first.json() },
+      ]);
+
+      const reused = await put('sa', lower, { name: 'پخش دوم حروف' }, { 'idempotency-key': key });
+      expect(reused.statusCode).toBe(422);
+      expect(reused.json()).toMatchObject({ error: { code: 'IDEMPOTENCY_KEY_REUSE' } });
+      expect(await nameOf(lower)).toEqual({ name: body.name, status: 'active' });
+      expect(await auditRows()).toHaveLength(1);
+    } finally {
+      await ownerPool.query(
+        `DELETE FROM platform.idempotency_keys WHERE subject_id = 'staff-sid-sa'`,
+      );
+      await ownerPool.query(`DELETE FROM platform.audit_log`);
+      await ownerPool.query(`DELETE FROM tenancy.distributors WHERE id = $1`, [lower]);
+    }
+  });
+
+  it('PR9-7 makes a foreign tenant answer its own 404 and never replays a stolen key', async () => {
+    const key = 'b27-xtenant-key-0123456789';
+    const stolenName = 'پخش قرضی';
+    const keyCount = async () =>
+      (
+        await ownerPool.query<{ count: string }>(
+          `SELECT count(*)::text AS count FROM platform.idempotency_keys`,
+        )
+      ).rows[0]?.count;
+
+    const before = await keyCount();
+    const owner = await put('da1-manage', DIST_1, { name: stolenName }, { 'idempotency-key': key });
+    expect(owner.statusCode, owner.body).toBe(200);
+    expect(await keyCount()).toBe(String(Number(before) + 1));
+    const auditsAfterOwner = await auditRows();
+    expect(auditsAfterOwner).toHaveLength(1);
+
+    const foreignWithKey = await put(
+      'da2-manage',
+      DIST_1,
+      { name: stolenName },
+      {
+        'idempotency-key': key,
+      },
+    );
+    const foreignWithoutKey = await put('da2-manage', DIST_1, { name: stolenName });
+    expect(foreignWithKey.statusCode).toBe(404);
+    expect(foreignWithKey.body).toBe(foreignWithoutKey.body);
+    expect(foreignWithKey.json()).toEqual(NOT_FOUND);
+    expect(withoutRequestId(foreignWithKey.headers)).toEqual(
+      withoutRequestId(foreignWithoutKey.headers),
+    );
+    expect(foreignWithKey.body).not.toContain(stolenName);
+    expect(foreignWithKey.body).not.toContain('Distributor 1');
+    expect(await keyCount()).toBe(String(Number(before) + 1));
+    expect(await nameOf(DIST_1)).toEqual({ name: stolenName, status: 'active' });
+    expect(await auditRows()).toHaveLength(1);
+
+    const own = await put(
+      'da2-manage',
+      DIST_2,
+      { name: 'پخش دوم جدید' },
+      {
+        'idempotency-key': key,
+      },
+    );
+    expect(own.statusCode, own.body).toBe(200);
+    expect(own.json()).toMatchObject({ id: DIST_2, name: 'پخش دوم جدید' });
+    expect(await nameOf(DIST_2)).toEqual({ name: 'پخش دوم جدید', status: 'paused' });
+    const rows = await ownerPool.query<{ scope: string; subject_id: string }>(
+      `SELECT scope, subject_id FROM platform.idempotency_keys WHERE key = $1 ORDER BY scope`,
+      [key],
+    );
+    expect(rows.rows).toEqual([
+      { scope: `B27:${DIST_1}`, subject_id: 'staff-sid-da1-manage' },
+      { scope: `B27:${DIST_2}`, subject_id: 'staff-sid-da2-manage' },
+    ]);
+    const audits = await auditRows();
+    expect(audits).toHaveLength(2);
+    expect(audits.at(-1)).toMatchObject({
+      action: 'distributor_profile_updated',
+      actor_id: 'staff-sid-da2-manage',
+      data: { distributorId: DIST_2, nameAfter: 'پخش دوم جدید' },
+    });
+  });
 });
