@@ -214,3 +214,15 @@ Both reads run in `withTenant` from the session principal only: `identity.accoun
 Tests: `tests/unit/c4-driver-profile.test.ts` (strict 200, both GUCs and the `WHERE id = $1` parameter, 404 for a missing row and for no session distributor with the distributor read skipped, null name for an invisible row and without the app pool, staff-token 401, missing pool 503); `tests/integration/c4-driver-profile.test.ts` (real RLS: own row + own distributor name, another driver's row hidden, stale-distributor session 404, unknown distributor null, staff token 401, no-store).
 
 Coverage: PENDING 117→116, LIVE 17→18.
+
+## Stage3 slice 3f — C9/C10 driver notifications
+
+C5..C8 need the ordering/delivery tables (deliveries, stops, capacity) that do not exist yet, so this slice takes the next two driver operations that stand alone: `GET /v1/driver/notifications` (C9) and `POST /v1/driver/notifications/read` (C10), both in the `notification` module that owns their registry rows. Frozen 200s are `Placeholder`; the shapes follow the driver frontend (`DriverNotification[]`, and `{ids}` with `null` = every unread row).
+
+Migration `0012` adds `notification.driver_notifications` (one audience, no speculative recipient columns), with the index `(driver_id, created_at)`, ENABLE+FORCE RLS and policy `driver_notifications_tenant` on `app.driver_id` (plus `is_platform`). Grants are least-privilege: `vproject_app` gets `SELECT` and column-level `UPDATE (read_at)` only — no INSERT and no body UPDATE until a producer slice exists. The table joins `drift-policy.mjs` `ALLOWED_TABLES` and the RLS harness gate list (`TEN-02-GATE`).
+
+Behaviour: both statements run in `withTenant` from the session principal, so RLS scopes them and no client id can widen them; the list is newest-first with an explicit `LIMIT 50` because the contract has no paging; a missing body or `{ids: null}` marks all unread rows and reports `{updated}`; `{ids: [...]}` is capped at 200 uuids, strict, and 400 `VALIDATION_FAILED` otherwise; a missing app pool is 503. C9 carries message bodies, so it joins `NO_STORE_OPERATION_IDS`.
+
+Tests: `tests/unit/c9-driver-notifications.test.ts` (strict list with ISO timestamps and `LIMIT 50` parameter, empty array, driver-only 401/503, `null`/missing body = all, id list and empty list, 400 before the update); `tests/integration/c9-driver-notifications.test.ts` (real RLS: only own rows newest-first, cross-driver mark-read is 0, `read_at` untouched for the other driver, app role cannot UPDATE the body or INSERT).
+
+Coverage: PENDING 116→114, LIVE 18→20.

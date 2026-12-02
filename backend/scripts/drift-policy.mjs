@@ -28,6 +28,7 @@ export const ALLOWED_TABLES = new Set([
   'identity.otp_challenges',
   'tenancy.distributors',
   'customers.shopkeepers',
+  'notification.driver_notifications',
 ]);
 
 const TABLE_KIND = '(?:(?:GLOBAL|LOCAL)\\s+)?(?:TEMP(?:ORARY)?\\s+|UNLOGGED\\s+)?';
