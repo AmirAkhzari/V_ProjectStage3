@@ -36,7 +36,8 @@ describe('checkMigrationSql', () => {
     expect(ALLOWED_TABLES.has('customers.shopkeepers')).toBe(true);
     expect(ALLOWED_TABLES.has('identity.otp_challenges')).toBe(true);
     expect(ALLOWED_TABLES.has('notification.driver_notifications')).toBe(true);
-    expect(ALLOWED_TABLES.size).toBe(14);
+    expect(ALLOWED_TABLES.has('delivery.assignments')).toBe(true);
+    expect(ALLOWED_TABLES.size).toBe(18);
   });
 
   it('rejects a domain CREATE TABLE', () => {

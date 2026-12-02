@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { AppError } from '../../../platform/http/errors.js';
 import { getDriverProfile } from '../application/getDriverProfile.js';
+import { getDriverToday } from '../application/getDriverToday.js';
 
 /**
  * C4 response. The frozen contract's 200 is `Placeholder`, so the shape follows the driver
@@ -20,7 +21,57 @@ const driverProfileResponseSchema = z
   })
   .strict();
 
-/** `delivery` driver surface. C4 is live; C5..C8 stay pending. */
+const shopSchema = z
+  .object({
+    name: z.string().min(1),
+    phone: z.string().nullable(),
+    address: z.string().min(1),
+    city: z.string().nullable(),
+    lat: z.number().nullable(),
+    lng: z.number().nullable(),
+  })
+  .strict();
+
+/** C5 `DriverStop`, aligned with the driver frontend; `deliveryDate` is `YYYY-MM-DD`. */
+const driverStopSchema = z
+  .object({
+    id: z.uuid(),
+    sequence: z.number().int().positive(),
+    orderId: z.uuid(),
+    orderNumber: z.string().min(1),
+    orderStatus: z.string().min(1),
+    status: z.string().min(1),
+    closedReason: z.string().nullable(),
+    shop: shopSchema,
+    deliveryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    deliverySlot: z.string().min(1),
+    itemsCount: z.number().int().nonnegative(),
+    cartons: z.number().int().nonnegative(),
+    assignedAt: z.string().datetime(),
+    submittedAt: z.string().datetime().nullable(),
+    confirmedAt: z.string().datetime().nullable(),
+    rejectedAt: z.string().datetime().nullable(),
+    rejectionReason: z.string().nullable(),
+    updatedAt: z.string().datetime(),
+  })
+  .strict();
+
+const todayResponseSchema = z
+  .object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    stats: z
+      .object({
+        total: z.number().int().nonnegative(),
+        confirmed: z.number().int().nonnegative(),
+        awaiting: z.number().int().nonnegative(),
+        remaining: z.number().int().nonnegative(),
+      })
+      .strict(),
+    stops: z.array(driverStopSchema),
+  })
+  .strict();
+
+/** `delivery` driver surface. C4/C5 are live; C6..C8 stay pending. */
 export const driverRoutes: FastifyPluginAsync = async (app) => {
   app.get(
     '/me',
@@ -53,6 +104,28 @@ export const driverRoutes: FastifyPluginAsync = async (app) => {
         'driver_me',
       );
       return profile;
+    },
+  );
+  app.get(
+    '/today',
+    // C5 carries the stops' shop phone and address, so the group hook sets `cache-control: no-store`.
+    { schema: { operationId: 'C5', response: { 200: todayResponseSchema } } },
+    async (request) => {
+      const tenant = request.tenant;
+      if (!tenant?.driverId) {
+        throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+      }
+      if (!app.appDb) {
+        throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
+          retryAfter: 5,
+        });
+      }
+      const today = await getDriverToday(app.appDb, tenant);
+      request.log.info(
+        { operationId: 'C5', sub: request.subject?.sub, outcome: 'ok', stops: today.stops.length },
+        'driver_today',
+      );
+      return today;
     },
   );
 };

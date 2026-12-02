@@ -226,3 +226,17 @@ Behaviour: both statements run in `withTenant` from the session principal, so RL
 Tests: `tests/unit/c9-driver-notifications.test.ts` (strict list with ISO timestamps and `LIMIT 50` parameter, empty array, driver-only 401/503, `null`/missing body = all, id list and empty list, 400 before the update); `tests/integration/c9-driver-notifications.test.ts` (real RLS: only own rows newest-first, cross-driver mark-read is 0, `read_at` untouched for the other driver, app role cannot UPDATE the body or INSERT).
 
 Coverage: PENDING 116→114, LIVE 18→20.
+
+## Stage3 slice 3g — C5 driver today
+
+`GET /v1/driver/today` is LIVE in the `delivery` module, which owns its registry row and `driver:self`. The frozen 200 is `Placeholder`, so the shape follows `TodaySummary`/`DriverStop` in the driver frontend.
+
+C5 is the first operation that needs the delivery read model, so migration `0013` adds it minimally: `customers.shops` (a stop location, kept apart from `customers.shopkeepers`, whose policy is per shopkeeper and carries the login phone), `ordering.orders` with `ordering.order_items` (order side, read-only for the driver) and `delivery.assignments` (one driver's task for one order, with the full frontend lifecycle). `itemsCount` and `cartons` are derived from the item rows (`cartons` is the quantity sum, exactly what both frontends display).
+
+RLS: shops, orders and items are scoped by `app.distributor_id`; assignments by `app.driver_id` only, so a driver token can never read a colleague's task. `vproject_app` gets `SELECT` on the four tables and nothing else — no INSERT/UPDATE/DELETE until the write slices (B67/B10/B69/B70/C8) exist. The four tables join `ALLOWED_TABLES` and the RLS harness gate.
+
+Behaviour: both statements share one `withTenant` transaction from the session principal — `CURRENT_DATE` for the summary day and one joined read filtered by `d.driver_id = $1` (session id, defense in depth) and `o.delivery_date = CURRENT_DATE`, ordered by `sequence`. Cancelled stops are listed but counted in no stats bucket, matching the frontend summary. A missing driver session is 401, a missing app pool 503. `deliveryDate` is a calendar day (`YYYY-MM-DD`). C5 carries the stops' shop phone and address, so it joins `NO_STORE_OPERATION_IDS`.
+
+Tests: `tests/unit/c5-driver-today.test.ts` (strict payload, cancelled stop excluded from stats, `WHERE d.driver_id = $1` parameter and both GUCs, empty day, staff-token 401, missing pool 503); `tests/integration/c5-driver-today.test.ts` (real RLS: own today rows only and in sequence with basket counts, yesterday and the other tenant's order absent, cross-tenant assignment hidden, app role cannot INSERT/UPDATE/DELETE).
+
+Coverage: PENDING 114→113, LIVE 20→21. C6..C8 stay PENDING.

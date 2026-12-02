@@ -28,6 +28,10 @@ export const ALLOWED_TABLES = new Set([
   'identity.otp_challenges',
   'tenancy.distributors',
   'customers.shopkeepers',
+  'customers.shops',
+  'ordering.orders',
+  'ordering.order_items',
+  'delivery.assignments',
   'notification.driver_notifications',
 ]);
 
