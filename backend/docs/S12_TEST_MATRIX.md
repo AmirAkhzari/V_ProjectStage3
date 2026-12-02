@@ -240,3 +240,15 @@ Behaviour: both statements share one `withTenant` transaction from the session p
 Tests: `tests/unit/c5-driver-today.test.ts` (strict payload, cancelled stop excluded from stats, `WHERE d.driver_id = $1` parameter and both GUCs, empty day, staff-token 401, missing pool 503); `tests/integration/c5-driver-today.test.ts` (real RLS: own today rows only and in sequence with basket counts, yesterday and the other tenant's order absent, cross-tenant assignment hidden, app role cannot INSERT/UPDATE/DELETE).
 
 Coverage: PENDING 114→113, LIVE 20→21. C6..C8 stay PENDING.
+
+## Stage3 slice 3h — C6 driver history
+
+`GET /v1/driver/deliveries?scope=history&status=` is LIVE in the `delivery` module on the same four tables as C5 (`0013`); C6 adds no schema. The frozen 200 is `Placeholder`, so the shape is the shared `DriverStop` read model, and the frontend's `HistoryFilter` maps one-to-one onto the assignment status.
+
+Behaviour: the history list is everything that left `assigned` (`awaiting_confirmation`, `confirmed`, `rejected`, `cancelled`), newest delivery day first and then by `sequence` — the same rule and order as the frontend mock. `status` defaults to `all`; `scope` accepts only `history` and `status` only the five filter values, anything else is 400 `VALIDATION_FAILED` before a query runs. `driver_id` comes from the session principal; RLS scopes task rows by `app.driver_id` and shops/orders by `app.distributor_id`, in one `withTenant` transaction.
+
+C6 carries the stops' shop phone and address, so it joins `NO_STORE_OPERATION_IDS`. Every response goes through the shared mapper in `application/driverStop.ts`, which C5 now uses too, so the two lists cannot drift.
+
+Tests: `tests/unit/c6-driver-history.test.ts` (strict list, shared shape, `WHERE d.driver_id = $1` + status parameter, default `all` as a NULL parameter, both GUCs, 400 for an unknown scope/status with no SELECT issued, staff-token 401, missing pool 503, `no-store`); `tests/integration/c6-driver-history.test.ts` (real RLS: own closed-out rows only and newest first, the `assigned` today row absent, status filter, another driver's history hidden, 400 for an assignment-invalid status).
+
+Coverage: PENDING 113→112, LIVE 21→22.

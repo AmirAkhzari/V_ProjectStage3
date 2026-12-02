@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AppError } from '../../../platform/http/errors.js';
 import { getDriverProfile } from '../application/getDriverProfile.js';
 import { getDriverToday } from '../application/getDriverToday.js';
+import { HISTORY_STATUSES, listDriverDeliveries } from '../application/listDriverDeliveries.js';
 
 /**
  * C4 response. The frozen contract's 200 is `Placeholder`, so the shape follows the driver
@@ -71,7 +72,13 @@ const todayResponseSchema = z
   })
   .strict();
 
-/** `delivery` driver surface. C4/C5 are live; C6..C8 stay pending. */
+/** C6 query. `scope` is the only value the driver app sends; the frozen contract keeps it a string. */
+const historyQuery = z.object({
+  scope: z.literal('history').optional(),
+  status: z.enum(HISTORY_STATUSES).optional(),
+});
+
+/** `delivery` driver surface. C4..C6 are live; C7/C8 stay pending. */
 export const driverRoutes: FastifyPluginAsync = async (app) => {
   app.get(
     '/me',
@@ -126,6 +133,32 @@ export const driverRoutes: FastifyPluginAsync = async (app) => {
         'driver_today',
       );
       return today;
+    },
+  );
+  app.get(
+    '/deliveries',
+    // C6 carries the stops' shop phone and address, so the group hook sets `cache-control: no-store`.
+    { schema: { operationId: 'C6', response: { 200: z.array(driverStopSchema) } } },
+    async (request) => {
+      const tenant = request.tenant;
+      if (!tenant?.driverId) {
+        throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+      }
+      if (!app.appDb) {
+        throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
+          retryAfter: 5,
+        });
+      }
+      const parsed = historyQuery.safeParse(request.query ?? {});
+      if (!parsed.success) {
+        throw new AppError('VALIDATION_FAILED', 400, 'Request could not be processed');
+      }
+      const stops = await listDriverDeliveries(app.appDb, tenant, parsed.data.status ?? 'all');
+      request.log.info(
+        { operationId: 'C6', sub: request.subject?.sub, outcome: 'ok', stops: stops.length },
+        'driver_history',
+      );
+      return stops;
     },
   );
 };
