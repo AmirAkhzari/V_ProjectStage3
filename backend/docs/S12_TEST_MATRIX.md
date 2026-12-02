@@ -204,3 +204,13 @@ C11: `tests/unit/c11-driver-password.test.ts` (C11-04 policy, 429/C11-01, typ 40
 Tests: `tests/unit/c3-driver-logout.test.ts` (200 by sid with `typ='driver'`, `{}` accepted, any field 422 before the store, no token / staff / shopkeeper 401, must-change 403, revoked session 401, missing runtime 503, lock/connection 503, other faults 500); `tests/integration/s11b-4a-driver-auth.test.ts` (real C1 session → 422 with a body field, 200 `{status:'ok'}`, same token then 401 `SESSION_REVOKED`, RT refresh 401, `revoke_reason='logout'` and `rotated_at` set).
 
 Coverage: PENDING 118→117, LIVE 16→17 (`tests/contract/route-coverage.test.ts`). C4..C10, A8/B82 and the rest stay PENDING.
+
+## Stage3 slice 3e — C4 driver profile
+
+`GET /v1/driver/me` is LIVE in the `delivery` module, which owns its registry row and the `driver:self` access. The frozen 200 is `Placeholder`, so the shape follows the driver frontend's `DriverProfile`; `name`, `distributorPhone` and `vehicle` are **documented nulls** (no driver-name column, no distributor phone column, no vehicles table) exactly as A7's placeholders. `distributorName` is a real read of `tenancy.distributors` and stays null when the row is invisible.
+
+Both reads run in `withTenant` from the session principal only: `identity.accounts` + `identity.driver_credentials` on the `vproject_identity` pool (the only role with that grant; the credentials policy scopes them by `app.distributor_id`, so a stale session cannot read another tenant's row) and `tenancy.distributors` on `vproject_app` (`distributors_select` scoped by the same GUC). A missing account/credential row, or a session without a distributor, is an indistinguishable **404 NOT_FOUND**; a missing identity pool is 503. C4 carries the driver phone, so it joins `NO_STORE_OPERATION_IDS` (`cache-control: no-store` on 200/401/404). No migration, no OpenAPI change.
+
+Tests: `tests/unit/c4-driver-profile.test.ts` (strict 200, both GUCs and the `WHERE id = $1` parameter, 404 for a missing row and for no session distributor with the distributor read skipped, null name for an invisible row and without the app pool, staff-token 401, missing pool 503); `tests/integration/c4-driver-profile.test.ts` (real RLS: own row + own distributor name, another driver's row hidden, stale-distributor session 404, unknown distributor null, staff token 401, no-store).
+
+Coverage: PENDING 117→116, LIVE 17→18.
