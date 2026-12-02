@@ -201,7 +201,8 @@ describe('C5 driver today (real RLS)', () => {
       `INSERT INTO delivery.assignments
          (id, distributor_id, order_id, driver_id, sequence, status, assigned_at, updated_at)
        VALUES ('0c000000-0000-4000-8000-0000000000a1', $1, $2, $3, 9, 'assigned', now(), now())`,
-      `UPDATE delivery.assignments SET status = 'confirmed' WHERE id = $4`,
+      // 0014 grants UPDATE on the verification columns only; the route/ownership columns stay shut.
+      `UPDATE delivery.assignments SET driver_id = driver_id WHERE id = $4`,
       `DELETE FROM delivery.assignments WHERE id = $4`,
     ]) {
       await expect(

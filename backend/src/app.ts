@@ -27,6 +27,7 @@ import {
 import type { DriverAuthRuntime } from './modules/identity/application/driverAuth.js';
 import type { OtpAuthRuntime } from './modules/identity/application/otpAuth.js';
 import type { Config } from './platform/config.js';
+import type { IdempotencyStore } from './platform/http/idempotency.js';
 import { InProcessEventBus } from './platform/events/bus.js';
 import { InMemoryInboxStore } from './platform/events/inbox.js';
 import type { HealthCheck } from './platform/health.js';
@@ -44,6 +45,7 @@ declare module 'fastify' {
     driverAuth?: DriverAuthRuntime;
     otpAuth?: OtpAuthRuntime;
     appDb?: pg.Pool;
+    deliveryIdempotency?: IdempotencyStore;
   }
 }
 
@@ -57,6 +59,8 @@ export interface BuildAppOptions {
   otpAuth?: OtpAuthRuntime;
   /** App-role pool for tenant-scoped reads (RLS). Absent means those routes 503. */
   appDb?: pg.Pool;
+  /** Test seam for C8; production builds a `PgIdempotencyStore` over `appDb`. */
+  deliveryIdempotency?: IdempotencyStore;
   /** Test capture. Production uses Fastify's default destination. */
   logDestination?: DestinationStream;
   /** Test-only plugin mounted inside `/v1/admin` before the catch-all. */
@@ -110,6 +114,7 @@ export async function buildApp(options: BuildAppOptions) {
   if (options.driverAuth) app.decorate('driverAuth', options.driverAuth);
   if (options.otpAuth) app.decorate('otpAuth', options.otpAuth);
   if (options.appDb) app.decorate('appDb', options.appDb);
+  if (options.deliveryIdempotency) app.decorate('deliveryIdempotency', options.deliveryIdempotency);
 
   const routeRegistry = buildRouteRegistry(options.testRegistryRows ?? []);
 

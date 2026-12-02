@@ -54,7 +54,7 @@ export interface StopRow {
 }
 
 /**
- * One SELECT list and join tree for both driver reads, so today and history cannot drift.
+ * One SELECT list and join tree for the driver reads, so today, history and the task cannot drift.
  * `cartons` is the item-quantity sum, exactly what both frontends display.
  */
 export const DRIVER_STOP_COLUMNS = `d.id, d.sequence, d.status, d.closed_reason, d.assigned_at,

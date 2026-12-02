@@ -252,3 +252,21 @@ C6 carries the stops' shop phone and address, so it joins `NO_STORE_OPERATION_ID
 Tests: `tests/unit/c6-driver-history.test.ts` (strict list, shared shape, `WHERE d.driver_id = $1` + status parameter, default `all` as a NULL parameter, both GUCs, 400 for an unknown scope/status with no SELECT issued, staff-token 401, missing pool 503, `no-store`); `tests/integration/c6-driver-history.test.ts` (real RLS: own closed-out rows only and newest first, the `assigned` today row absent, status filter, another driver's history hidden, 400 for an assignment-invalid status).
 
 Coverage: PENDING 113→112, LIVE 21→22.
+
+## Stage3 slice 3i — C7 driver task
+
+`GET /v1/driver/deliveries/{id}` is LIVE on the C5 tables plus the verification columns from `0014`. The frozen 200 is `Placeholder`, so the shape is `DriverTask` from the driver frontend: the shared `DriverStop` plus `items`, `instructions` and `verification{codeLength, canSubmitCode, blockedReason, attemptsRemaining, lockedUntil}`. A missing, foreign or unparseable id is the same 404 (`NOT_FOUND`); RLS already hides another driver's assignment, and the session driver is repeated as `d.driver_id = $2`.
+
+`verification` is derived, never stored twice: `codeLength` from the code, `blockedReason` in the mock's order (cancelled → awaiting → confirmed → rejected → not dispatched → rate limited), `attemptsRemaining` from the counter with an expired lock read as zero, and `lockedUntil` only while the lock is live. `locked` comes from Postgres (`verification_locked_until > now()`), so lock expiry never depends on the app clock. C7 carries the shop phone/address and instructions, so it joins `NO_STORE_OPERATION_IDS`.
+
+Tests: `tests/unit/c7-driver-task.test.ts` (strict task, shared shape, `WHERE d.id = $1 AND d.driver_id = $2`, both GUCs, locked/not-dispatched states, foreign and non-UUID 404, staff-token 401, missing pool 503, `no-store`); `tests/integration/c7-c8-driver-verification.test.ts` (real RLS task read, items and instructions, cross-driver 404).
+
+## Stage3 slice 3j — C8 delivery verification
+
+`POST /v1/driver/deliveries/{id}/verification` is LIVE with the contract's `Idempotency-Key`. Migration `0014` adds the minimum: `verification_code`, `verification_attempts` (default 0, `>= 0` check) and `verification_locked_until`; the app role gets **column-level** `UPDATE` on `status, submitted_at, updated_at, verification_attempts, verification_locked_until` only — no INSERT/DELETE and no code writes.
+
+Order: `Idempotency-Key` check (16..128) → body `{code}` digits → idempotency replay (same hash returns the stored 200; a different hash is 422 `IDEMPOTENCY_KEY_REUSE`) → one PG transaction with `pg_advisory_xact_lock` per delivery → the terminal states in the mock's order (`not_assigned` for a taken-away task, `order_cancelled`, `already_confirmed`, `already_submitted`, `rejected` as `not_assigned`, `not_dispatched` without a shipped order or code, `rate_limited` while locked) → code comparison. A miss increments the counter and the fifth miss locks 15 minutes (`now() + interval`), so both survive a restart; a hit moves the task to `awaiting_confirmation` and returns the fresh task. The completed idempotency row is written in the same transaction, and a failure abandons the claim.
+
+Tests: `tests/unit/c8-driver-verification.test.ts` (valid + replay with the in-memory store and one write, wrong-code counter and fifth-miss lock, every terminal outcome, foreign/non-UUID `not_assigned`, missing key 400, bad body 400, key reuse 422, staff-token 401, missing pool 503); `tests/integration/c7-c8-driver-verification.test.ts` (real RLS: persisted attempts and lock, `awaiting_confirmation` with `submitted_at`, replay without a second effect, another driver `not_assigned`, app role may stamp only the verification columns).
+
+Coverage: PENDING 112→110, LIVE 22→24.

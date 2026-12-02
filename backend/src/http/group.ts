@@ -56,6 +56,7 @@ const NO_STORE_OPERATION_IDS: ReadonlySet<string> = new Set([
   'C4',
   'C5',
   'C6',
+  'C7',
   'C9',
   'C11',
   'B83',
