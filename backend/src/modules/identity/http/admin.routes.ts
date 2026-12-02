@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { AppError } from '../../../platform/http/errors.js';
 import {
   assertEmptyLogoutBody,
-  logoutStaffSid,
+  logoutBySid,
   presentedRefreshToken,
   refreshCallContext,
   refreshStaff,
@@ -63,9 +63,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     }
     const sid = request.subject?.sid;
     if (!sid) throw refreshUnauthenticated();
-    return logoutStaffSid(
+    return logoutBySid(
       app.otpAuth,
       sid,
+      'staff',
       refreshCallContext(request.ip, request.headers['user-agent'], app.demoLogin),
     );
   });

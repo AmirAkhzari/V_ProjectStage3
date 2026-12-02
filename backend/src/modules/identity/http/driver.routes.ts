@@ -4,6 +4,8 @@ import { AppError } from '../../../platform/http/errors.js';
 import { changeDriverPassword } from '../application/changeDriverPassword.js';
 import { loginDriver, refreshDriver, type DriverAuthRuntime } from '../application/driverAuth.js';
 import {
+  assertEmptyLogoutBody,
+  logoutBySid,
   presentedRefreshToken,
   refreshCallContext,
   refreshUnauthenticated,
@@ -46,6 +48,9 @@ const driverRefreshSession = z
   });
 
 const loginBody = z.object({ username: z.string(), password: z.string() }).strict();
+
+/** C3: the contract's LogoutResponse is the whole body (`additionalProperties: false`). */
+const logoutResponse = z.object({ status: z.literal('ok') }).strict();
 
 /**
  * C11 body. `newPassword` is 1..128 rather than the contract's minLength 8 so a 7-char
@@ -113,6 +118,34 @@ export const driverRoutes: FastifyPluginAsync = async (app) => {
           { operationId: 'C11', sub: subject.sub, outcome },
           'driver_password_change',
         );
+      }
+    },
+  );
+  app.post(
+    '/auth/logout',
+    { schema: { operationId: 'C3', response: { 200: logoutResponse } } },
+    async (request) => {
+      assertEmptyLogoutBody(request.body);
+      const subject = request.subject;
+      if (!subject) {
+        throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+      }
+      const runtime = runtimeOf(app);
+      let outcome = 'ok';
+      try {
+        return logoutResponse.parse(
+          await logoutBySid(
+            runtime,
+            subject.sid,
+            'driver',
+            refreshCallContext(request.ip, request.headers['user-agent']),
+          ),
+        );
+      } catch (error) {
+        outcome = error instanceof AppError ? error.code : 'error';
+        throw error;
+      } finally {
+        request.log.info({ operationId: 'C3', sub: subject.sub, outcome }, 'driver_logout');
       }
     },
   );

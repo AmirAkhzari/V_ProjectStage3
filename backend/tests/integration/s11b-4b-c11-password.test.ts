@@ -501,5 +501,5 @@ describe('Slice 3a C11 POST /v1/driver/auth/password', () => {
   });
 
   // C11-05 (must-change driver blocked on other driver routes) is covered at guard level in
-  // tests/unit/route-access.test.ts; C3 itself stays PENDING (catch-all 404), not implemented.
+  // tests/unit/route-access.test.ts; C3 is live since slice 3d and stays without the exception.
 });

@@ -224,6 +224,55 @@ describe('S11b-4a driver C1/C2', () => {
     );
   });
 
+  it('C3: accepts only the empty body and revokes the sid session and its RT family', async () => {
+    const { username, accountId } = await seedDriver(`lo-${randomUUID().slice(0, 8)}`);
+    const first = await login(username);
+    expect(first.statusCode).toBe(200);
+    const { accessToken, refreshToken } = first.json();
+    const withField = await app.inject({
+      method: 'POST',
+      url: '/v1/driver/auth/logout',
+      payload: { all: true },
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect(withField.statusCode).toBe(422);
+    expect(withField.json()).toMatchObject({ error: { code: 'VALIDATION_FAILED' } });
+    const loggedOut = await app.inject({
+      method: 'POST',
+      url: '/v1/driver/auth/logout',
+      payload: {},
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect(loggedOut.statusCode).toBe(200);
+    expect(loggedOut.json()).toEqual({ status: 'ok' });
+    const reused = await app.inject({
+      method: 'POST',
+      url: '/v1/driver/auth/logout',
+      payload: {},
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect(reused.statusCode).toBe(401);
+    expect(reused.json()).toMatchObject({ error: { code: 'SESSION_REVOKED' } });
+    const refreshed = await app.inject({
+      method: 'POST',
+      url: '/v1/driver/auth/refresh',
+      payload: { refreshToken },
+    });
+    expect(refreshed.statusCode).toBe(401);
+    const session = await ownerPool.query<{ revoke_reason: string | null }>(
+      `SELECT revoke_reason FROM identity.sessions WHERE account_id = $1`,
+      [accountId],
+    );
+    expect(session.rows.map((row) => row.revoke_reason)).toEqual(['logout']);
+    const tokens = await ownerPool.query<{ rotated_at: Date | null }>(
+      `SELECT rotated_at FROM identity.refresh_tokens
+        WHERE family_id = (SELECT family_id FROM identity.sessions WHERE account_id = $1)`,
+      [accountId],
+    );
+    expect(tokens.rows.length).toBeGreaterThan(0);
+    expect(tokens.rows.every((row) => row.rotated_at !== null)).toBe(true);
+  });
+
   it('AUTH-LG-02: uniform 401 compares status, headers and body', async () => {
     const { username } = await seedDriver(`unk-${randomUUID().slice(0, 8)}`);
     const unknown = await login('no-such-user', PASSWORD);

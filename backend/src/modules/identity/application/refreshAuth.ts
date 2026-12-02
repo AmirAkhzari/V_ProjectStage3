@@ -193,13 +193,19 @@ export async function logoutShopkeeperRefresh(
   return { status: 'ok' };
 }
 
-export async function logoutStaffSid(
-  runtime: OtpAuthRuntime,
+/**
+ * B4 / C3: revoke the session's family by sid, never by a presented token, so an empty
+ * contract body is enough. The store refuses a sid of the other type, which keeps the 200
+ * uniform either way.
+ */
+export async function logoutBySid(
+  runtime: Pick<OtpAuthRuntime, 'store' | 'clock'>,
   sid: string,
+  typ: 'staff' | 'driver',
   context: RefreshCallContext,
 ): Promise<{ status: 'ok' }> {
   try {
-    await runtime.store.logoutSid(sid, 'staff', runtime.clock ?? systemClock, context);
+    await runtime.store.logoutSid(sid, typ, runtime.clock ?? systemClock, context);
   } catch (error) {
     mapRefreshTransport(error);
   }
