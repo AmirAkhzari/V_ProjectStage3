@@ -144,6 +144,7 @@ describe('C8 POST /v1/driver/deliveries/{id}/verification', () => {
     await withApp({}, async ({ post, state }) => {
       const first = await post({ code: '338061' });
       expect(first.statusCode, first.body).toBe(200);
+      expect(first.headers['cache-control']).toBe('no-store');
       expect(first.json()).toMatchObject({
         ok: true,
         outcome: 'valid',
