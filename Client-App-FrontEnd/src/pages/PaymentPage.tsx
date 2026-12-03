@@ -18,7 +18,7 @@ export default function PaymentPage() {
   const refreshEntitlement = useAppStore((s) => s.refreshEntitlement);
   const [busy, setBusy] = useState(false);
   const [amount, setAmount] = useState<number | null>(null);
-  // A34 is not mounted, so a plan checkout announces itself; A34 supersedes this when it returns.
+  // The query string is only the pre-read hint; A34 below replaces it with the stored kind.
   const [kind, setKind] = useState<"order" | "wallet" | "subscription">(
     params.get("kind") === "subscription" ? "subscription" : "order",
   );
@@ -27,15 +27,23 @@ export default function PaymentPage() {
   const failFlag = params.get("fail") === "1";
   const subscription = kind === "subscription";
 
+  // A34 reads the stored payment: kind and amount come from the server, so a gateway return with no
+  // query string still renders the right screen, and an order/wallet payment shows its real amount.
   useEffect(() => {
     if (!id) return;
-    if (!subscription) {
-      void api.getPayment(id).then((p) => {
-        setAmount(p?.amount ?? null);
-        if (p?.kind) setKind(p.kind);
-      });
-      return;
-    }
+    let cancelled = false;
+    void api.getPayment(id).then((stored) => {
+      if (cancelled || !stored) return;
+      setAmount(stored.amount);
+      setKind(stored.kind);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  useEffect(() => {
+    if (!id || !subscription) return;
     // A36 hands back the gateway redirect: a real PSP URL is followed, but the mock's `mock://` cannot
     // be, so the demo screen settles it through the provider callback (S3) instead.
     let cancelled = false;

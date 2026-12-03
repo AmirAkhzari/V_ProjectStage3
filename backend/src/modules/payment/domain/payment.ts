@@ -12,6 +12,15 @@ export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'cancelled';
 
 export type AppPaymentKind = 'order' | 'wallet_topup' | 'subscription';
 
+/**
+ * The frozen v1.2.0 `PaymentStatus` enum — the wire vocabulary A34 answers in. It is deliberately not
+ * the stored one: the database says `paid`/`cancelled` (the lifecycle our own code moves through),
+ * the contract says `success`/`expired` (what the PWA and any generated client understand).
+ * `pending_verification` is a contract state no row carries today; A36 reports it as a 409 instead.
+ */
+export type AppPaymentStatus =
+  'pending' | 'pending_verification' | 'success' | 'failed' | 'expired';
+
 export interface PaymentRow {
   id: string;
   kind: PaymentKind;
@@ -24,7 +33,7 @@ export interface PaymentView {
   id: string;
   kind: AppPaymentKind;
   amount: number;
-  status: PaymentStatus;
+  status: AppPaymentStatus;
   createdAt: string;
 }
 
@@ -34,11 +43,22 @@ export function toPaymentView(row: PaymentRow): PaymentView {
     id: row.id,
     kind: appKind(row.kind),
     amount: row.amount,
-    status: row.status,
+    status: appStatus(row.status),
     createdAt: row.created_at.toISOString(),
   };
 }
 
 function appKind(kind: PaymentKind): AppPaymentKind {
   return kind === 'subscription' ? 'subscription' : 'order';
+}
+
+function appStatus(status: PaymentStatus): AppPaymentStatus {
+  switch (status) {
+    case 'paid':
+      return 'success';
+    case 'cancelled':
+      return 'expired';
+    default:
+      return status;
+  }
 }

@@ -2,13 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { buildApp, type App } from '../../src/app.js';
 import { productionApiConfig, testConfig } from '../helpers/config.js';
 
+// A34 is mounted again (its own slice); A35 stays PENDING until S3's callback replaces it for good.
 const UNMOUNTED = [
-  { operationId: 'A34', method: 'GET', url: '/v1/app/payments/:id' },
   { operationId: 'A35', method: 'POST', url: '/v1/app/payments/:id/mock-complete' },
 ] as const;
 
 const PROBES = [
-  { method: 'GET', url: '/v1/app/payments/00000000-0000-4000-8000-000000000001' },
   { method: 'POST', url: '/v1/app/payments/00000000-0000-4000-8000-000000000001/mock-complete' },
 ] as const;
 
@@ -34,9 +33,9 @@ function withoutRequestId(headers: Record<string, unknown>): Record<string, unkn
   return rest;
 }
 
-describe('A34/A35 stay unmounted in every boot (payments re-entry mounts only A15/A36/S3)', () => {
+describe('A35 stays unmounted in every boot (payments re-entry mounts A15/A34/A36/S3)', () => {
   for (const boot of BOOTS) {
-    it(`${boot.name}: A34/A35 are absent and answer exactly like an unknown group path`, async () => {
+    it(`${boot.name}: A35 is absent and answers exactly like an unknown group path`, async () => {
       const app: App = await buildApp({ config: boot.config, healthChecks: [] });
       try {
         for (const route of UNMOUNTED) {
