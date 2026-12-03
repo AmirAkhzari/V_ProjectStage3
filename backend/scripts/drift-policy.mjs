@@ -28,10 +28,18 @@ export const ALLOWED_TABLES = new Set([
   'identity.otp_challenges',
   'tenancy.distributors',
   'customers.shopkeepers',
+  // A9/A10: the shop's own address book.
+  'customers.addresses',
+  // A14: the shop's Pro subscription periods (read by A14, written when A35 confirms a payment).
+  'membership.subscriptions',
+  // A15: one payment intent per checkout attempt (idempotent by shop + Idempotency-Key).
+  'payment.payments',
+  // C5: the driver's day view reads the shop, its orders and the assignment.
   'customers.shops',
   'ordering.orders',
   'ordering.order_items',
   'delivery.assignments',
+  // C9/C10: the driver's notification feed.
   'notification.driver_notifications',
 ]);
 

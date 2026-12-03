@@ -14,7 +14,7 @@ import {
   type StartedPostgresRoles,
 } from '../helpers/containers.js';
 
-const INFRA_TABLES = ['outbox_events', 'inbox_processed', 'audit_log', 'idempotency_keys'];
+const INFRA_TABLES = ['outbox_events', 'inbox_processed', 'audit_log'];
 const GATE_SCHEMAS = DB_SCHEMAS;
 const RLS_EXEMPT_TABLES = new Set(INFRA_TABLES.map((table) => `platform.${table}`));
 /** Identity tables that use USING (true); still ENABLE+FORCE RLS (AppSec 7-3). */
@@ -27,14 +27,18 @@ const IDENTITY_UNSCOPED = [
 ] as const;
 /** Fail-closed: every non-exempt, non-unscoped table in GATE_SCHEMAS must appear here. */
 const HARNESS_TENANT_TABLES = [
+  'customers.addresses',
   'customers.shopkeepers',
   'customers.shops',
   'delivery.assignments',
   'identity.driver_credentials',
   'identity.staff_memberships',
   'notification.driver_notifications',
+  'membership.subscriptions',
   'ordering.order_items',
   'ordering.orders',
+  'payment.payments',
+  'platform.idempotency_keys',
   'platform.rls_probe',
   'tenancy.distributors',
 ] as const;
@@ -431,7 +435,7 @@ describe('RLS harness skeleton', () => {
     expect(drivers.rows[0]?.c).toBe('4');
   });
 
-  it('TENANT-01-S11B: tenancy.distributors is SELECT-only for the app; DA cannot write own row', async () => {
+  it('TENANT-01-S11B: the app renames only its own distributor; status, INSERT and DELETE stay denied', async () => {
     await withTenant(appPool, { subjectType: 'staff', distributorId: DIST_A }, async (tx) => {
       const rows = await tx.client.query<{ id: string }>(
         `SELECT id::text FROM tenancy.distributors WHERE id IN ($1, $2) ORDER BY id`,
@@ -439,18 +443,32 @@ describe('RLS harness skeleton', () => {
       );
       expect(rows.rows.map((r) => r.id)).toEqual([DIST_A]);
     });
+    // B27: the column-level grant allows `name` on the caller's own row only.
+    await withTenant(appPool, { subjectType: 'staff', distributorId: DIST_A }, async (tx) => {
+      const renamed = await tx.client.query(
+        `UPDATE tenancy.distributors SET name = 'Harness D1 renamed' WHERE id = $1`,
+        [DIST_A],
+      );
+      expect(renamed.rowCount).toBe(1);
+      const foreign = await tx.client.query(
+        `UPDATE tenancy.distributors SET name = 'hacked' WHERE id = $1`,
+        [DIST_B],
+      );
+      expect(foreign.rowCount).toBe(0);
+    });
+    const renamed = await ownerPool.query<{ name: string }>(
+      `SELECT name FROM tenancy.distributors WHERE id = ANY($1::uuid[]) ORDER BY id`,
+      [[DIST_A, DIST_B].sort()],
+    );
+    expect(renamed.rows.map((row) => row.name)).toEqual(['Harness D1 renamed', 'Harness D2']);
+    // B27 is profile-only: status never moves through the app role.
     await expect(
       withTenant(appPool, { subjectType: 'staff', distributorId: DIST_A }, async (tx) => {
-        await tx.client.query(`UPDATE tenancy.distributors SET name = 'hacked' WHERE id = $1`, [
+        await tx.client.query(`UPDATE tenancy.distributors SET status = 'inactive' WHERE id = $1`, [
           DIST_A,
         ]);
       }),
     ).rejects.toThrow(/permission denied/i);
-    const unchanged = await ownerPool.query<{ name: string }>(
-      `SELECT name FROM tenancy.distributors WHERE id = $1`,
-      [DIST_A],
-    );
-    expect(unchanged.rows[0]?.name).toBe('Harness D1');
     await expect(
       withTenant(appPool, { subjectType: 'staff', distributorId: DIST_A }, async (tx) => {
         await tx.client.query(
@@ -467,22 +485,63 @@ describe('RLS harness skeleton', () => {
     ).rejects.toThrow(/permission denied/i);
   });
 
-  it('TENANT-01-S11B: customers.shopkeepers is owner-shopkeeper + platform only (DL-18 deferred)', async () => {
+  it('TENANT-01-S11B: customers.shopkeepers is staff-scoped to their distributor, plus owner and platform (B33/B35/B36/A8)', async () => {
+    // B33 (0014) adds shopkeepers_staff_read: a staff token sees the shops of its own distributor.
+    const supplyA = await ownerPool.query<{ c: string }>(
+      `SELECT count(*)::text AS c FROM customers.shopkeepers WHERE primary_distributor_id = $1`,
+      [DIST_A],
+    );
     await withTenant(appPool, { subjectType: 'staff', distributorId: DIST_A }, async (tx) => {
       const visible = await tx.client.query<{ c: string }>(
         `SELECT count(*)::text AS c FROM customers.shopkeepers`,
       );
-      expect(visible.rows[0]?.c).toBe('0');
+      expect(visible.rows[0]?.c).toBe(supplyA.rows[0]?.c);
       const rows = await tx.client.query<{ id: string }>(
         `SELECT id::text FROM customers.shopkeepers WHERE id IN ($1, $2) ORDER BY id`,
         [SK_A, SK_B],
       );
-      expect(rows.rows.map((r) => r.id)).toEqual([]);
+      expect(rows.rows.map((r) => r.id)).toEqual([SK_A]);
+      // B35 (`shopkeepers_staff_update`) lets staff flip the status of its own distributor's shops…
       const updated = await tx.client.query(
-        `UPDATE customers.shopkeepers SET status = status WHERE id = $1`,
-        [SK_A],
+        `UPDATE customers.shopkeepers SET status = 'blocked' WHERE id = ANY($1::uuid[])`,
+        [[SK_A, SK_B]],
       );
-      expect(updated.rowCount).toBe(0);
+      expect(updated.rowCount).toBe(1);
+      // …and 0015 grants that one column only, so no other field moves through the app role.
+      await expect(
+        tx.client.query(`UPDATE customers.shopkeepers SET phone = phone WHERE id = $1`, [SK_A]),
+      ).rejects.toThrow(/permission denied/i);
+    });
+    // B36 (0016) adds `primary_distributor_id` to that grant. Naming the caller's own distributor is
+    // allowed and changes nothing; naming another tenant's is stopped by the same policy's WITH CHECK,
+    // so the widened column never becomes a way to hand a shop to someone else. Each probe takes its
+    // own transaction because a policy rejection aborts the current one.
+    await withTenant(appPool, { subjectType: 'staff', distributorId: DIST_A }, async (tx) => {
+      const same = await tx.client.query(
+        `UPDATE customers.shopkeepers SET primary_distributor_id = $1 WHERE id = $2`,
+        [DIST_A, SK_A],
+      );
+      expect(same.rowCount).toBe(1);
+    });
+    await expect(
+      withTenant(appPool, { subjectType: 'staff', distributorId: DIST_A }, async (tx) => {
+        await tx.client.query(
+          `UPDATE customers.shopkeepers SET primary_distributor_id = $1 WHERE id = $2`,
+          [DIST_B, SK_A],
+        );
+      }),
+    ).rejects.toThrow(/row-level security policy/i);
+    await withTenant(appPool, { subjectType: 'staff', isPlatform: true }, async (tx) => {
+      const moved = await tx.client.query(
+        `UPDATE customers.shopkeepers SET primary_distributor_id = $1 WHERE id = $2`,
+        [DIST_B, SK_A],
+      );
+      expect(moved.rowCount).toBe(1);
+      const restored = await tx.client.query(
+        `UPDATE customers.shopkeepers SET primary_distributor_id = $1 WHERE id = $2`,
+        [DIST_A, SK_A],
+      );
+      expect(restored.rowCount).toBe(1);
     });
     await withTenant(appPool, { subjectType: 'shopkeeper', shopkeeperId: SK_A }, async (tx) => {
       const self = await tx.client.query<{ id: string }>(
@@ -491,6 +550,26 @@ describe('RLS harness skeleton', () => {
       );
       expect(self.rows.map((r) => r.id)).toEqual([SK_A]);
     });
+    // A8 (0017) adds `name` to the app role's columns, and the same policy that hides B also keeps
+    // its name unwritten: the row is filtered by USING, so the update touches zero rows.
+    await withTenant(appPool, { subjectType: 'shopkeeper', shopkeeperId: SK_A }, async (tx) => {
+      const own = await tx.client.query(
+        `UPDATE customers.shopkeepers SET name = 'فروشگاه A' WHERE id = $1`,
+        [SK_A],
+      );
+      expect(own.rowCount).toBe(1);
+      const foreign = await tx.client.query(
+        `UPDATE customers.shopkeepers SET name = 'hacked' WHERE id = $1`,
+        [SK_B],
+      );
+      expect(foreign.rowCount).toBe(0);
+    });
+    const named = await ownerPool.query<{ id: string; name: string | null }>(
+      `SELECT id::text, name FROM customers.shopkeepers WHERE id IN ($1, $2) ORDER BY id`,
+      [SK_A, SK_B],
+    );
+    expect(named.rows[0]).toEqual({ id: SK_A, name: 'فروشگاه A' });
+    expect(named.rows[1]?.name).not.toBe('hacked');
     await withTenant(appPool, { subjectType: 'staff', isPlatform: true }, async (tx) => {
       const all = await tx.client.query<{ id: string }>(
         `SELECT id::text FROM customers.shopkeepers WHERE id IN ($1, $2) ORDER BY id`,
@@ -526,6 +605,147 @@ describe('RLS harness skeleton', () => {
         );
       }),
     ).rejects.toThrow(/unique|duplicate/i);
+  });
+
+  it('TENANT-01-S11B: customers.addresses is own-shop only for read, insert and update (A9/A10/A11/A13)', async () => {
+    const addrA = randomUUID();
+    const addrB = randomUUID();
+    await ownerPool.query(
+      `INSERT INTO customers.addresses
+         (id, shopkeeper_id, title, full_address, plaque, unit, tag, branch_name,
+          city_name, lat, lng, street_label, created_at)
+       VALUES ($1, $2, 'Harness A', 'Full A', '1', '1', 'store', NULL, 'Tehran', 35.7, 51.4, 'Street A', now()),
+              ($3, $4, 'Harness B', 'Full B', '2', '2', NULL, 'Branch B', 'Tehran', 35.7, 51.4, 'Street B', now())`,
+      [addrA, SK_A, addrB, SK_B],
+    );
+    await withTenant(appPool, { subjectType: 'shopkeeper', shopkeeperId: SK_A }, async (tx) => {
+      const visible = await tx.client.query<{ id: string }>(
+        `SELECT id::text FROM customers.addresses WHERE id IN ($1, $2) ORDER BY id`,
+        [addrA, addrB],
+      );
+      expect(visible.rows.map((r) => r.id)).toEqual([addrA]);
+      // A10 inserts through `addresses_tenant`, and 0018 grants only that one column of the shop.
+      const own = await tx.client.query(
+        `INSERT INTO customers.addresses
+           (id, shopkeeper_id, title, full_address, plaque, unit, tag, branch_name,
+            city_name, lat, lng, street_label, created_at)
+         VALUES ($1, $2, 'Own', 'Full own', '', '', NULL, NULL, 'Tehran', 35.7, 51.4, '', now())`,
+        [randomUUID(), SK_A],
+      );
+      expect(own.rowCount).toBe(1);
+      const pointed = await tx.client.query(
+        `UPDATE customers.shopkeepers SET default_address_id = $2 WHERE id = $1`,
+        [SK_A, addrA],
+      );
+      expect(pointed.rowCount).toBe(1);
+    });
+    // No tenant GUC means no rows at all, never a cross-shop read.
+    const none = await appPool.query<{ id: string }>(`SELECT id::text FROM customers.addresses`);
+    expect(none.rows).toHaveLength(0);
+    // Naming another shop in the INSERT is refused by WITH CHECK; each probe needs its own
+    // transaction because a policy rejection aborts the current one.
+    await expect(
+      withTenant(appPool, { subjectType: 'shopkeeper', shopkeeperId: SK_A }, async (tx) => {
+        await tx.client.query(
+          `INSERT INTO customers.addresses
+             (id, shopkeeper_id, title, full_address, plaque, unit, tag, branch_name,
+              city_name, lat, lng, street_label, created_at)
+           VALUES ($1, $2, 'Hacked', 'Full', '', '', NULL, NULL, 'Tehran', 35.7, 51.4, '', now())`,
+          [randomUUID(), SK_B],
+        );
+      }),
+    ).rejects.toThrow(/row-level security policy/i);
+    // A11/A13 (0019): the app role may rewrite its own row and soft-delete it.
+    await withTenant(appPool, { subjectType: 'shopkeeper', shopkeeperId: SK_A }, async (tx) => {
+      const own = await tx.client.query(
+        `UPDATE customers.addresses SET title = 'Harness A2', deleted_at = now() WHERE id = $1`,
+        [addrA],
+      );
+      expect(own.rowCount).toBe(1);
+      // A foreign row is invisible to the same UPDATE, so it is 0 rows rather than a write.
+      const foreign = await tx.client.query(
+        `UPDATE customers.addresses SET title = 'Hijacked' WHERE id = $1`,
+        [addrB],
+      );
+      expect(foreign.rowCount).toBe(0);
+    });
+    const untouched = await ownerPool.query<{ title: string; deleted_at: Date | null }>(
+      `SELECT title, deleted_at FROM customers.addresses WHERE id = $1`,
+      [addrB],
+    );
+    expect(untouched.rows[0]).toMatchObject({ title: 'Harness B', deleted_at: null });
+    // `shopkeeper_id` is not in the grant, so an address can never change owner.
+    await expect(
+      withTenant(appPool, { subjectType: 'shopkeeper', shopkeeperId: SK_A }, async (tx) => {
+        await tx.client.query(`UPDATE customers.addresses SET shopkeeper_id = $2 WHERE id = $1`, [
+          addrA,
+          SK_B,
+        ]);
+      }),
+    ).rejects.toThrow(/permission denied/i);
+    // A13 is a soft delete; DELETE itself stays out of the app role's reach.
+    await expect(
+      withTenant(appPool, { subjectType: 'shopkeeper', shopkeeperId: SK_A }, async (tx) => {
+        await tx.client.query(`DELETE FROM customers.addresses WHERE id = $1`, [addrA]);
+      }),
+    ).rejects.toThrow(/permission denied/i);
+  });
+
+  it('TENANT-01-S11B: a shopkeeper sees only active distributors and moves its own primary one (A16)', async () => {
+    const inactiveId = randomUUID();
+    await ownerPool.query(
+      `INSERT INTO tenancy.distributors (id, name, status, created_at)
+       VALUES ($1, 'Harness D3 (inactive)', 'inactive', now())`,
+      [inactiveId],
+    );
+    const active = await ownerPool.query<{ c: string }>(
+      `SELECT count(*)::text AS c FROM tenancy.distributors WHERE status = 'active'`,
+    );
+    // 0023's guard only allows the one-time choice from NULL, so clear the seed's primary first.
+    await ownerPool.query(
+      `UPDATE customers.shopkeepers SET primary_distributor_id = NULL WHERE id = $1`,
+      [SK_A],
+    );
+    await withTenant(appPool, { subjectType: 'shopkeeper', shopkeeperId: SK_A }, async (tx) => {
+      // 0020's distributors_shopkeeper_read shows the pickable distributors and nothing else — the
+      // demo seed's own distributors are active, so they are visible too.
+      const visible = await tx.client.query<{ id: string }>(
+        `SELECT id::text FROM tenancy.distributors ORDER BY id`,
+      );
+      const visibleIds = visible.rows.map((r) => r.id);
+      expect(visible.rows).toHaveLength(Number(active.rows[0]?.c));
+      expect(visibleIds).toEqual(expect.arrayContaining([DIST_A, DIST_B]));
+      expect(visibleIds).not.toContain(inactiveId);
+      // A16 writes the caller's own row: shopkeepers_tenant plus 0016's column-level UPDATE grant.
+      const own = await tx.client.query(
+        `UPDATE customers.shopkeepers SET primary_distributor_id = $2 WHERE id = $1`,
+        [SK_A, DIST_B],
+      );
+      expect(own.rowCount).toBe(1);
+      // Another shop's row is invisible to the same UPDATE.
+      const foreign = await tx.client.query(
+        `UPDATE customers.shopkeepers SET primary_distributor_id = $2 WHERE id = $1`,
+        [SK_B, DIST_A],
+      );
+      expect(foreign.rowCount).toBe(0);
+    });
+    const moved = await ownerPool.query<{ primary_distributor_id: string | null }>(
+      `SELECT primary_distributor_id::text FROM customers.shopkeepers WHERE id = $1`,
+      [SK_A],
+    );
+    expect(moved.rows[0]?.primary_distributor_id).toBe(DIST_B);
+    const untouched = await ownerPool.query<{ primary_distributor_id: string | null }>(
+      `SELECT primary_distributor_id::text FROM customers.shopkeepers WHERE id = $1`,
+      [SK_B],
+    );
+    expect(untouched.rows[0]?.primary_distributor_id).toBe(DIST_B);
+    // No principal GUC means no distributor rows at all.
+    expect((await appPool.query(`SELECT id FROM tenancy.distributors`)).rows).toHaveLength(0);
+    // Leave the shared fixture as the later tests expect it.
+    await ownerPool.query(
+      `UPDATE customers.shopkeepers SET primary_distributor_id = $2 WHERE id = $1`,
+      [SK_A, DIST_A],
+    );
   });
 
   it('TENANT-01-S11B: identity.driver_credentials is tenant-scoped for read and write', async () => {

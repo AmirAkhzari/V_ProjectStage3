@@ -1,12 +1,13 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
+import { assertProductionMockOff } from "./src/catalogOffer/mockGate.ts";
 
 // Vite config — https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), adminMockGate(), tailwindcss()],
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),
@@ -27,3 +28,17 @@ export default defineConfig({
     env: { VITE_API_MODE: "mock" },
   },
 });
+
+function adminMockGate(): Plugin {
+  return {
+    name: "admin-media-mock-gate",
+    configResolved(config) {
+      assertProductionMockOff(
+        config.command,
+        config.mode,
+        config.env.VITE_ADMIN_MEDIA_MOCK ?? process.env.VITE_ADMIN_MEDIA_MOCK,
+        config.command === "build" && !config.isProduction,
+      );
+    },
+  };
+}

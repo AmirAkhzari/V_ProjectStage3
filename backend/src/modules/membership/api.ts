@@ -1,10 +1,17 @@
+import { PRO_MONTHLY_PRICE_TOMAN } from './domain/plan.js';
+
 /**
  * Public synchronous API of the `membership` module (§9.3 rules 1 and 5). Together with `events.ts` this
- * is the only file other modules may import. Operations take an optional transaction so callers can
- * compose them atomically; none are defined until the module's phase is authorized.
+ * is the only file other modules may import.
+ *
+ * The price is exposed here (not imported from `domain/plan.ts` by other modules) so the number the shop
+ * is charged has exactly one owner. Period activation is not part of the API while the payment surface
+ * is PENDING (FIX-PR1); it returns with payments re-entry.
  */
-export type MembershipApi = Readonly<Record<never, never>>;
+export interface MembershipApi {
+  readonly monthlyPrice: number;
+}
 
 export function createMembershipApi(): MembershipApi {
-  return {};
+  return { monthlyPrice: PRO_MONTHLY_PRICE_TOMAN };
 }

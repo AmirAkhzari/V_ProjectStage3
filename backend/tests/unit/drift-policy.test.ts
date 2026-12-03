@@ -35,9 +35,12 @@ describe('checkMigrationSql', () => {
     expect(ALLOWED_TABLES.has('tenancy.distributors')).toBe(true);
     expect(ALLOWED_TABLES.has('customers.shopkeepers')).toBe(true);
     expect(ALLOWED_TABLES.has('identity.otp_challenges')).toBe(true);
+    expect(ALLOWED_TABLES.has('customers.addresses')).toBe(true);
+    expect(ALLOWED_TABLES.has('membership.subscriptions')).toBe(true);
+    expect(ALLOWED_TABLES.has('payment.payments')).toBe(true);
     expect(ALLOWED_TABLES.has('notification.driver_notifications')).toBe(true);
     expect(ALLOWED_TABLES.has('delivery.assignments')).toBe(true);
-    expect(ALLOWED_TABLES.size).toBe(18);
+    expect(ALLOWED_TABLES.size).toBe(21);
   });
 
   it('rejects a domain CREATE TABLE', () => {

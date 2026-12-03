@@ -204,6 +204,95 @@ describe('0007_s11b4b_pending_denies_purge.sql', () => {
   });
 });
 
+describe('0012_s11b7_b27_profile_update.sql', () => {
+  const sql = readFileSync(join(dbDir, 'migrations/0012_s11b7_b27_profile_update.sql'), 'utf8');
+
+  it('grants column-level UPDATE on name only and keeps status/INSERT/DELETE out of reach', () => {
+    expect(sql).toMatch(/GRANT UPDATE \(name\) ON TABLE tenancy\.distributors TO vproject_app/);
+    expect(sql).not.toMatch(/GRANT UPDATE ON TABLE tenancy\.distributors TO vproject_app/);
+    expect(sql).not.toMatch(/GRANT [^;]*\bINSERT\b[^;]*tenancy\.distributors TO vproject_app/);
+    expect(sql).not.toMatch(/GRANT [^;]*\bDELETE\b[^;]*tenancy\.distributors TO vproject_app/);
+    expect(sql).toMatch(/CREATE POLICY distributors_update_own ON tenancy\.distributors/);
+    expect(sql).toMatch(/app\.distributor_id/);
+    expect(sql).not.toMatch(/GRANT SELECT, INSERT, UPDATE, DELETE/);
+  });
+});
+
+describe('0017_s12_a8_shopkeeper_name.sql', () => {
+  const sql = readFileSync(join(dbDir, 'migrations/0017_s12_a8_shopkeeper_name.sql'), 'utf8');
+
+  it('adds the nullable name column and only that column to the app role grant', () => {
+    expect(sql).toMatch(/ALTER TABLE customers\.shopkeepers ADD COLUMN name text/);
+    expect(sql).toMatch(/GRANT UPDATE \(name\) ON customers\.shopkeepers TO vproject_app/);
+    expect(sql).not.toMatch(/GRANT UPDATE ON customers\.shopkeepers/);
+    expect(sql).not.toMatch(/GRANT [^;]*\b(INSERT|DELETE)\b[^;]*customers\.shopkeepers/);
+    // The policy itself is 0002's `shopkeepers_tenant`; this slice must not widen it.
+    expect(sql).not.toMatch(/CREATE POLICY/);
+  });
+});
+
+describe('0018_s12_a9_a10_addresses.sql', () => {
+  const sql = readFileSync(join(dbDir, 'migrations/0018_s12_a9_a10_addresses.sql'), 'utf8');
+
+  it('creates a FORCE-RLS address book scoped to the owning shop', () => {
+    expect(sql).toMatch(/CREATE TABLE customers\.addresses/);
+    expect(sql).toMatch(/shopkeeper_id uuid NOT NULL REFERENCES customers\.shopkeepers\(id\)/);
+    expect(sql).toMatch(/ALTER TABLE customers\.addresses FORCE ROW LEVEL SECURITY/);
+    expect(sql).toMatch(/CREATE POLICY addresses_tenant ON customers\.addresses/);
+    expect(sql).toMatch(/shopkeeper_id = NULLIF\(current_setting\('app\.shopkeeper_id'/);
+    expect(sql).toMatch(/addresses_shopkeeper_created_idx/);
+  });
+
+  it('grants SELECT/INSERT only and the default pointer, never UPDATE/DELETE', () => {
+    expect(sql).toMatch(/GRANT SELECT, INSERT ON customers\.addresses TO vproject_app/);
+    expect(sql).toMatch(
+      /GRANT UPDATE \(default_address_id\) ON customers\.shopkeepers TO vproject_app/,
+    );
+    expect(sql).not.toMatch(/GRANT [^;]*UPDATE[^;]*customers\.addresses[^;]*vproject_app/);
+    expect(sql).not.toMatch(/GRANT [^;]*DELETE[^;]*customers\.addresses/);
+    expect(sql).not.toMatch(/GRANT UPDATE ON customers\.shopkeepers/);
+    expect(sql).toMatch(/ADD COLUMN default_address_id uuid REFERENCES customers\.addresses/);
+  });
+});
+
+describe('0019_s12_a11_a13_addresses_edit_delete.sql', () => {
+  const sql = readFileSync(
+    join(dbDir, 'migrations/0019_s12_a11_a13_addresses_edit_delete.sql'),
+    'utf8',
+  );
+
+  it('adds the soft-delete column and only the address columns to the app role grant', () => {
+    expect(sql).toMatch(
+      /ALTER TABLE customers\.addresses ADD COLUMN deleted_at timestamp with time zone/,
+    );
+    expect(sql).toMatch(
+      /GRANT UPDATE \([^)]*deleted_at[^)]*\)\s*ON customers\.addresses TO vproject_app/,
+    );
+    expect(sql).not.toMatch(/GRANT UPDATE ON customers\.addresses/);
+    // The owner and the immutable columns stay out of the grant.
+    expect(sql).not.toMatch(
+      /GRANT [^;]*\b(id|shopkeeper_id|created_at)\b\s*,?[^;]*ON customers\.addresses/,
+    );
+    expect(sql).not.toMatch(/GRANT [^;]*DELETE[^;]*customers\.addresses/);
+    // 0018's `addresses_tenant` already covers UPDATE; this slice must not add or widen a policy.
+    expect(sql).not.toMatch(/CREATE POLICY|ALTER POLICY|DROP POLICY/);
+  });
+});
+
+describe('0020_s12_a16_primary_distributor.sql', () => {
+  const sql = readFileSync(join(dbDir, 'migrations/0020_s12_a16_primary_distributor.sql'), 'utf8');
+
+  it('adds the shopkeeper read scope on active distributors and no new grant', () => {
+    expect(sql).toMatch(/CREATE POLICY distributors_shopkeeper_read ON tenancy\.distributors/);
+    expect(sql).toMatch(/FOR SELECT/);
+    expect(sql).toMatch(/status = 'active'/);
+    expect(sql).toMatch(/app\.shopkeeper_id/);
+    // A16's write already has 0016's column grant and 0002's own-row policy: nothing to widen.
+    expect(sql).not.toMatch(/GRANT/);
+    expect(sql).not.toMatch(/ALTER TABLE|CREATE TABLE/);
+  });
+});
+
 describe('0010_s11b6_demo_login.sql', () => {
   const sql = readFileSync(join(dbDir, 'migrations/0010_s11b6_demo_login.sql'), 'utf8');
 

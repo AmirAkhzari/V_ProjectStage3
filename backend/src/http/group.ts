@@ -53,6 +53,18 @@ function requestPathOf(request: FastifyRequest): string {
  */
 const NO_STORE_OPERATION_IDS: ReadonlySet<string> = new Set([
   'A7',
+  'A8',
+  'A9',
+  'A10',
+  'A11',
+  'A12',
+  'A13',
+  'A14',
+  'A15',
+  'A16',
+  'A17',
+  'A18',
+  'A34',
   'C4',
   'C5',
   'C6',
@@ -80,7 +92,7 @@ export function createRouteGroup(spec: RouteGroupSpec): FastifyPluginAsync<Route
       sessionAuthority,
       ...(spec.sensitive === true ? { fresh: true } : {}),
     });
-    // A7/C4/C9/C11 carry PII or credentials: no-store must also cover guard (401/403) and handler
+    // A7–A18/C4–C6/C9/C11 carry PII or credentials: no-store must also cover guard (401/403) and handler
     // (404/422) responses, so it is set before the guard and before the handler.
     group.addHook('onRequest', async function noStorePrivateRoutes(request, reply) {
       const operationId = routeOperationId(request);

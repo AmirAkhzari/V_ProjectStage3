@@ -210,7 +210,10 @@ export const httpApi: VisitorApi = {
 
   async updateProfile(patch) {
     try {
-      const user = await apiFetch<User>("/me", { method: "PATCH", json: patch });
+      // A8 answers the same profile envelope A7 reads, so the session stores its `user` part. `name`
+      // is null on a shop that has never saved one; the UI keeps the phone fallback.
+      const row = await apiFetch<{ user: User }>("/me", { method: "PATCH", json: patch });
+      const user = { ...row.user, name: row.user.name ?? "" };
       const bundle = readBundle();
       if (bundle) writeBundle({ ...bundle, user });
       return ok(user);
@@ -228,7 +231,8 @@ export const httpApi: VisitorApi = {
       subscriptionExpiresAt?: string | null;
     }>("/me");
     return {
-      user: row.user,
+      // A7's `name` is null until A8 saves one; the PWA's `User` type keeps a string.
+      user: { ...row.user, name: row.user.name ?? "" },
       defaultAddressId: row.defaultAddressId ?? null,
       plan: row.plan === "pro" ? "pro" : "free",
       primaryDistributorId: row.primaryDistributorId ?? null,
@@ -256,15 +260,20 @@ export const httpApi: VisitorApi = {
   },
 
   async checkoutSubscription() {
+    // A15 makes Idempotency-Key mandatory: the key is the intent's identity, so a retry returns the
+    // same payment instead of opening a second one.
     return apiFetch<{ paymentId: string; redirectUrl?: string; amount: number }>("/me/subscription/checkout", {
       method: "POST",
+      idempotency: true,
     });
   },
 
   async setPrimaryDistributor(distributorId) {
+    // A16's body is `primaryDistributorId`, the name A7 returns: `distributorId` is the request's own
+    // tenant scope, which the server takes from the token and refuses in a body.
     return apiFetch<{ primaryDistributorId: string }>("/me/primary-distributor", {
       method: "POST",
-      json: { distributorId },
+      json: { primaryDistributorId: distributorId },
     });
   },
 
@@ -393,7 +402,20 @@ export const httpApi: VisitorApi = {
     try {
       const row = await apiFetch<Record<string, unknown>>(path, {
         method: address.id ? "PUT" : "POST",
-        json: { ...address, cityName: address.city },
+        // A10's body is strict: exactly the fields it stores, with the city as `cityName` and no
+        // client-side `id`. An edit still goes through A11, which is not live yet.
+        json: {
+          title: address.title,
+          fullAddress: address.fullAddress,
+          plaque: address.plaque,
+          unit: address.unit,
+          tag: address.tag,
+          branchName: address.branchName,
+          cityName: address.city,
+          lat: address.lat,
+          lng: address.lng,
+          streetLabel: address.streetLabel,
+        },
       });
       const saved = toAddress(row);
       const bundle = readBundle();
