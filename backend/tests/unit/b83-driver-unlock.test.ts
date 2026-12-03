@@ -18,9 +18,9 @@ import {
 import {
   normalizeUserAgent,
   parseUnlockReason,
-  readIdempotencyKey,
 } from '../../src/modules/identity/application/unlockDriver.js';
 import { AppError } from '../../src/platform/http/errors.js';
+import { readIdempotencyKey } from '../../src/platform/http/idempotency.js';
 
 const USER = 'drv-aaaaaa';
 const HASH = limiterKeyPart(USER);

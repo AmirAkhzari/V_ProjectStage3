@@ -34,7 +34,7 @@ export type SubmitCodeResult =
       lockedUntil: string | null;
     };
 
-export interface SubmitDeliveryCodeInput {
+interface SubmitDeliveryCodeInput {
   pool: pg.Pool;
   tenant: TenantContext;
   idempotency: IdempotencyStore;
@@ -45,14 +45,6 @@ export interface SubmitDeliveryCodeInput {
 
 const SCOPE = 'delivery.verification';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** Same header rules as B83: a key is required so a retry can replay instead of re-counting. */
-export function readIdempotencyKey(value: string | string[] | undefined): string {
-  if (typeof value !== 'string' || value.length < 16 || value.length > 128) {
-    throw new AppError('IDEMPOTENCY_KEY_REQUIRED', 400, 'Idempotency-Key header is required');
-  }
-  return value;
-}
 
 const reuse = () =>
   new AppError('IDEMPOTENCY_KEY_REUSE', 422, 'Idempotency key was reused with a different body');

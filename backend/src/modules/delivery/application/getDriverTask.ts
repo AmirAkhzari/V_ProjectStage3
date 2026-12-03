@@ -75,13 +75,15 @@ export const ORDER_ITEMS_SELECT = `SELECT id, name, qty, units_per_carton
         WHERE order_id = $1
         ORDER BY name, id`;
 
-/** A lock that has expired is a fresh counter: the frontend mock resets it the same way. */
+/**
+ * A live lock already sits at the cap (C8 sets both in one UPDATE); an expired one starts a fresh
+ * window, which is how the frontend mock resets the counter too.
+ */
 function effectiveAttempts(row: TaskRow): number {
-  if (row.locked) return MAX_VERIFICATION_ATTEMPTS;
-  return row.verification_locked_until ? 0 : row.verification_attempts;
+  return !row.locked && row.verification_locked_until ? 0 : row.verification_attempts;
 }
 
-export function blockedReasonOf(row: TaskRow): VerifyBlockedReason | null {
+function blockedReasonOf(row: TaskRow): VerifyBlockedReason | null {
   if (row.status === 'cancelled' || row.order_status === 'cancelled') return 'cancelled';
   if (row.status === 'awaiting_confirmation') return 'awaiting_confirmation';
   if (row.status === 'confirmed') return 'confirmed';
@@ -92,7 +94,7 @@ export function blockedReasonOf(row: TaskRow): VerifyBlockedReason | null {
   return null;
 }
 
-export function verificationOf(row: TaskRow): DriverTaskView['verification'] {
+function verificationOf(row: TaskRow): DriverTaskView['verification'] {
   const reason = blockedReasonOf(row);
   return {
     codeLength: row.verification_code?.length ?? 0,

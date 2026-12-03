@@ -1,3 +1,5 @@
+import { AppError } from './errors.js';
+
 /**
  * Idempotency-Key store (P0-E7-T1 / Architect N-9). `claim` takes an in-progress row
  * (status_code NULL); `complete` fills it with the stored response.
@@ -17,6 +19,14 @@ export type IdempotencyClaim =
   | { status: 'claimed' }
   | { status: 'completed'; record: IdempotencyRecord }
   | { status: 'in_progress'; retryAfter: number };
+
+/** B83 and C8 share one header rule: 16..128 characters, so a retry can replay instead of re-counting. */
+export function readIdempotencyKey(value: string | string[] | undefined): string {
+  if (typeof value !== 'string' || value.length < 16 || value.length > 128) {
+    throw new AppError('IDEMPOTENCY_KEY_REQUIRED', 400, 'Idempotency-Key header is required');
+  }
+  return value;
+}
 
 export interface IdempotencyStore {
   get(scope: string, subjectId: string, key: string): Promise<IdempotencyRecord | undefined>;

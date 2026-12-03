@@ -4,7 +4,7 @@ import type pg from 'pg';
 import { assertRedisForAuthIssuance } from '../../../platform/auth/failClosed.js';
 import { withTenant } from '../../../platform/db/tenant.js';
 import { AppError, errorEnvelope, type PlatformErrorCode } from '../../../platform/http/errors.js';
-import type { IdempotencyStore } from '../../../platform/http/idempotency.js';
+import { readIdempotencyKey, type IdempotencyStore } from '../../../platform/http/idempotency.js';
 import { PgIdempotencyStore } from '../../../platform/http/idempotencyPg.js';
 import { systemClock, type Clock } from '../../../platform/lib/clock.js';
 import type { DrainLog } from '../infra/session/pgSessionStore.js';
@@ -92,13 +92,6 @@ export function parseUnlockReason(body: unknown): string {
   // Never truncate (B83-06).
   if (reason.length > REASON_MAX) throw reasonTooLong();
   return reason;
-}
-
-export function readIdempotencyKey(value: string | string[] | undefined): string {
-  if (typeof value !== 'string' || value.length < 16 || value.length > 128) {
-    throw fail('IDEMPOTENCY_KEY_REQUIRED', 400, 'Idempotency-Key header is required');
-  }
-  return value;
 }
 
 function bodyHash(reason: string): string {

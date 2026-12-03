@@ -1,16 +1,13 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
+import { readIdempotencyKey } from '../../../platform/http/idempotency.js';
 import { PgIdempotencyStore } from '../../../platform/http/idempotencyPg.js';
 import { AppError } from '../../../platform/http/errors.js';
 import { getDriverProfile } from '../application/getDriverProfile.js';
 import { getDriverTask, VERIFY_BLOCKED_REASONS } from '../application/getDriverTask.js';
 import { getDriverToday } from '../application/getDriverToday.js';
 import { HISTORY_STATUSES, listDriverDeliveries } from '../application/listDriverDeliveries.js';
-import {
-  readIdempotencyKey,
-  submitDeliveryCode,
-  type VerifyOutcome,
-} from '../application/submitDeliveryCode.js';
+import { submitDeliveryCode, type VerifyOutcome } from '../application/submitDeliveryCode.js';
 
 /**
  * C4 response. The frozen contract's 200 is `Placeholder`, so the shape follows the driver
@@ -154,11 +151,7 @@ export const driverRoutes: FastifyPluginAsync = async (app) => {
         throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
       }
       const identityPool = app.driverAuth?.identityPool;
-      if (!identityPool) {
-        throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
-          retryAfter: 5,
-        });
-      }
+      if (!identityPool) throw serviceUnavailable();
       const profile = await getDriverProfile(
         { identityPool, ...(app.appDb ? { appDb: app.appDb } : {}) },
         tenant,
@@ -168,7 +161,7 @@ export const driverRoutes: FastifyPluginAsync = async (app) => {
           { operationId: 'C4', sub: request.subject?.sub, outcome: 'not_found' },
           'driver_me',
         );
-        throw new AppError('NOT_FOUND', 404, 'Resource not found');
+        throw notFound();
       }
       request.log.info(
         { operationId: 'C4', sub: request.subject?.sub, outcome: 'ok' },
@@ -186,11 +179,7 @@ export const driverRoutes: FastifyPluginAsync = async (app) => {
       if (!tenant?.driverId) {
         throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
       }
-      if (!app.appDb) {
-        throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
-          retryAfter: 5,
-        });
-      }
+      if (!app.appDb) throw serviceUnavailable();
       const today = await getDriverToday(app.appDb, tenant);
       request.log.info(
         { operationId: 'C5', sub: request.subject?.sub, outcome: 'ok', stops: today.stops.length },
@@ -208,11 +197,7 @@ export const driverRoutes: FastifyPluginAsync = async (app) => {
       if (!tenant?.driverId) {
         throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
       }
-      if (!app.appDb) {
-        throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
-          retryAfter: 5,
-        });
-      }
+      if (!app.appDb) throw serviceUnavailable();
       const parsed = historyQuery.safeParse(request.query ?? {});
       if (!parsed.success) {
         throw new AppError('VALIDATION_FAILED', 400, 'Request could not be processed');
