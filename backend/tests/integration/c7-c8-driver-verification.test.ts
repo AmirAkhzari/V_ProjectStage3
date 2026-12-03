@@ -119,16 +119,16 @@ describe('C7/C8 driver delivery verification (real RLS)', () => {
     );
     await ownerPool.query(
       `INSERT INTO ordering.order_items (id, distributor_id, order_id, name, qty, units_per_carton) VALUES
-         ('0b000000-0000-4000-8000-0000000003a1', $1, $3, 'شیر ۱ لیتری', 8, 12),
-         ('0b000000-0000-4000-8000-0000000003a2', $1, $3, 'ماست ۴۵۰ گرمی', 4, 12)`,
-      [DIST_A, DIST_B, ORDER_HAPPY, ORDER_LOCK],
+         ('0b000000-0000-4000-8000-0000000003a1', $1, $2, 'شیر ۱ لیتری', 8, 12),
+         ('0b000000-0000-4000-8000-0000000003a2', $1, $2, 'ماست ۴۵۰ گرمی', 4, 12)`,
+      [DIST_A, ORDER_HAPPY],
     );
     await ownerPool.query(
       `INSERT INTO delivery.assignments
          (id, distributor_id, order_id, driver_id, sequence, status, verification_code,
           assigned_at, updated_at) VALUES
          ($1, $4, $6, $7, 1, 'assigned', $9, now(), now()),
-         ($2, $4, $5, $7, 2, 'assigned', $9, now(), now()),
+         ($2, $4, $11, $7, 2, 'assigned', $9, now(), now()),
          ($3, $5, $8, $10, 1, 'confirmed', $9, now(), now())`,
       [
         ASSIGN_HAPPY,
@@ -141,6 +141,7 @@ describe('C7/C8 driver delivery verification (real RLS)', () => {
         ORDER_B,
         CODE,
         DRIVER_B,
+        ORDER_LOCK,
       ],
     );
     app = await buildApp({

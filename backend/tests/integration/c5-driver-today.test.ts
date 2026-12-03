@@ -197,19 +197,23 @@ describe('C5 driver today (real RLS)', () => {
     );
     expect(foreign.rows).toEqual([]);
 
-    for (const statement of [
-      `INSERT INTO delivery.assignments
-         (id, distributor_id, order_id, driver_id, sequence, status, assigned_at, updated_at)
-       VALUES ('0c000000-0000-4000-8000-0000000000a1', $1, $2, $3, 9, 'assigned', now(), now())`,
+    const denied: [statement: string, params: unknown[]][] = [
+      [
+        `INSERT INTO delivery.assignments
+           (id, distributor_id, order_id, driver_id, sequence, status, assigned_at, updated_at)
+         VALUES ('0c000000-0000-4000-8000-0000000000a1', $1, $2, $3, 9, 'assigned', now(), now())`,
+        [DIST_A, ORDER_A1, DRIVER_A],
+      ],
       // 0014 grants UPDATE on the verification columns only; the route/ownership columns stay shut.
-      `UPDATE delivery.assignments SET driver_id = driver_id WHERE id = $4`,
-      `DELETE FROM delivery.assignments WHERE id = $4`,
-    ]) {
+      [`UPDATE delivery.assignments SET driver_id = driver_id WHERE id = $1`, [ASSIGN_A1]],
+      [`DELETE FROM delivery.assignments WHERE id = $1`, [ASSIGN_A1]],
+    ];
+    for (const [statement, params] of denied) {
       await expect(
         withTenant(
           appPool,
           { subjectType: 'driver', driverId: DRIVER_A, distributorId: DIST_A },
-          ({ client }) => client.query(statement, [DIST_A, ORDER_A1, DRIVER_A, ASSIGN_A1]),
+          ({ client }) => client.query(statement, params),
         ),
       ).rejects.toThrow(/permission denied/i);
     }

@@ -43,7 +43,8 @@ interface SubmitDeliveryCodeInput {
   key: string;
 }
 
-const SCOPE = 'delivery.verification';
+/** 0028 binds an app-role idempotency row to `C8:<driver_id>` in both scope and subject. */
+const scopeOf = (driverId: string): string => `C8:${driverId}`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const reuse = () =>
@@ -94,9 +95,9 @@ async function apply(
     const next = (row.verification_locked_until ? 0 : row.verification_attempts) + 1;
     const updated = await client.query<{ verification_locked_until: Date | null }>(
       `UPDATE delivery.assignments
-          SET verification_attempts = $2,
+          SET verification_attempts = $2::integer,
               verification_locked_until = CASE
-                WHEN $2 >= $3 THEN now() + make_interval(mins => $4)
+                WHEN $2::integer >= $3::integer THEN now() + make_interval(mins => $4::integer)
                 ELSE NULL
               END,
               updated_at = now()
@@ -139,7 +140,11 @@ export async function submitDeliveryCode(
   const requestHash = createHash('sha256')
     .update(JSON.stringify({ deliveryId, code }))
     .digest('hex');
-  const claim = await idempotency.claim(SCOPE, driverId, key, requestHash);
+  const scope = scopeOf(driverId);
+  // The claim runs inside a tenant transaction: 0028's policy reads app.driver_id from it.
+  const claim = await withTenant(pool, tenant, (tx) =>
+    idempotency.claim(scope, driverId, key, requestHash, tx.client),
+  );
   if (claim.status === 'completed') {
     if (claim.record.requestHash !== requestHash) throw reuse();
     return claim.record.response as SubmitCodeResult;
@@ -150,14 +155,14 @@ export async function submitDeliveryCode(
     return await withTenant(pool, tenant, async ({ client }) => {
       // Two different keys for one delivery must not race the counter; the row stays RLS-scoped.
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-        `${SCOPE}:${deliveryId}`,
+        `${scope}:${deliveryId}`,
       ]);
       const row = UUID.test(deliveryId)
         ? (await client.query<TaskRow>(TASK_SELECT, [deliveryId, driverId])).rows[0]
         : undefined;
       const result = row ? await apply(client, row, driverId, code) : failed('not_assigned');
       await idempotency.complete(
-        SCOPE,
+        scope,
         driverId,
         key,
         { requestHash, statusCode: 200, response: result },
@@ -166,7 +171,9 @@ export async function submitDeliveryCode(
       return result;
     });
   } catch (error) {
-    await idempotency.abandon(SCOPE, driverId, key).catch(() => {});
+    // Dropping the in-progress row is also a policy-checked write, so it needs the same GUCs.
+    await withTenant(pool, tenant, (tx) => idempotency.abandon(scope, driverId, key, tx.client)) //
+      .catch(() => {});
     throw error;
   }
 }

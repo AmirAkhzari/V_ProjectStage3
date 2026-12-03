@@ -139,8 +139,11 @@ describe('C4 GET /v1/driver/me (real RLS)', () => {
     await seedDriver(DRIVER_A, 'drv-a', { distributorId: DIST_A, phone: '+989120000001' });
     await seedDriver(DRIVER_B, 'drv-b', { distributorId: DIST_B, phone: '+989120000002' });
     await seedDriver(DRIVER_NO_CRED, 'drv-nocred', { phone: '+989120000003' });
-    await seedDriver(DRIVER_ORPHAN, 'drv-orphan', { distributorId: DIST_GONE });
-    await seedDriver(DRIVER_STALE, 'drv-stale', { distributorId: DIST_A });
+    await seedDriver(DRIVER_ORPHAN, 'drv-orphan', {
+      distributorId: DIST_GONE,
+      phone: '+989120000004',
+    });
+    await seedDriver(DRIVER_STALE, 'drv-stale', { distributorId: DIST_A, phone: '+989120000005' });
     app = await buildApp({
       config: testConfig(),
       healthChecks: [],
