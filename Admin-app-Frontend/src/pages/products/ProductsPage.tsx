@@ -208,11 +208,18 @@ export default function ProductsPage() {
         description={`${toFaNum(products?.length ?? 0)} کالای قابل مشاهده`}
         actions={
           canWrite ? (
-            <Button asChild>
-              <Link to={paths.productNew}>
-                <Plus /> محصول جدید
-              </Link>
-            </Button>
+            <>
+              {role === "super_admin" ? (
+                <Button asChild variant="outline">
+                  <Link to={paths.mediaReview}>بررسی تصویرها</Link>
+                </Button>
+              ) : null}
+              <Button asChild>
+                <Link to={paths.productNew}>
+                  <Plus /> محصول جدید
+                </Link>
+              </Button>
+            </>
           ) : null
         }
       />

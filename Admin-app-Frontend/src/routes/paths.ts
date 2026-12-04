@@ -6,6 +6,7 @@ export const paths = {
   order: (id: string) => `/orders/${id}`,
   products: "/products",
   productNew: "/products/new",
+  mediaReview: "/products/review",
   product: (id: string) => `/products/${id}`,
   stock: "/stock",
   distributors: "/distributors",

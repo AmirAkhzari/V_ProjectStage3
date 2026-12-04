@@ -1,4 +1,8 @@
+import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { mockApi } from "@/services/mockApi";
 import { mediaMock } from "@/media/mock/mediaMock";
 import { ADMIN_MEDIA_MOCK_MARKER, solidPng } from "@/media/mock/fixtures";
@@ -6,8 +10,12 @@ import { MEDIA_LIMITS, MEDIA_STATUSES } from "@/media/limits";
 import { checkImageFile } from "@/media/fileCheck";
 import { putFile } from "@/media/put";
 import { displayImage, mediaLabel, plainReason } from "@/media/status";
-import { notFoundError, publicError } from "@/lib/adminError";
+import { notFoundError, publicError, unavailableError } from "@/lib/adminError";
 import { httpMedia } from "@/media/api";
+import * as fileCheck from "@/media/fileCheck";
+import ImageUpload from "@/media/ImageUpload";
+import MediaReviewPage from "@/pages/media/MediaReviewPage";
+import { useSessionStore } from "@/store/useSessionStore";
 import { SEED_PRODUCTS } from "@/services/seed/catalog";
 import { shopProducts } from "@/catalogOffer/shopPreview";
 
@@ -161,7 +169,6 @@ describe("admin media", () => {
     await asRole("super_admin");
     await mediaMock.reject(second.uploadId, "<b>رد</b>");
     const state = await mediaMock.getEditorState(globalId);
-    expect(state?.status).toBe("rejected");
     expect(state?.pending?.status).toBe("rejected");
     expect(state?.live?.url).toBe(`https://upload.invalid/u/${created.uploadId}`);
     const audit = await mockApi.getCatalogAudit();
@@ -171,11 +178,29 @@ describe("admin media", () => {
     expect(JSON.stringify(audit)).not.toContain("0912");
   });
 
-  it("auto-approves a platform admin and leaves http media unavailable", async () => {
+  it("auto-approves a super admin and revokes the local preview", async () => {
     await asRole("super_admin");
     const created = await mediaMock.createUpload(uploadInput);
     await mediaMock.putFile(created.putUrl, jpeg(), created.headers);
     expect(await mediaMock.completeUpload(created.uploadId)).toEqual({ status: "approved" });
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    function Probe() {
+      useEffect(() => () => undefined, []);
+      return <ImageUpload productId={globalId} api={mediaMock} legacy={null} />;
+    }
+    const view = render(
+      <MemoryRouter>
+        <Probe />
+      </MemoryRouter>,
+    );
+    const input = document.querySelector("input[type=file]") as HTMLInputElement;
+    await userEvent.upload(input, jpeg());
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "بارگذاری تصویر" })).toBeDisabled();
+    expect(screen.getByLabelText("فایل تصویر")).toBe(input);
+    view.unmount();
+    expect(revoke).toHaveBeenCalled();
     await expect(httpMedia.createUpload(uploadInput)).rejects.toMatchObject({ status: 503 });
   });
 
@@ -188,12 +213,12 @@ describe("admin media", () => {
     await expect(mediaMock.createUpload({ ...uploadInput, mime: "image/png" })).rejects.toMatchObject({ status: 422 });
     await mediaMock.putFile(created.putUrl, jpeg(), created.headers);
     await mediaMock.completeUpload(created.uploadId);
-    const approved = (await mediaMock.getEditorState(globalId))?.status;
+    const approved = (await mediaMock.getEditorState(globalId))?.live?.status;
     await expect(mediaMock.putFile(created.putUrl, jpeg(), created.headers)).rejects.toMatchObject({ status: 404 });
-    expect((await mediaMock.getEditorState(globalId))?.status).toBe(approved);
+    expect((await mediaMock.getEditorState(globalId))?.live?.status).toBe(approved);
     await asRole("distributor_admin");
     await expect(mediaMock.putFile(created.putUrl, jpeg(), created.headers)).rejects.toMatchObject({ status: 404 });
-    expect((await mediaMock.getEditorState(globalId))?.status).toBe("approved");
+    expect((await mediaMock.getEditorState(globalId))?.live?.status).toBe("approved");
     const cleared = mockApi.getSession();
     if (cleared) cleared.staff = { ...cleared.staff, distributorId: "" };
     await expect(mediaMock.completeUpload(created.uploadId)).rejects.toMatchObject({ status: 404 });
@@ -208,6 +233,112 @@ describe("admin media", () => {
     await expect(mediaMock.approve(pending.uploadId)).rejects.toMatchObject({ status: 404 });
     await expect(mediaMock.reject(pending.uploadId, "رد")).rejects.toMatchObject({ status: 404 });
     await expect(mediaMock.getReviewQueue()).rejects.toMatchObject({ status: 404 });
-    expect((await mediaMock.getEditorState(globalId))?.status).toBe("pending_review");
+    expect((await mediaMock.getEditorState(globalId))?.pending?.status).toBe("pending_review");
+  });
+
+  it("renders only an approved live image", async () => {
+    const url = "https://upload.invalid/p.png";
+    for (const status of ["uploading", "processing", "pending_review", "rejected", "nope"]) {
+      const view = render(
+        <MemoryRouter>
+          <ImageUpload
+            productId={globalId}
+            legacy={null}
+            api={{
+              ...mediaMock,
+              getEditorState: async () => ({ url, pending: { status } }) as { pending: { status: string } },
+            }}
+          />
+        </MemoryRouter>,
+      );
+      await waitFor(() => expect(screen.getByRole("status").textContent).not.toBe("بدون تصویر"));
+      expect(screen.queryByRole("img")).toBeNull();
+      view.unmount();
+    }
+    render(
+      <MemoryRouter>
+        <ImageUpload
+          productId={globalId}
+          legacy={null}
+          api={{
+            ...mediaMock,
+            getEditorState: async () => ({ live: { status: "approved" as const, url } }),
+          }}
+        />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("img")).toHaveAttribute("src", url);
+  });
+
+  it("mints a new key for a second file and clears the attestation", async () => {
+    await asRole("super_admin");
+    vi.spyOn(fileCheck, "checkImageFile").mockResolvedValue({ mime: "image/jpeg" });
+    const ids: string[] = [];
+    const api = {
+      ...mediaMock,
+      createUpload: async (input: Parameters<typeof mediaMock.createUpload>[0]) => {
+        const created = await mediaMock.createUpload(input);
+        ids.push(created.uploadId);
+        return created;
+      },
+    };
+    render(
+      <MemoryRouter>
+        <ImageUpload productId={globalId} api={api} legacy={null} />
+      </MemoryRouter>,
+    );
+    const input = document.querySelector("input[type=file]") as HTMLInputElement;
+    const button = screen.getByRole("button", { name: "بارگذاری تصویر" });
+    await userEvent.upload(input, jpeg());
+    expect(button).toBeDisabled();
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(button);
+    await waitFor(() => expect(ids).toHaveLength(1));
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    expect(button).toBeDisabled();
+    await userEvent.upload(input, jpeg(40));
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(button);
+    await waitFor(() => expect(ids).toHaveLength(2));
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+
+  it("confirms a reject with that item's own reason", async () => {
+    const session = await asRole("super_admin");
+    useSessionStore.getState().setSession(session);
+    const reject = vi.fn(async () => undefined);
+    render(
+      <MemoryRouter>
+        <MediaReviewPage
+          api={{
+            ...mediaMock,
+            getReviewQueue: async () => [
+              { uploadId: "a", productId: globalId, tenantId: "d2", status: "pending_review" },
+              { uploadId: "b", productId: globalId, tenantId: "d1", status: "pending_review" },
+            ],
+            approve: async () => undefined,
+            reject,
+          }}
+        />
+      </MemoryRouter>,
+    );
+    const boxes = await screen.findAllByRole("textbox");
+    expect(boxes[0]).toHaveAttribute("maxLength", "160");
+    fireEvent.change(boxes[0], { target: { value: "دلیل الف" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "رد تصویر" })[1]);
+    fireEvent.click(screen.getByRole("button", { name: "رد کردن" }));
+    await waitFor(() => expect(reject).toHaveBeenCalledWith("b", ""));
+  });
+
+  it("shows the unavailable copy when review cannot load", async () => {
+    const session = await asRole("super_admin");
+    useSessionStore.getState().setSession(session);
+    render(
+      <MemoryRouter>
+        <MediaReviewPage api={{ ...mediaMock, getReviewQueue: async () => Promise.reject(unavailableError()) }} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("این قابلیت هنوز در دسترس نیست");
+    expect(screen.queryByText("موردی برای بررسی نیست")).toBeNull();
   });
 });

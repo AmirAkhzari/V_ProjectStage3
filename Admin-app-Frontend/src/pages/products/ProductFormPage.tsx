@@ -20,6 +20,7 @@ import { paths } from "@/routes/paths";
 import { legacyCatalogImage } from "@/catalogOffer/offer";
 import { useIdempotencyKey } from "@/catalogOffer/idempotency";
 import { handleAdminError, submitBlocked, type AdminNotice } from "@/lib/adminError";
+import ImageUpload from "@/media/ImageUpload";
 
 const numeric = (msg: string) =>
   z.preprocess(
@@ -265,13 +266,22 @@ function ProductEditor({ id }: { id?: string }) {
               <CardTitle>تصویر</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-3">
-              <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-fill">
-                {shownImage ? (
-                  <img src={shownImage} alt="" className="size-full object-cover" />
-                ) : (
-                  <span className="text-[13px] text-label-secondary">بدون تصویر</span>
-                )}
-              </div>
+              {(isSa || isDa) && product ? (
+                <>
+                  {isDa && !product.ownerDistributorId ? (
+                    <p className="text-[12px] text-label-secondary">فقط برای لیست شما</p>
+                  ) : null}
+                  <ImageUpload key={product.id} productId={product.id} legacy={shownImage} />
+                </>
+              ) : (
+                <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-fill">
+                  {shownImage ? (
+                    <img src={shownImage} alt="" className="size-full object-cover" />
+                  ) : (
+                    <span className="text-[13px] text-label-secondary">بدون تصویر</span>
+                  )}
+                </div>
+              )}
               {notice ? (
                 <p role="alert" className="text-[12px] text-destructive">
                   {notice.message}

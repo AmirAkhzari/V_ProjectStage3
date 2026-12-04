@@ -11,9 +11,6 @@ export type CreateUploadInput = {
 };
 
 export type EditorState = {
-  status: string;
-  reason?: string;
-  url?: string;
   live?: { status: "approved"; url: string };
   pending?: { status: string; reason?: string };
 } | null;

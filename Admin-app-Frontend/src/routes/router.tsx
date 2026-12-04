@@ -14,6 +14,7 @@ const OrdersPage = lazy(() => import("@/pages/orders/OrdersPage"));
 const OrderDetailPage = lazy(() => import("@/pages/orders/OrderDetailPage"));
 const ProductsPage = lazy(() => import("@/pages/products/ProductsPage"));
 const ProductFormPage = lazy(() => import("@/pages/products/ProductFormPage"));
+const MediaReviewPage = lazy(() => import("@/pages/media/MediaReviewPage"));
 const StockPage = lazy(() => import("@/pages/stock/StockPage"));
 const DistributorsPage = lazy(() => import("@/pages/distributors/DistributorsPage"));
 const DistributorDetailPage = lazy(() => import("@/pages/distributors/DistributorDetailPage"));
@@ -112,6 +113,14 @@ export const routes: RouteObject[] = [
                 element: (
                   <Lazy>
                     <ProductFormPage />
+                  </Lazy>
+                ),
+              },
+              {
+                path: "/products/review",
+                element: (
+                  <Lazy>
+                    <MediaReviewPage />
                   </Lazy>
                 ),
               },
