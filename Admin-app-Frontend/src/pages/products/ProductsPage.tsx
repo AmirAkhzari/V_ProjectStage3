@@ -19,7 +19,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useDeleteProduct, useProducts, useSetProductActive, useStock } from "@/features/catalog";
-import { useCan } from "@/store/useSessionStore";
+import { useCan, useRole } from "@/store/useSessionStore";
 import { CATEGORIES } from "@/services/seed/catalog";
 import { normalizePersian, toFaNum } from "@/lib/format";
 import { paths } from "@/routes/paths";
@@ -28,6 +28,8 @@ import type { Product } from "@/types";
 export default function ProductsPage() {
   const navigate = useNavigate();
   const canManage = useCan("products.manage");
+  const role = useRole();
+  const canWrite = role === "super_admin" || role === "distributor_admin";
   const { data: products, isLoading } = useProducts();
   const { data: stock } = useStock();
   const setActive = useSetProductActive();
@@ -173,9 +175,9 @@ export default function ProductsPage() {
     <>
       <PageHeader
         title="محصولات"
-        description={`${toFaNum(products?.length ?? 0)} کالا در کاتالوگ مشترک همه شرکت‌های پخش`}
+        description={`${toFaNum(products?.length ?? 0)} کالای قابل مشاهده`}
         actions={
-          canManage ? (
+          canWrite ? (
             <Button asChild>
               <Link to={paths.productNew}>
                 <Plus /> محصول جدید
