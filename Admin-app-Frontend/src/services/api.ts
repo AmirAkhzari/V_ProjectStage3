@@ -4,6 +4,7 @@ import type {
   AdminSession,
   AuditEntry,
   Banner,
+  CatalogAuditEntry,
   City,
   Coupon,
   DashboardStats,
@@ -51,6 +52,21 @@ export type ProductWrite = Omit<Product, "id" | "createdAt" | "img" | "ownerDist
   id?: string;
   idempotencyKey?: string;
   ownerDistributorId?: string | null;
+};
+
+export type CatalogActiveResult = { scope: "product" | "offer" };
+export type CatalogDeleteResult = { kind: "archived" | "offer_removed" };
+
+/** DA offer create/enable. Price is toman per carton. */
+export type AddToListInput = {
+  productId: string;
+  price: number;
+  cartons: number;
+  barcode: string;
+  moq: number;
+  idempotencyKey: string;
+  distributorId?: string;
+  offerId?: string;
 };
 
 export type RetailerFilters = {
@@ -115,12 +131,19 @@ export interface AdminApi {
   getProducts(): Promise<Product[]>;
   getProduct(id: string): Promise<Product | null>;
   saveProduct(product: ProductWrite): Promise<Product>;
-  setProductActive(id: string, active: boolean): Promise<void>;
-  deleteProduct(id: string): Promise<void>;
+  setProductActive(id: string, active: boolean, idempotencyKey: string): Promise<CatalogActiveResult>;
+  deleteProduct(id: string, idempotencyKey: string): Promise<CatalogDeleteResult>;
+  undoArchive(id: string, idempotencyKey: string): Promise<Product>;
+  getCatalogAudit(): Promise<CatalogAuditEntry[]>;
 
   // stock
   getStock(): Promise<StockEntry[]>;
   updateStock(entries: Array<Pick<StockEntry, "distributorId" | "productId"> & Partial<StockEntry>>): Promise<void>;
+  /**
+   * DistributorAdmin only. The offer tenant is the session distributor.
+   * `distributorId` and `offerId` are ignored except as a tamper signal.
+   */
+  addToMyList(input: AddToListInput): Promise<StockEntry>;
   setPriceMultiplier(distributorId: string, multiplier: number): Promise<void>;
 
   // distributors

@@ -30,6 +30,7 @@ import type {
 } from "@/types";
 import { DEMO_OTP } from "@/types";
 import type {
+  AddToListInput,
   AdminApi,
   ApiError,
   ApiOk,
@@ -47,6 +48,7 @@ import {
   editScope,
   productOwner,
 } from "@/catalogOffer/access";
+import { parseOfferDraft } from "@/catalogOffer/offer";
 import { notFoundError } from "@/lib/adminError";
 import {
   DRIVER_DEMO_ADDRESSES,
@@ -203,9 +205,17 @@ function fail(error: string): ApiError {
 
 let scope: Scope = { distributorId: null };
 const productIdempotency = new Map<string, Product>();
+const offerIdempotency = new Map<string, StockEntry>();
+const activeIdempotency = new Map<string, { scope: "product" | "offer" }>();
+const deleteIdempotency = new Map<string, { kind: "archived" | "offer_removed" }>();
+const undoIdempotency = new Map<string, Product>();
 
 function clearSliceIdempotency() {
   productIdempotency.clear();
+  offerIdempotency.clear();
+  activeIdempotency.clear();
+  deleteIdempotency.clear();
+  undoIdempotency.clear();
 }
 
 function catalogRecord(db: Db, session: AdminSession, action: CatalogAuditEntry["action"], targetId: string) {
@@ -225,6 +235,12 @@ function replayKey(session: AdminSession, idempotencyKey: string) {
 
 function inScope<T extends { distributorId?: string }>(rows: T[]) {
   return scope.distributorId ? rows.filter((r) => r.distributorId === scope.distributorId) : rows;
+}
+
+/** A distributor admin is pinned to the session tenant. A missing tenant sees nothing. */
+function stockTenant(session: AdminSession | null) {
+  if (session?.staff.role !== "distributor_admin") return scope.distributorId;
+  return session.staff.distributorId ?? "";
 }
 
 function actor(db: Db) {
@@ -666,34 +682,145 @@ export const mockApi: AdminApi = {
     return product;
   },
 
-  async setProductActive(id, active) {
+  async setProductActive(id, active, idempotencyKey) {
     await delay(120);
     const db = readDb();
-    db.products = db.products.map((p) => (p.id === id ? { ...p, active } : p));
-    audit(db, `${active ? "فعال" : "غیرفعال"} کردن محصول`, "product", id);
+    const session = assertSignedIn(db.session);
+    const key = replayKey(session, idempotencyKey);
+    const replay = activeIdempotency.get(key);
+    if (replay) return replay;
+    const product = db.products.find((p) => p.id === id);
+    if (!product || product.archivedAt || !canSeeProduct(session, product)) throw notFoundError();
+    const scope = editScope(session, product);
+    if (scope === "none") throw notFoundError();
+    if (scope === "offer") {
+      const own = session.staff.distributorId ?? "";
+      const row = db.stock.find((s) => s.distributorId === own && s.productId === id);
+      if (!row) throw notFoundError();
+      row.available = active;
+      catalogRecord(db, session, active ? "undo" : "deactivate", `${own}:${id}`);
+    } else {
+      product.active = active;
+      catalogRecord(db, session, active ? "undo" : "deactivate", id);
+    }
+    const result = { scope };
     writeDb(db);
+    activeIdempotency.set(key, result);
+    return result;
   },
 
-  async deleteProduct(id) {
+  async deleteProduct(id, idempotencyKey) {
     await delay(200);
     const db = readDb();
-    const name = db.products.find((p) => p.id === id)?.name ?? id;
-    db.products = db.products.filter((p) => p.id !== id);
-    db.stock = db.stock.filter((s) => s.productId !== id);
-    audit(db, `حذف محصول «${name}»`, "product", id);
+    const session = assertSignedIn(db.session);
+    const key = replayKey(session, idempotencyKey);
+    const replay = deleteIdempotency.get(key);
+    if (replay) return replay;
+    const product = db.products.find((p) => p.id === id);
+    if (!product || !canSeeProduct(session, product)) throw notFoundError();
+    const scope = editScope(session, product);
+    if (scope === "none" || product.archivedAt) throw notFoundError();
+    if (scope === "offer") {
+      const own = session.staff.distributorId ?? "";
+      const row = db.stock.find((s) => s.distributorId === own && s.productId === id);
+      if (!row) throw notFoundError();
+      row.available = false;
+      row.cartonsLeft = 0;
+      delete row.priceOverride;
+      delete row.barcode;
+      delete row.minOrderQty;
+      catalogRecord(db, session, "offer_removed", `${own}:${id}`);
+      const result = { kind: "offer_removed" as const };
+      writeDb(db);
+      deleteIdempotency.set(key, result);
+      return result;
+    }
+    product.archivedAt = new Date().toISOString();
+    catalogRecord(db, session, "archive", id);
+    const result = { kind: "archived" as const };
     writeDb(db);
+    deleteIdempotency.set(key, result);
+    return result;
+  },
+
+  async undoArchive(id, idempotencyKey) {
+    await delay(160);
+    const db = readDb();
+    const session = assertSignedIn(db.session);
+    const key = replayKey(session, idempotencyKey);
+    const replay = undoIdempotency.get(key);
+    if (replay) return replay;
+    const product = db.products.find((p) => p.id === id);
+    if (!product?.archivedAt || editScope(session, product) !== "product") throw notFoundError();
+    product.archivedAt = null;
+    catalogRecord(db, session, "undo", id);
+    writeDb(db);
+    undoIdempotency.set(key, product);
+    return product;
+  },
+
+  async getCatalogAudit() {
+    const db = readDb();
+    const session = assertSignedIn(db.session);
+    const rows =
+      session.staff.role === "distributor_admin"
+        ? db.catalogAudit.filter((row) => row.tenantId === session.staff.distributorId)
+        : db.catalogAudit;
+    return rows.map((row) => ({ ...row }));
+  },
+
+  async addToMyList(input: AddToListInput) {
+    await delay(200);
+    const db = readDb();
+    const session = assertSignedIn(db.session);
+    if (session.staff.role !== "distributor_admin" || !session.permissions.includes("stock.manage"))
+      throw notFoundError();
+    const distributorId = session.staff.distributorId;
+    if (!distributorId) throw notFoundError();
+    if (input.distributorId != null && input.distributorId !== distributorId) throw notFoundError();
+    const ownOffer = `${distributorId}:${input.productId}`;
+    if (input.offerId != null && input.offerId !== ownOffer) throw notFoundError();
+    const product = db.products.find((p) => p.id === input.productId);
+    if (!product || product.archivedAt || !canSeeProduct(session, product)) throw notFoundError();
+    if (productOwner(product) !== null && productOwner(product) !== distributorId) throw notFoundError();
+    const draft = parseOfferDraft(input);
+    const key = replayKey(session, input.idempotencyKey);
+    const replay = offerIdempotency.get(key);
+    if (replay) return replay;
+    const next: StockEntry = {
+      distributorId,
+      productId: product.id,
+      available: true,
+      priceOverride: draft.price,
+      cartonsLeft: draft.cartons,
+      barcode: draft.barcode,
+      minOrderQty: draft.moq,
+    };
+    const idx = db.stock.findIndex((s) => s.distributorId === distributorId && s.productId === product.id);
+    if (idx >= 0) db.stock[idx] = { ...db.stock[idx], ...next };
+    else db.stock.push(next);
+    const stored = db.stock.find((s) => s.distributorId === distributorId && s.productId === product.id)!;
+    audit(db, `افزودن «${product.name}» به لیست پخش`, "stock", product.id);
+    writeDb(db);
+    offerIdempotency.set(key, stored);
+    return stored;
   },
 
   async getStock() {
     await delay(160);
-    return inScope(readDb().stock);
+    const db = readDb();
+    const tenant = stockTenant(db.session);
+    if (tenant === "") return [];
+    return tenant ? db.stock.filter((row) => row.distributorId === tenant) : db.stock;
   },
 
   async updateStock(entries) {
     await delay(200);
     const db = readDb();
+    const tenant = stockTenant(db.session);
+    if (tenant === "") throw notFoundError();
     for (const e of entries) {
-      if (scope.distributorId && e.distributorId !== scope.distributorId) continue;
+      if (tenant && e.distributorId !== tenant) continue;
       const idx = db.stock.findIndex((s) => s.distributorId === e.distributorId && s.productId === e.productId);
       if (idx >= 0) db.stock[idx] = { ...db.stock[idx], ...e };
       else
@@ -1435,10 +1562,10 @@ export const mockApi: AdminApi = {
   },
 
   async resetDemoData() {
-    clearSliceIdempotency();
     const session = readDb().session;
     const db = seedDb();
     db.session = session;
+    clearSliceIdempotency();
     writeDb(db);
   },
 };
