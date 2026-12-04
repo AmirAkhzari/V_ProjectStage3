@@ -84,7 +84,16 @@ export type CatalogAuditEntry = {
   at: string;
   actorId: string;
   tenantId: string | null;
-  action: "create" | "edit" | "deactivate" | "archive" | "undo" | "offer_removed";
+  action:
+    | "create"
+    | "edit"
+    | "deactivate"
+    | "archive"
+    | "undo"
+    | "offer_removed"
+    | "upload"
+    | "approve"
+    | "reject";
   targetId: string;
 };
 
