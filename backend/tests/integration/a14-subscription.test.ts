@@ -12,6 +12,7 @@ import {
   startPostgresWithRoles,
   type StartedPostgresRoles,
 } from '../helpers/containers.js';
+import { comparableHeaders } from '../helpers/comparableHeaders.js';
 
 const SHOP_FREE = '03000000-0000-4000-8000-00000000000a';
 const SHOP_PRO = '03000000-0000-4000-8000-00000000000b';
@@ -55,11 +56,6 @@ const verifier: AccessTokenVerifier = {
     });
   },
 };
-
-function withoutRequestId(headers: Record<string, unknown>): Record<string, unknown> {
-  const { 'x-request-id': _requestId, ...rest } = headers;
-  return rest;
-}
 
 function snapshotOf(principal: Principal): SessionSnapshot {
   return {
@@ -291,7 +287,7 @@ describe('A14 /v1/app/me/subscription', () => {
           expect(response.json()).toEqual({
             error: { code: 'NOT_FOUND', message: 'Resource not found' },
           });
-          expect(withoutRequestId(response.headers)).toEqual(withoutRequestId(unknown.headers));
+          expect(comparableHeaders(response.headers)).toEqual(comparableHeaders(unknown.headers));
         }
       } finally {
         await mounted.close();

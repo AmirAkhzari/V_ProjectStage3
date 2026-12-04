@@ -13,6 +13,7 @@ import {
   startPostgresWithRoles,
   type StartedPostgresRoles,
 } from '../helpers/containers.js';
+import { comparableHeaders } from '../helpers/comparableHeaders.js';
 
 const DIST_1 = '02000000-0000-4000-8000-000000000001';
 const DIST_2 = '02000000-0000-4000-8000-000000000002';
@@ -121,18 +122,6 @@ const authority: SessionAuthority = {
   pgLookupsFor: () => 0,
 };
 
-/**
- * The two 404s must be indistinguishable, but two injected requests are answered at slightly
- * different times, so `date` legitimately differs when they straddle a second boundary — it says
- * nothing about whether the tenant exists. Drop it alongside the per-request id, exactly as
- * `comparableHeaders` does in s11b-6-demo-login-http.test.ts. Everything else (status, body,
- * content-type, content-length) is still compared strictly.
- */
-function withoutRequestId(headers: Record<string, unknown>): Record<string, unknown> {
-  const { 'x-request-id': _requestId, date: _date, ...rest } = headers;
-  return rest;
-}
-
 describe('B27 tenant profile update', () => {
   let pgRoles: StartedPostgresRoles;
   let appPool: pg.Pool;
@@ -229,7 +218,7 @@ describe('B27 tenant profile update', () => {
     expect(foreign.statusCode).not.toBe(403);
     expect(foreign.body).toBe(missing.body);
     expect(foreign.json()).toEqual(NOT_FOUND);
-    expect(withoutRequestId(foreign.headers)).toEqual(withoutRequestId(missing.headers));
+    expect(comparableHeaders(foreign.headers)).toEqual(comparableHeaders(missing.headers));
     expect(await nameOf(DIST_2)).toEqual({ name: 'Distributor 2', status: 'paused' });
     expect(await auditRows()).toHaveLength(0);
   });
@@ -427,8 +416,8 @@ describe('B27 tenant profile update', () => {
     expect(foreignWithKey.statusCode).toBe(404);
     expect(foreignWithKey.body).toBe(foreignWithoutKey.body);
     expect(foreignWithKey.json()).toEqual(NOT_FOUND);
-    expect(withoutRequestId(foreignWithKey.headers)).toEqual(
-      withoutRequestId(foreignWithoutKey.headers),
+    expect(comparableHeaders(foreignWithKey.headers)).toEqual(
+      comparableHeaders(foreignWithoutKey.headers),
     );
     expect(foreignWithKey.body).not.toContain(stolenName);
     expect(foreignWithKey.body).not.toContain('Distributor 1');
