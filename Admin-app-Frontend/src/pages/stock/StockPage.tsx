@@ -15,10 +15,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useDistributors, useProducts, useSetPriceMultiplier, useStock, useUpdateStock } from "@/features/catalog";
+import AddToListDialog from "@/pages/stock/AddToListDialog";
 import { useCan, useIsDistributorAdmin } from "@/store/useSessionStore";
 import { CATEGORIES } from "@/services/seed/catalog";
 import { formatMultiplier, normalizePersian, toAsciiDigits, toFaNum } from "@/lib/format";
-import type { StockEntry } from "@/types";
+import type { Product, StockEntry } from "@/types";
+import { legacyCatalogImage } from "@/catalogOffer/offer";
 import { cn } from "@/lib/utils";
 
 export default function StockPage() {
@@ -35,6 +37,7 @@ export default function StockPage() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [onlyLow, setOnlyLow] = useState(false);
+  const [adding, setAdding] = useState<Product | null>(null);
 
   useEffect(() => {
     if (!distributorId && distributors?.length) setDistributorId(distributors[0].id);
@@ -206,12 +209,18 @@ export default function StockPage() {
                   <TableRow key={p.id} className={cn(!e.available && "opacity-60", highlight === p.id && "bg-fill")}>
                     <TableCell>
                       <div className="flex items-center gap-3">
-                        <img
-                          src={p.img}
-                          alt=""
-                          className="size-9 shrink-0 rounded-lg bg-fill object-cover"
-                          loading="lazy"
-                        />
+                        {legacyCatalogImage(p.img) ? (
+                          <img
+                            src={legacyCatalogImage(p.img)!}
+                            alt=""
+                            className="size-9 shrink-0 rounded-lg bg-fill object-cover"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-fill text-center text-[9px] leading-3 text-label-tertiary">
+                            بدون تصویر
+                          </span>
+                        )}
                         <div className="min-w-0">
                           <div className="max-w-64 truncate text-[13px] font-medium">{p.name}</div>
                           <div className="text-[12px] text-label-secondary">
@@ -257,12 +266,25 @@ export default function StockPage() {
                       </div>
                     </TableCell>
                     <TableCell>
-                      <Switch
-                        checked={e.available}
-                        disabled={!canManage}
-                        onCheckedChange={(v) => patch(p.id, { available: v })}
-                        aria-label="موجود"
-                      />
+                      <div className="flex items-center gap-2">
+                        <Switch
+                          checked={e.available}
+                          disabled={!canManage}
+                          onCheckedChange={(v) => patch(p.id, { available: v })}
+                          aria-label="موجود"
+                        />
+                        {isDistributor && canManage && !e.available ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            aria-label={`افزودن ${p.name} به لیست من`}
+                            onClick={() => setAdding(p)}
+                          >
+                            افزودن به لیست من
+                          </Button>
+                        ) : null}
+                      </div>
                     </TableCell>
                   </TableRow>
                 );
@@ -271,6 +293,7 @@ export default function StockPage() {
           </Table>
         )}
       </Card>
+      {adding ? <AddToListDialog key={adding.id} product={adding} onClose={() => setAdding(null)} /> : null}
     </>
   );
 }

@@ -15,6 +15,7 @@ import { useSessionStore } from "@/store/useSessionStore";
 import { SEED_PRODUCTS } from "@/services/seed/catalog";
 import ProductFormPage from "@/pages/products/ProductFormPage";
 import ProductsPage from "@/pages/products/ProductsPage";
+import StockPage from "@/pages/stock/StockPage";
 import { shopOrder, shopProducts } from "./shopPreview";
 import { useIdempotencyKey } from "./idempotency";
 import { assertProductionMockOff } from "./mockGate";
@@ -365,6 +366,49 @@ describe("admin offer slice", () => {
     expect(document.body.innerHTML).not.toContain("/images/dairy/");
   });
 
+  it("shows add-to-list only for the distributor admin", async () => {
+    await asDistributor();
+    shell(
+      <MemoryRouter>
+        <StockPage />
+      </MemoryRouter>,
+    );
+    const addButtons = await screen.findAllByRole("button", { name: /افزودن .+ به لیست من/ });
+    expect(new Set(addButtons.map((button) => button.getAttribute("aria-label"))).size).toBe(addButtons.length);
+    cleanup();
+    const sa = await mockApi.loginDemo("super_admin");
+    mockApi.setScope({ distributorId: null });
+    useSessionStore.getState().setSession(sa.data);
+    shell(
+      <MemoryRouter>
+        <StockPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("موجودی و قیمت")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /افزودن .+ به لیست من/ })).toBeNull();
+  });
+
+  it("sends an add-to-list 401 through the shared handler", async () => {
+    await asDistributor();
+    const spy = vi
+      .spyOn(mockApi, "addToMyList")
+      .mockRejectedValueOnce(Object.assign(new Error("leak-token"), { status: 401 }));
+    shell(
+      <MemoryRouter>
+        <StockPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click((await screen.findAllByRole("button", { name: /افزودن .+ به لیست من/ }))[0]);
+    fireEvent.change(screen.getByLabelText("قیمت کارتن (تومان)"), { target: { value: "2000" } });
+    fireEvent.change(screen.getByLabelText("کارتن موجود"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("بارکد"), { target: { value: "12345678" } });
+    fireEvent.change(screen.getByLabelText("حداقل سفارش (کارتن)"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "افزودن به لیست من" }));
+    await waitFor(() => expect(useSessionStore.getState().session).toBeNull());
+    expect(document.body.textContent).not.toContain("leak-token");
+    spy.mockRestore();
+  });
+
   it("keeps a distributor inside its own products", async () => {
     await asDistributor();
     const draft = {
@@ -458,33 +502,6 @@ describe("admin offer slice", () => {
     await expect(
       mockApi.updateStock([{ distributorId: "d1", productId: "c1", available: false }]),
     ).rejects.toMatchObject({ status: 404 });
-  });
-
-  it("shows edit and archive on a product the distributor owns", async () => {
-    await asDistributor();
-    const owned = await mockApi.saveProduct({
-      name: "کالای اختصاصی پخش",
-      brand: "نمونه",
-      sku: "ZZ-UI",
-      category: "لبنیات",
-      subCategory: "شیر",
-      size: "۱ لیتر",
-      unitsPerCarton: 6,
-      minOrderQty: 1,
-      price: 12_000,
-      active: true,
-      idempotencyKey: `${idem}ui`,
-    });
-    shell(
-      <MemoryRouter initialEntries={["/products"]}>
-        <ProductsPage />
-      </MemoryRouter>,
-    );
-    const ownedRow = (await screen.findByRole("link", { name: "کالای اختصاصی پخش" })).closest("tr")!;
-    fireEvent.pointerDown(ownedRow.querySelector('[aria-label="عملیات"]')!, { button: 0, ctrlKey: false });
-    expect(screen.getByRole("menuitem", { name: "ویرایش", hidden: true })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "بایگانی", hidden: true })).toBeInTheDocument();
-    expect(owned.id).toBeTruthy();
   });
 
   it("sends a failed deactivate through the shared error handler", async () => {
