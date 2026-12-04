@@ -305,3 +305,99 @@ describe('0010_s11b6_demo_login.sql', () => {
     expect(sql).not.toMatch(/GRANT .*identity\.accounts TO vproject_app/);
   });
 });
+
+describe('0029_b68_b70_admin_delivery_confirmation.sql', () => {
+  const sql = readFileSync(
+    join(dbDir, 'migrations/0029_b68_b70_admin_delivery_confirmation.sql'),
+    'utf8',
+  );
+  /** Everything outside the `DO $tag$ ... $tag$;` role guard. */
+  const outsideRoleGuard = sql.replace(/DO \$(\w+)\$[\s\S]*?\$\1\$;/g, '');
+
+  it('applies on a role-less cluster: every role reference sits inside a pg_roles guard', () => {
+    // Regression pin: `db:migrate` without --apply-roles (and the health suite's no-roles opt-out)
+    // must apply this file. An unguarded `TO vproject_app` fails with 42704 get_role_oid.
+    expect(sql).toMatch(/IF EXISTS \(SELECT 1 FROM pg_roles WHERE rolname = 'vproject_app'\) THEN/);
+    expect(outsideRoleGuard).not.toMatch(/vproject_/);
+  });
+
+  it('adds the four decision-actor columns and the tenant queue index', () => {
+    expect(sql).toMatch(/ADD COLUMN "confirmed_by" uuid/);
+    expect(sql).toMatch(/ADD COLUMN "confirmed_by_name" text/);
+    expect(sql).toMatch(/ADD COLUMN "rejected_by" uuid/);
+    expect(sql).toMatch(/ADD COLUMN "rejected_by_name" text/);
+    expect(sql).toMatch(/CREATE INDEX "assignments_distributor_idx"/);
+    // No new table, and the code/attempts columns from 0027 are not redefined here.
+    expect(sql).not.toMatch(/CREATE TABLE|DROP TABLE|DROP COLUMN/);
+  });
+
+  it('lets staff see their own tenant queue without widening the driver branch', () => {
+    expect(sql).toMatch(/CREATE POLICY assignments_staff_tenant ON "delivery"\."assignments"/);
+    expect(sql).toMatch(/current_setting\('app\.subject_type', true\) = 'staff'/);
+    expect(sql).toMatch(
+      /distributor_id = NULLIF\(current_setting\('app\.distributor_id', true\), ''\)::uuid/,
+    );
+    // Permissive (the default): it ORs with 0026's driver policy instead of replacing it.
+    expect(sql).not.toMatch(/assignments_staff_tenant[\s\S]{0,200}AS RESTRICTIVE/);
+    expect(sql).not.toMatch(/ALTER POLICY assignments_tenant|DROP POLICY assignments_tenant/);
+  });
+
+  it('carries the driver-never-decides invariant in a RESTRICTIVE UPDATE policy', () => {
+    const policy = /CREATE POLICY assignments_driver_no_decision[\s\S]*?\)\$p\$;/.exec(sql)?.[0];
+    expect(policy).toBeDefined();
+    expect(policy).toMatch(/AS RESTRICTIVE/);
+    expect(policy).toMatch(/FOR UPDATE/);
+    expect(policy).toMatch(/TO vproject_app/);
+    expect(policy).toMatch(/status NOT IN \('confirmed', 'rejected'\)/);
+    for (const column of [
+      'confirmed_at',
+      'rejected_at',
+      'rejection_reason',
+      'confirmed_by',
+      'confirmed_by_name',
+      'rejected_by',
+      'rejected_by_name',
+    ]) {
+      expect(policy).toContain(`${column} IS NULL`);
+    }
+    // Staff and platform pass through; an unset GUC yields NULL, so the write fails closed.
+    expect(policy).toMatch(/current_setting\('app\.subject_type', true\) IN \('staff', 'system'\)/);
+    expect(policy).not.toMatch(/current_setting\('app\.subject_type', true\) = 'driver'\s*\)/);
+  });
+
+  it('restricts every order UPDATE to staff/platform, not just the delivered transition', () => {
+    const policy = /CREATE POLICY orders_staff_update[\s\S]*?\)\$p\$;/.exec(sql)?.[0];
+    expect(policy).toBeDefined();
+    expect(policy).toMatch(/AS RESTRICTIVE/);
+    expect(policy).toMatch(/FOR UPDATE/);
+    expect(policy).toMatch(/current_setting\('app\.subject_type', true\) = 'staff'/);
+    expect(policy).toMatch(/current_setting\('app\.is_platform', true\) = 'true'/);
+    expect(policy).not.toMatch(/driver/);
+  });
+
+  it('grants only the decision columns and orders.status: no INSERT/DELETE, no reassignment', () => {
+    expect(sql).toMatch(
+      /GRANT UPDATE \(confirmed_at, rejected_at, rejection_reason, confirmed_by, confirmed_by_name, rejected_by, rejected_by_name\)\s*ON TABLE delivery\.assignments TO vproject_app/,
+    );
+    expect(sql).toMatch(/GRANT UPDATE \(status\) ON TABLE ordering\.orders TO vproject_app/);
+    expect(sql).not.toMatch(/GRANT UPDATE ON TABLE/);
+    expect(sql).not.toMatch(/GRANT [^;]*\b(INSERT|DELETE|SELECT|TRUNCATE)\b[^;]*TO vproject_app/);
+    // Reassignment (B10/B66), the customer's code and the tenant key stay out of reach.
+    expect(sql).not.toMatch(
+      /GRANT UPDATE \([^)]*\b(sequence|driver_id|verification_code|distributor_id|order_id)\b/,
+    );
+    expect(sql).not.toMatch(/closed_reason/);
+  });
+
+  it('binds the B69/B70 idempotency prefixes to the acting staff subject', () => {
+    expect(sql).toMatch(
+      /CREATE POLICY idempotency_keys_delivery_admin ON platform\.idempotency_keys/,
+    );
+    expect(sql).toMatch(/scope LIKE 'B69:%' OR scope LIKE 'B70:%'/);
+    expect(sql).toMatch(/subject_id = NULLIF\(current_setting\('app\.subject_id', true\), ''\)/);
+    expect(sql).toMatch(/current_setting\('app\.subject_type', true\) = 'staff'/);
+    // It only adds the two reviewed prefixes; 0023's containment policy is left alone.
+    expect(sql).not.toMatch(/DROP POLICY IF EXISTS idempotency_keys_app/);
+    expect(sql).not.toMatch(/ALTER POLICY idempotency_keys_app/);
+  });
+});
