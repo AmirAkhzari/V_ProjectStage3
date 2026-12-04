@@ -695,12 +695,18 @@ export const httpApi: AdminApi = {
   },
 
   async confirmDelivery(deliveryId) {
-    return guarded(() => apiFetch<Delivery>(`/admin/deliveries/${deliveryId}/confirm`, { method: "POST" }));
+    return guarded(() =>
+      apiFetch<Delivery>(`/admin/deliveries/${deliveryId}/confirm`, { method: "POST", idempotency: true }),
+    );
   },
 
   async rejectDelivery(deliveryId, reason) {
     return guarded(() =>
-      apiFetch<Delivery>(`/admin/deliveries/${deliveryId}/reject`, { method: "POST", json: { reason } }),
+      apiFetch<Delivery>(`/admin/deliveries/${deliveryId}/reject`, {
+        method: "POST",
+        json: { reason },
+        idempotency: true,
+      }),
     );
   },
 

@@ -204,6 +204,13 @@
       "when": 1795500000000,
       "tag": "0028_c8_driver_idempotency",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795600000000,
+      "tag": "0029_b68_b70_admin_delivery_confirmation",
+      "breakpoints": true
     }
   ]
 }

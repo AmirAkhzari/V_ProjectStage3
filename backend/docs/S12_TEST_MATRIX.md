@@ -325,3 +325,86 @@ Order: `Idempotency-Key` check (16..128) → body `{code}` digits → idempotenc
 Tests: `tests/unit/c8-driver-verification.test.ts` (valid + replay with the in-memory store and one write, wrong-code counter and fifth-miss lock, every terminal outcome, foreign/non-UUID `not_assigned`, missing key 400, bad body 400, key reuse 422, staff-token 401, missing pool 503); `tests/integration/c7-c8-driver-verification.test.ts` (real RLS: persisted attempts and lock, `awaiting_confirmation` with `submitted_at`, replay without a second effect, another driver `not_assigned`, app role may stamp only the verification columns).
 
 Coverage: PENDING 112→110, LIVE 22→24.
+
+## Stage3 slice 3k — B68/B69/B70 admin proof of delivery
+
+C8 (slice 3j) lets a driver move a task to `awaiting_confirmation`, but nothing could decide it, so no
+order ever reached `delivered`. This slice closes the loop with the admin half:
+`GET /v1/admin/deliveries` (B68), `POST /v1/admin/deliveries/{id}/confirm` (B69) and
+`POST /v1/admin/deliveries/{id}/reject` (B70), all in the `delivery` module that owns their registry
+rows. The frozen 200 for B68 is `Delivery[]` and for B69/B70 `Delivery`, so the read model mirrors the
+admin frontend's `Delivery` type rather than the driver's `DriverStop`.
+
+Migration `0029` adds the four decision-actor columns (`confirmed_by`, `confirmed_by_name`,
+`rejected_by`, `rejected_by_name`) and `assignments_distributor_idx` for the tenant queue. The
+actor-name columns are a label snapshot at decision time (the staff role, like
+`platform.audit_log.actor_name`) because identity has no display-name column yet; `assignedByName`
+is likewise `''` until a slice owns assignment actors.
+
+**The invariant this slice rests on is "a driver never marks their own delivery delivered".** Column
+grants alone cannot express it — `vproject_app` is shared by every subject type — so two
+**RESTRICTIVE** policies carry it, ANDing with the existing permissive tenant policies instead of
+replacing them:
+
+- `assignments_driver_no_decision` (UPDATE): a driver may still drive C8 (`assigned` →
+  `awaiting_confirmation`, attempts, lock) but can never reach `confirmed`/`rejected` or write any of
+  the seven decision columns. Staff and platform pass through.
+- `orders_staff_update` (UPDATE): only staff/platform may UPDATE an order at all. A driver token also
+  carries `app.distributor_id`, so without this the new `orders.status` grant would be a driver's way
+  to rewrite its own order.
+
+Every branch is NULL when its GUC is unset, so writes fail closed. `assignments_staff_tenant` is
+**permissive** and distributor-scoped: it adds exactly the queue visibility the admin panel assumes
+and leaves 0026's driver branch untouched. Grants stay column-level: the seven decision columns plus
+`ordering.orders (status)` — no INSERT/DELETE, no `sequence`/`driver_id` reassignment (B10/B66), no
+`verification_code`, no `closed_reason`. `idempotency_keys_delivery_admin` adds the reviewed `B69:`/
+`B70:` prefixes bound to the acting staff subject.
+
+All role-scoped DDL sits inside the `IF EXISTS (SELECT 1 FROM pg_roles ...)` guard used by 0027/0028,
+so a role-less `db:migrate` still applies the file. This is pinned statically in `roles-sql.test.ts`
+and exercised for real by `health.containers.test.ts`, which migrates a role-less database.
+
+Behaviour: B68 filters by `driverId`/`orderId`/`status`/`range`, caps at 500 and orders by delivery
+date DESC then `sequence`; it never selects `verification_code`, so the customer's code cannot leak
+into the admin panel. B69/B70 share one use case: `Idempotency-Key` (16..128) → strict body (B69
+empty/absent, B70 `{reason}` 3..500 trimmed) → UUID gate and **RLS-scoped read before the claim**, so
+a foreign or unknown id is a 404 with no key row written → replay/422 `IDEMPOTENCY_KEY_REUSE`/409
+in-progress → one transaction with `pg_advisory_xact_lock` per delivery, a guarded UPDATE, and for
+B69 `ordering.markOrderDelivered` (false ⇒ 409 `ORDER_NOT_SHIPPED`). A non-`awaiting_confirmation`
+task is 409 `INVALID_TRANSITION`. The audit row and the completed idempotency row are written in the
+same transaction; a failure abandons the claim. B69 and B70 use **separate idempotency scopes**, so
+one key can never decide twice. All three join `NO_STORE_OPERATION_IDS`.
+
+Two error codes were added (`INVALID_TRANSITION`, `ORDER_NOT_SHIPPED`); `REASON_REQUIRED` and
+`REASON_TOO_LONG` already existed. B68's contract-legal `driverId` **query filter** needed a narrow,
+per-`operationId` exemption in `rejectClientIdentity` (`QUERY_FILTER_KEYS_BY_OPERATION`, B68 only):
+query-only, never bodies, and the group catch-all gets no exemption, so the AUTH-JW-04 matrix is
+unchanged.
+
+Tests: `tests/unit/b68-admin-deliveries.test.ts` (7 — strict payload and shared shape, filters as
+parameters, cap, 400 before a query, code never selected, staff-only 401/403, missing pool 503);
+`tests/unit/b69-b70-delivery-decision.test.ts` (12 — reason parser, confirm/reject, replay with one
+effect, key reuse 422, 409 transitions, 404, 403, 503, audit `statusBefore` captured before the
+write); `tests/unit/roles-sql.test.ts` (+7 for 0029, including the role-less-migrate regression pin);
+`tests/integration/b68-b70-admin-delivery-decisions.test.ts` (7 — real PG 16 with roles: tenant-only
+queue in contract order, no `verificationCode` in any response, foreign filter ⇒ `[]`, super_admin
+scope behaviour, confirm ⇒ `confirmed` + `confirmed_by` + order `delivered` + exactly one audit row,
+replay adds none, second key 409, reject keeps the order `shipped` and the driver sees the reason via
+C7, 404 leaves no idempotency row, driver tokens 401, and direct RLS probes: a driver's UPDATE to a
+decided state errors while its `orders` UPDATE is a silent 0-row no-op with the stored status
+unchanged, `permission denied` on reassignment/code/tenant columns and DELETE, and staff in tenant A
+can neither read nor write tenant B's assignment).
+
+Note on RLS semantics worth keeping: a RESTRICTIVE `USING` policy makes a forbidden UPDATE a **silent
+no-op (rowCount 0)**, not an error; only `WITH CHECK` violations raise `/row-level security policy/`.
+The integration probes therefore assert affected rows _and_ the stored value.
+
+Frontend parity: `httpApi.confirmDelivery`/`rejectDelivery` were not sending `Idempotency-Key`, which
+B69/B70 require — the mock backend never checks headers, so the gap was invisible. Both now pass
+`idempotency: true`, pinned by `Admin-app-Frontend/src/services/deliveryDecisionHeaders.test.ts`
+(3 tests driving the real client with a stubbed fetch). Follow-up: `apiFetch` mints a fresh
+`crypto.randomUUID()` per call, so a client-side retry after a lost response gets a new key and sees
+409 rather than the stored replay; a stable per-decision key (the `useIdempotencyKey()` precedent)
+would need threading through `api.ts`/the mutation hooks and is left out of this slice.
+
+Coverage: PENDING 94→91, LIVE 40→43.

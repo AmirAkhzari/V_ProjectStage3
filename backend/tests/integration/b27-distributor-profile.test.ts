@@ -121,8 +121,15 @@ const authority: SessionAuthority = {
   pgLookupsFor: () => 0,
 };
 
+/**
+ * The two 404s must be indistinguishable, but two injected requests are answered at slightly
+ * different times, so `date` legitimately differs when they straddle a second boundary — it says
+ * nothing about whether the tenant exists. Drop it alongside the per-request id, exactly as
+ * `comparableHeaders` does in s11b-6-demo-login-http.test.ts. Everything else (status, body,
+ * content-type, content-length) is still compared strictly.
+ */
 function withoutRequestId(headers: Record<string, unknown>): Record<string, unknown> {
-  const { 'x-request-id': _requestId, ...rest } = headers;
+  const { 'x-request-id': _requestId, date: _date, ...rest } = headers;
   return rest;
 }
 

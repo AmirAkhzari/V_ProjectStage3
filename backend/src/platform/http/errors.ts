@@ -21,6 +21,9 @@ export const PLATFORM_ERROR_CODES = [
   'IDEMPOTENCY_IN_PROGRESS',
   'REASON_REQUIRED',
   'REASON_TOO_LONG',
+  // B69/B70: the delivery is not in the one decidable state, or the order left `shipped`.
+  'INVALID_TRANSITION',
+  'ORDER_NOT_SHIPPED',
   'too_many_attempts',
   'invalid_credentials',
   'OTP_INVALID',
