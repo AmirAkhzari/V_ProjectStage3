@@ -1,0 +1,167 @@
+# Deploying the backend to a hosted Postgres (Neon) + Redis (Upstash)
+
+Status: the B68/B69/B70 delivery-decision slice is merged, but it is **not live** until the steps
+below are done. Everything marked _verified_ was executed against a real PostgreSQL 16 with the
+`vproject_*` roles, not inferred from reading code.
+
+## Three corrections to the obvious plan
+
+These are the traps. Each one is enforced by code, so working around them is not an option.
+
+**1. `db:migrate --apply-roles` can never target Neon.** `assertLocalRolesTarget`
+(`src/platform/db/localRoles.ts`) throws when `NODE_ENV=production`, and throws again when the host
+is not loopback/Testcontainers. It is a deliberate AppSec guard: `roles.sql` is local-only and
+injects LOGIN passwords at runtime. So the roles must be created by an owner-run script —
+`db/production-bootstrap.sql`, added for exactly this purpose.
+
+**2. Production migrations must connect as `vproject_migrator`.** `runMigrations` runs
+`SELECT current_user` and throws `production migrate must connect as vproject_migrator` otherwise.
+The Neon **owner** connection string is therefore rejected; "migrator or owner" is not a choice.
+
+**3. Migrations alone do not grant schema `USAGE`.** Only `db/local-grants.sql` grants the broad
+schema `USAGE`, and it is applied solely with `--apply-roles`, i.e. never in production.
+_Verified:_ after a clean production-shaped migration, `vproject_app` had `USAGE` on
+`customers, delivery, notification, ordering, platform, tenancy` but **not** on
+`catalog, marketing, membership, payment, reporting`. The shop-access read
+(`SHOP_ACCESS_SELECT`, `src/modules/tenancy/application/shopAccess.ts`) then failed as
+`vproject_app`:
+
+```
+ERROR:  permission denied for schema membership
+```
+
+After the bootstrap grants, the same query succeeds. CI cannot catch this because the test harness
+always applies `local-grants.sql`.
+
+## Step 1 — owner bootstrap (before migrating)
+
+Connect as the Neon **owner** and run `db/production-bootstrap.sql`. It is idempotent and contains
+no passwords. Then set one password per role from your secret manager:
+
+```sql
+ALTER ROLE vproject_app      LOGIN PASSWORD '<secret>';
+ALTER ROLE vproject_identity LOGIN PASSWORD '<secret>';
+ALTER ROLE vproject_worker   LOGIN PASSWORD '<secret>';
+ALTER ROLE vproject_migrator LOGIN PASSWORD '<secret>';
+```
+
+Use a different password for each role, never the owner's. Generate them with
+`openssl rand -base64 48`.
+
+The script also transfers `public` to `vproject_migrator`. _Verified:_ without that, `0001` fails
+with `permission denied for schema public` when run as the migrator.
+
+## Step 2 — migrate
+
+Add `MIGRATION_DATABASE_URL` as a GitHub Actions secret (repo or `production` environment):
+the **`vproject_migrator`** URL, **unpooled** (`DATABASE_URL_UNPOOLED` host, not the `-pooler`
+host), with `sslmode=require`.
+
+**Install the workflow first.** It is committed as a template at
+`backend/docs/db-migrate.workflow.yml`, not at `.github/workflows/`, because the automation that
+produced this change is not permitted to write workflow files. Copy it to
+`.github/workflows/db-migrate.yml` yourself (GitHub UI → Add file, or a push from your own
+credentials) and commit it. The contents are ready to use as-is.
+
+Then run the **db-migrate** workflow, manually:
+
+- `mode=plan` — read-only pre-flight. Lists pending migrations, the connected role, and whether the
+  bootstrap grants are present. Runs in a `READ ONLY` transaction; safe any time.
+- `mode=apply` + `confirm=apply-production` — runs `pnpm db:migrate`, then re-plans.
+
+The workflow never passes `--apply-roles` (see correction 1). Put required reviewers on the
+`production` environment to gate `apply`.
+
+Locally, against a database you own:
+
+```bash
+cd backend
+MIGRATION_DATABASE_URL='postgresql://vproject_migrator:…@…/db?sslmode=require' \
+  NODE_ENV=production node scripts/migration-plan.mjs   # read-only
+```
+
+## Step 3 — re-run the bootstrap (after migrating)
+
+Run `db/production-bootstrap.sql` again as the owner. The schemas now exist, so the `USAGE` and
+ownership grants apply. This is what closes correction 3. `identity` is deliberately granted only
+to `vproject_identity` — _verified_ the app role still has no `USAGE` on it afterwards.
+
+The pre-flight prints `vproject_app USAGE: all application schemas granted` when this is done.
+
+## Step 4 — backend env vars (Vercel → backend project)
+
+The Neon/Upstash integrations inject their own key names, which are **not** the names this app
+reads. _Verified_ by running `loadApiConfig` against the injected key shape:
+
+```
+DATABASE_URL_APP:      expected string, received undefined
+DATABASE_URL_IDENTITY: expected string, received undefined
+DATABASE_URL:          must not be set on this process in production
+TRUST_PROXY_HOPS:      must be set explicitly in production
+AUDIT_HASH_KEY:        must be set explicitly in production
+OTP_HMAC_KEY:          must be set explicitly in production
+SMS_LIVE_SEND / SMS_BUDGET_HOUR / SMS_BUDGET_DAY / SMS_PROVIDER
+```
+
+| Action              | Variable                                            | Value                                                     |
+| ------------------- | --------------------------------------------------- | --------------------------------------------------------- |
+| **Remove / unlink** | `DATABASE_URL`                                      | `API_FORBIDDEN_URLS` (AppSec N-1) refuses to boot with it |
+| Add                 | `DATABASE_URL_APP`                                  | `vproject_app` URL, `sslmode=require`                     |
+| Add                 | `DATABASE_URL_IDENTITY`                             | `vproject_identity` URL, `sslmode=require`                |
+| Add                 | `TRUST_PROXY_HOPS`                                  | `1` (Vercel is one proxy hop)                             |
+| Add                 | `AUDIT_HASH_KEY`                                    | random, ≥ 32 bytes                                        |
+| Add                 | `OTP_HMAC_KEY`                                      | random, ≥ 32 bytes                                        |
+| Add                 | `DEPLOY_ENV`                                        | `production`                                              |
+| Add                 | `SMS_PROVIDER`                                      | `kavenegar`                                               |
+| Add                 | `KAVENEGAR_API_KEY`                                 | your live key (not a placeholder)                         |
+| Add                 | `KAVENEGAR_TEMPLATE`                                | e.g. `vproject-otp`                                       |
+| Add                 | `SMS_LIVE_SEND`                                     | `true`                                                    |
+| Add                 | `SMS_BUDGET_HOUR`, `SMS_BUDGET_DAY`                 | integers; no unlimited default                            |
+| Keep                | `REDIS_URL`                                         | already correct; must be `rediss://` in production        |
+| Add                 | `JWT_ISS`, `JWT_EDDSA_ACTIVE_KID`, `JWT_EDDSA_JWKS` | see below                                                 |
+
+`DATABASE_URL_UNPOOLED`, `PG*`, `POSTGRES_*`, `KV_*` are unused by the app and harmless.
+Never put `MIGRATION_DATABASE_URL` or `DATABASE_URL_WORKER` on the API project — both are forbidden.
+
+**JWT keys.** `readJwtEnv` (`src/platform/auth/eddsa.ts`) requires `JWT_ISS`,
+`JWT_EDDSA_ACTIVE_KID` and `JWT_EDDSA_JWKS`. They are _not_ in `apiConfigSchema`, so config
+validation passes without them and token issuance/verification fails later. The active `kid` must
+have a **private** part in the JWKS (`createJwtFromEnv` fails at boot otherwise).
+
+**SMS is mandatory.** `NODE_ENV=production` rejects the `fake` provider even with
+`DEPLOY_ENV=staging`, so there is no SMS-free production boot. _Verified:_ the full shape above
+returns `BOOT OK` from `loadApiConfig`.
+
+**Pooled vs unpooled.** The app's pooled URL is fine: `withTenant` uses
+`set_config(name, value, true)` (= `SET LOCAL`) inside `BEGIN`/`COMMIT`, which is safe behind a
+transaction-mode pooler. Migrations use the unpooled URL.
+
+## Step 5 — admin frontend
+
+On the admin Vercel project set `VITE_API_MODE=http` and `VITE_API_BASE_URL` to the backend's
+public `/v1` base. Without `VITE_API_MODE=http`, `src/services/client.ts` selects `mockApi` and none
+of this is exercised. The default base is `http://localhost:8787/v1`, unreachable from a browser.
+
+## Why the app role matters (not a formality)
+
+0029 carries the "a driver never marks their own delivery delivered" invariant in policies scoped
+**`TO vproject_app`**. _Verified_ on a scratch database: the same `UPDATE … SET status='confirmed'`
+was **rejected** for the targeted role and **succeeded** for the table owner. Connecting the API as
+the Neon owner therefore removes the invariant silently, with no error anywhere.
+
+## Post-deploy checks
+
+1. `GET /health` and `GET /ready` return 200.
+2. The pre-flight reports `0 pending` and all schema grants present.
+3. B68 lists the tenant queue; B69 confirms and moves the order to `delivered`; B70 rejects and
+   leaves it `shipped`.
+4. A driver token cannot reach a decided state — covered by
+   `tests/integration/b68-b70-admin-delivery-decisions.test.ts` against real roles.
+
+## Known gaps
+
+- Preview/development environments have no Neon/Upstash vars (all are production-target), so
+  previews stay unwired until that is decided.
+- `catalog`, `marketing`, `reporting` get `USAGE` from the bootstrap to match `local-grants.sql`,
+  but no migration grants them. If a future slice needs them, add the grant to a migration rather
+  than relying on the bootstrap alone.
