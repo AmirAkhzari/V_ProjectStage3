@@ -7,13 +7,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 
 /**
- * MR-1 behavioural proof on real PostgreSQL 16. No skips: every case runs in the required
- * `typecheck-lint-test` check (`pnpm test` -> vitest integration project).
- *
- * Roles are cluster-wide, so the negative cases run against a copy of 0030 whose four role names
- * are rewritten to a per-run suffix. That keeps the SQL under test byte-identical apart from those
- * identifiers, and never creates, alters or drops the shared `vproject_*` roles another suite is
- * using. The positive cases run the verbatim file.
+ * MR-1 behavioural proof on real PG16, no skips, in the required typecheck-lint-test check.
+ * Roles are cluster-wide, so negative cases run a copy of 0030 with the four role names rewritten
+ * to a per-run suffix: the SQL is otherwise byte-identical and the shared vproject_* roles are never
+ * touched. Positive cases run the verbatim file.
  */
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), '../../db/migrations');
 const REAL_SQL = readFileSync(join(migrationsDir, '0030_mr1_role_invariants.sql'), 'utf8');
@@ -35,7 +32,7 @@ let database: string;
 let ownerUrl: string;
 let ownerRole: string;
 
-/** A fresh session per case, so the GUC starts genuinely unset unless the case sets it. */
+/** A fresh session per call, so the GUC starts genuinely unset unless the caller sets it. */
 async function apply(sql: string, guc?: string): Promise<void> {
   const client = new pg.Client({ connectionString: ownerUrl });
   await client.connect();
@@ -47,15 +44,8 @@ async function apply(sql: string, guc?: string): Promise<void> {
   }
 }
 
-async function admin(sql: string): Promise<void> {
-  const client = new pg.Client({ connectionString: ownerUrl });
-  await client.connect();
-  try {
-    await client.query(sql);
-  } finally {
-    await client.end();
-  }
-}
+/** Role/table DDL needs no GUC, so it is the same session helper. */
+const admin = (sql: string): Promise<void> => apply(sql);
 
 /** Create the four roles with the attributes production-bootstrap.sql gives them. */
 async function createRoles(): Promise<void> {
@@ -199,46 +189,31 @@ describe('MR-1: role attributes are asserted', () => {
   };
 
   const app = renamed('vproject_app');
-  badAttribute(
-    'a SUPERUSER app role',
-    `ALTER ROLE ${app} SUPERUSER`,
-    `ALTER ROLE ${app} NOSUPERUSER`,
-    `${app}:SUPERUSER`,
-  );
-  badAttribute(
-    'a BYPASSRLS app role',
-    `ALTER ROLE ${app} BYPASSRLS`,
-    `ALTER ROLE ${app} NOBYPASSRLS`,
-    `${app}:BYPASSRLS`,
-  );
-  badAttribute(
-    'a CREATEROLE app role',
-    `ALTER ROLE ${app} CREATEROLE`,
-    `ALTER ROLE ${app} NOCREATEROLE`,
-    `${app}:CREATEROLE`,
-  );
-  badAttribute(
-    'a SUPERUSER identity role',
-    `ALTER ROLE ${renamed('vproject_identity')} SUPERUSER`,
-    `ALTER ROLE ${renamed('vproject_identity')} NOSUPERUSER`,
-    `${renamed('vproject_identity')}:SUPERUSER`,
-  );
-  badAttribute(
-    'a BYPASSRLS worker role',
-    `ALTER ROLE ${renamed('vproject_worker')} BYPASSRLS`,
-    `ALTER ROLE ${renamed('vproject_worker')} NOBYPASSRLS`,
-    `${renamed('vproject_worker')}:BYPASSRLS`,
-  );
-  badAttribute(
-    'a SUPERUSER migrator',
-    `ALTER ROLE ${renamed('vproject_migrator')} SUPERUSER`,
-    `ALTER ROLE ${renamed('vproject_migrator')} NOSUPERUSER`,
-    `${renamed('vproject_migrator')}:SUPERUSER`,
-  );
+  const migrator = renamed('vproject_migrator');
+
+  // One row per bad attribute: role, attribute, expected violation code.
+  const attributeCases: [string, string, string][] = [
+    ['vproject_app', 'SUPERUSER', 'SUPERUSER'],
+    ['vproject_app', 'BYPASSRLS', 'BYPASSRLS'],
+    ['vproject_app', 'CREATEROLE', 'CREATEROLE'],
+    ['vproject_identity', 'SUPERUSER', 'SUPERUSER'],
+    ['vproject_worker', 'BYPASSRLS', 'BYPASSRLS'],
+    ['vproject_migrator', 'SUPERUSER', 'SUPERUSER'],
+  ];
+  for (const [role, attribute, code] of attributeCases) {
+    const target = renamed(role);
+    const negate = attribute === 'SUPERUSER' ? 'NOSUPERUSER' : `NO${attribute}`;
+    badAttribute(
+      `a ${attribute} ${role}`,
+      `ALTER ROLE ${target} ${attribute}`,
+      `ALTER ROLE ${target} ${negate}`,
+      `${target}:${code}`,
+    );
+  }
   badAttribute(
     'an app role that is a member of the migrator',
-    `GRANT ${renamed('vproject_migrator')} TO ${app}`,
-    `REVOKE ${renamed('vproject_migrator')} FROM ${app}`,
+    `GRANT ${migrator} TO ${app}`,
+    `REVOKE ${migrator} FROM ${app}`,
     `${app}:MEMBER_OF_OWNER_OR_MIGRATOR`,
   );
   // ownerRole is only known after beforeAll, so this case resolves it at run time.
@@ -259,9 +234,7 @@ describe('MR-1: role attributes are asserted', () => {
 
   it('rejects transitive membership through an intermediate role', async () => {
     const mid = `mr1_mid_${suffix}`;
-    await admin(
-      `CREATE ROLE ${mid} NOLOGIN; GRANT ${renamed('vproject_migrator')} TO ${mid}; GRANT ${mid} TO ${app}`,
-    );
+    await admin(`CREATE ROLE ${mid} NOLOGIN; GRANT ${migrator} TO ${mid}; GRANT ${mid} TO ${app}`);
     try {
       expect(await expectRejected(scopedSql)).toContain(`${app}:MEMBER_OF_OWNER_OR_MIGRATOR`);
     } finally {

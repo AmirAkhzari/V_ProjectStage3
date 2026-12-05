@@ -60,7 +60,7 @@ describe('MR-1 migrate preflight', () => {
     expect(await rejected(null, 'not-a-url', 'test')).toMatch(/must be a valid URL/);
   });
 
-  it('reads the setting through current_setting with missing_ok, never a bare boolean', async () => {
+  it('reads the setting through COALESCE(current_setting(..., true), ""), never bare', async () => {
     const sql: string[] = [];
     await assertMissingRolesPreflight(
       {
@@ -72,6 +72,9 @@ describe('MR-1 migrate preflight', () => {
       LOCAL,
       'test',
     );
-    expect(sql[0]).toBe(`SELECT current_setting('${MISSING_ROLES_GUC}', true) AS setting`);
+    // A-29-2: the preflight's own read must satisfy the same lint rule it enforces.
+    expect(sql[0]).toBe(
+      `SELECT COALESCE(current_setting('${MISSING_ROLES_GUC}', true), '') AS setting`,
+    );
   });
 });

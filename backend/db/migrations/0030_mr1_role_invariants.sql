@@ -1,17 +1,13 @@
 -- MR-1: fail-closed role invariants, asserted after every earlier migration has run.
 --
--- WHY: 0001/0002/0005-0012 read the bypass GUC as
---   allow_missing boolean := current_setting('vproject.allow_missing_roles', true) = 'on';
--- With the GUC unset that expression is NULL, not false, so their `IF ... AND NOT allow_missing`
--- guard evaluates to NULL and never raises. Verified on PG16: the guard is skipped and the
--- migration "succeeds" while every role-guarded GRANT inside it is silently omitted. Ten frozen
--- files carry that pattern; they stay byte-identical (see tests/unit/migration-immutability.test.ts)
--- and this forward migration is what makes the end state fail closed.
+-- WHY: 0001/0002/0005-0012 read the bypass as `boolean := current_setting(guc, true) = 'on'`. Unset
+-- that is NULL, so their `IF ... AND NOT allow_missing` never raises: verified on PG16, the guard is
+-- skipped and every role-guarded GRANT is silently omitted. Those ten files stay byte-identical
+-- (tests/unit/migration-immutability.test.ts); this forward migration makes the end state fail closed.
 --
--- The ONLY bypass is an explicit 'on'. COALESCE turns unset into 'off'; '' is not 'on' either.
--- migrate.ts additionally refuses the bypass in production and on any non-local target.
---
--- Idempotent: this block only reads catalogs, so applying it twice is clean.
+-- The ONLY bypass is an explicit 'on'. migrate.ts also re-runs these assertions on every migrate
+-- (A-29-1) and refuses the bypass in production and on non-local targets.
+-- Idempotent: catalog reads only, so applying twice is clean.
 
 DO $mr1$
 DECLARE

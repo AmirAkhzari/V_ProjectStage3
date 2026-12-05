@@ -6,9 +6,15 @@ import { describe, expect, it } from 'vitest';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const migrationsDir = join(here, '../../db/migrations');
-const pinned = JSON.parse(
+const fixture = JSON.parse(
   readFileSync(join(here, '../fixtures/frozen-migrations.json'), 'utf8'),
-) as Record<string, string>;
+) as { pinned: Record<string, string>; lintExemptThrough: number };
+const pinned = fixture.pinned;
+
+const onDisk = (): string[] =>
+  readdirSync(migrationsDir)
+    .filter((f) => /^\d{4}_.*\.sql$/.test(f))
+    .sort();
 
 const sha256 = (file: string): string =>
   createHash('sha256')
@@ -16,18 +22,17 @@ const sha256 = (file: string): string =>
     .digest('hex');
 
 /**
- * MR-1: the fail-open bypass in 0001-0012 is fixed forward by 0030, never by editing history.
- * These hashes make that enforceable in CI: a byte-level change to any applied migration fails
- * here, and the fixture is also the lint exemption list, so the two cannot drift apart.
+ * MR-1: the fail-open bypass in 0001-0012 is fixed forward by a later migration, never by editing
+ * history. These hashes make that enforceable in CI: a byte-level change to any pinned migration
+ * fails here.
+ *
+ * L-29-3: nothing here hard-codes a migration number or filename. The fixture is the source of
+ * truth, and every file on disk must be pinned — so adding a migration without pinning it fails,
+ * and the newest fix (0030 today) is hash-pinned like the rest.
  */
-describe('frozen migrations are byte-identical', () => {
-  it('pins every migration up to and including 0029', () => {
-    const onDisk = readdirSync(migrationsDir)
-      .filter((f) => /^\d{4}_.*\.sql$/.test(f))
-      .filter((f) => Number(f.slice(0, 4)) <= 29)
-      .sort();
-    expect(onDisk).toEqual(Object.keys(pinned).sort());
-    expect(onDisk).toHaveLength(30);
+describe('migrations are byte-identical to their pinned hashes', () => {
+  it('every migration on disk is pinned, and every pin exists on disk', () => {
+    expect(onDisk()).toEqual(Object.keys(pinned).sort());
   });
 
   for (const [file, hash] of Object.entries(pinned)) {
@@ -40,15 +45,25 @@ describe('frozen migrations are byte-identical', () => {
     const file = Object.keys(pinned)[0] as string;
     const original = readFileSync(join(migrationsDir, file));
     const mutated = Buffer.concat([original, Buffer.from('\n')]);
-    const mutatedHash = createHash('sha256').update(mutated).digest('hex');
-    expect(mutatedHash).not.toBe(pinned[file]);
+    expect(createHash('sha256').update(mutated).digest('hex')).not.toBe(pinned[file]);
   });
 
-  it('0030 is the only migration added after the freeze', () => {
-    const newer = readdirSync(migrationsDir)
-      .filter((f) => /^\d{4}_.*\.sql$/.test(f))
-      .filter((f) => Number(f.slice(0, 4)) > 29)
-      .sort();
-    expect(newer).toEqual(['0030_mr1_role_invariants.sql']);
+  it('an unpinned migration would fail the coverage check', () => {
+    const withExtra = [...onDisk(), '9999_unpinned.sql'].sort();
+    expect(withExtra).not.toEqual(Object.keys(pinned).sort());
+  });
+});
+
+describe('the lint exemption boundary', () => {
+  it('every exempt file is pinned, so exemption cannot outlive the freeze', () => {
+    const exempt = onDisk().filter((f) => Number(f.slice(0, 4)) <= fixture.lintExemptThrough);
+    expect(exempt.length).toBeGreaterThan(0);
+    for (const file of exempt) expect(pinned[file]).toBeDefined();
+  });
+
+  it('the newest migration is pinned but NOT lint-exempt (the fix must itself be linted)', () => {
+    const newest = onDisk().at(-1) as string;
+    expect(pinned[newest]).toBeDefined();
+    expect(Number(newest.slice(0, 4))).toBeGreaterThan(fixture.lintExemptThrough);
   });
 });

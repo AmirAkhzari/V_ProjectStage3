@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
@@ -79,12 +80,10 @@ export interface SettingReader {
 }
 
 /**
- * MR-1 preflight, fail closed. `0030` skips its role invariants when the bypass GUC reads 'on'.
- * That escape hatch exists for role-less local/Testcontainers clusters only, so refuse it:
- *   - when NODE_ENV=production, or
- *   - when the target host is not loopback/private (a hosted/prod database),
- * and refuse whenever the flag is merely *present* on such a target — a persisted
- * `ALTER DATABASE ... SET` would otherwise silently disable the invariants on every later run.
+ * MR-1 preflight, fail closed. The bypass exists for role-less local/Testcontainers clusters only,
+ * so refuse it when NODE_ENV=production or the host is not loopback/private — and refuse a merely
+ * *present* flag there, since a persisted ALTER DATABASE ... SET would disable the invariants on
+ * every later run.
  */
 export async function assertMissingRolesPreflight(
   client: SettingReader,
@@ -101,7 +100,7 @@ export async function assertMissingRolesPreflight(
   const restricted = nodeEnv === 'production' || !localTarget;
 
   const result = await client.query(
-    `SELECT current_setting('${MISSING_ROLES_GUC}', true) AS setting`,
+    `SELECT COALESCE(current_setting('${MISSING_ROLES_GUC}', true), '') AS setting`,
   );
   const setting = result.rows[0]?.setting ?? null;
   const present = setting !== null && setting !== '';
@@ -123,6 +122,21 @@ export async function assertMissingRolesPreflight(
       },
     ]);
   }
+}
+
+/** The forward migration whose assertions the preflight re-runs on every migrate (A-29-1). */
+const ROLE_INVARIANTS_TAG = '0030_mr1_role_invariants';
+
+/**
+ * A-29-1: drizzle skips an applied migration, so role drift after the first migrate (e.g. BYPASSRLS
+ * granted to vproject_app) would never be re-checked. Re-run the shipped assertions on EVERY
+ * migrate. The SQL is read from the migration file, not duplicated, so the two cannot drift; it is
+ * catalog-read-only and safe to repeat. assertMissingRolesPreflight has already refused the bypass
+ * for production/non-local targets by the time this runs.
+ */
+export async function assertRoleInvariants(client: SettingReader): Promise<void> {
+  const sql = await readFile(join(MIGRATIONS_FOLDER, `${ROLE_INVARIANTS_TAG}.sql`), 'utf8');
+  await client.query(sql);
 }
 
 export async function runMigrations(
@@ -150,6 +164,10 @@ export async function runMigrations(
         throw new Error('production migrate must connect as vproject_migrator');
       }
     }
+    // A-29-1: re-assert role existence and attributes on every run, even when 0030 is already
+    // applied and drizzle would skip it. Runs after the bypass GUC is set so local/test clusters
+    // take the same branch 0030 would.
+    await assertRoleInvariants(client);
     await migrate(drizzle({ client }), { migrationsFolder: MIGRATIONS_FOLDER });
     if (options?.applyRoles === true) {
       await execSqlFile(client, LOCAL_GRANTS_SQL_PATH);
