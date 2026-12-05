@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
     paths:
-      - "backend/**"
-      - ".github/workflows/backend-*.yml"
+      - 'backend/**'
+      - '.github/workflows/backend-*.yml'
   # No paths filter on pull_request: typecheck-lint-test is a required
   # check and must report on every PR (A-10-2).
   pull_request:
