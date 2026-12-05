@@ -24,3 +24,44 @@ export const seededOrder = (n: number, prng: () => number): number[] =>
     .sort(([x], [y]) => x - y)
     .map(([, i]) => i);
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+const PATH_LABEL = /^[a-z-]+$/;
+const RUN_ID = /^\d+$/;
+
+const runPart = (env: NodeJS.ProcessEnv, key: string): string => {
+  const value = env[key];
+  return value !== undefined && RUN_ID.test(value) ? value : 'local';
+};
+
+/** Diagnostics for a failing timing assertion: numbers only, one line per path. */
+export function formatTimingDump(
+  series: Record<string, number[]>,
+  meta: { seed: number; m: number; t: number; p: number; env?: NodeJS.ProcessEnv },
+): string {
+  const env = meta.env ?? process.env;
+  const run = `${runPart(env, 'GITHUB_RUN_ID')}/${runPart(env, 'GITHUB_RUN_ATTEMPT')}`;
+  return Object.entries(series)
+    .map(([label, samples]) => {
+      if (!PATH_LABEL.test(label)) throw new Error(`invalid timing path label: ${label}`);
+      const ms = [...samples]
+        .sort((a, b) => a - b)
+        .map((v) => v.toFixed(1))
+        .join(',');
+      return `[timing-dump] path=${label} n=${samples.length} seed=${meta.seed} run=${run} argon2=m${meta.m},t${meta.t},p${meta.p} ms=[${ms}]`;
+    })
+    .join('\n');
+}
+
+/** Unique synthetic phones from a seeded prng: prefix + 7 digits. */
+export function seededPhoneFactory(prng: () => number, prefix = '+98915'): () => string {
+  const used = new Set<string>();
+  return () => {
+    for (;;) {
+      const phone = `${prefix}${String(Math.floor(prng() * 9e6) + 1e6)}`;
+      if (!used.has(phone)) {
+        used.add(phone);
+        return phone;
+      }
+    }
+  };
+}

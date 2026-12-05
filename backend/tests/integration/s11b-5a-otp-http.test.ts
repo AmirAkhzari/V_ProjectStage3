@@ -17,6 +17,7 @@ import { EddsaAccessTokenService, generateEd25519Key } from '../../src/platform/
 import { RedisPgSessionAuthority } from '../../src/platform/auth/sessionAuthority.js';
 import { pinoOptions } from '../../src/platform/logger.js';
 import { TEST_OTP_HMAC_KEY } from '../../src/platform/config.js';
+import { ARGON2ID_OPTIONS } from '../../src/modules/identity/infra/crypto/argon2Hasher.js';
 import { otpPhoneHash } from '../../src/modules/identity/infra/otp/redisOtpStore.js';
 import { assertRedisForAuthIssuance } from '../../src/platform/auth/failClosed.js';
 import { createRedis } from '../../src/platform/redis.js';
@@ -136,7 +137,7 @@ describe('S11b-5a OTP HTTP A1/A2/B1/B2', () => {
     return response;
   };
 
-  const otpTimingPhone = () => `+98915${String(Math.floor(Math.random() * 9e6) + 1e6)}`;
+  const otpTimingPhone = timing.seededPhoneFactory(timing.mulberry32(OTP_SEED));
   const otpVerify = (p: string) => post('/v1/admin/auth/otp/verify', { phone: p, code: '000000' });
   async function seedStaffForOtp(): Promise<string> {
     const phone = otpTimingPhone();
@@ -435,18 +436,34 @@ describe('S11b-5a OTP HTTP A1/A2/B1/B2', () => {
     const pu = timing.p95NearestRank(unknown);
     const pw = timing.p95NearestRank(wrong);
     const medianRatio = timing.median(ratios);
-    const label = `[timing] otp {"seed":${OTP_SEED},"n":${OTP_PAIRS},"warmup":${OTP_WARMUP_PAIRS},"medianRatio":${medianRatio.toFixed(3)},"p95Unknown":${pu.toFixed(3)},"p95Wrong":${pw.toFixed(3)},"p95Ratio":${(Math.max(pu, pw) / Math.min(pu, pw)).toFixed(3)}}`;
+    const medianLimit = Math.max(medianRatio, 1 / medianRatio);
+    const p95Ratio = Math.max(pu, pw) / Math.min(pu, pw);
+    const outcome = medianLimit < 4 && p95Ratio < 4 ? 'pass' : 'fail';
+    const label = `[timing] otp {"seed":${OTP_SEED},"n":${OTP_PAIRS},"warmup":${OTP_WARMUP_PAIRS},"medianRatio":${medianRatio.toFixed(3)},"p95Unknown":${pu.toFixed(3)},"p95Wrong":${pw.toFixed(3)},"p95Ratio":${p95Ratio.toFixed(3)},"outcome":"${outcome}"}`;
     console.log(label);
-    expect(Math.max(medianRatio, 1 / medianRatio), label).toBeLessThan(4);
-    expect(Math.max(pu, pw) / Math.min(pu, pw), label).toBeLessThan(4);
+    if (medianLimit >= 4 || p95Ratio >= 4) {
+      console.log(
+        timing.formatTimingDump(
+          { 'otp-unknown': unknown, 'otp-wrong': wrong },
+          {
+            seed: OTP_SEED,
+            m: ARGON2ID_OPTIONS.memoryCost,
+            t: ARGON2ID_OPTIONS.timeCost,
+            p: ARGON2ID_OPTIONS.parallelism,
+          },
+        ),
+      );
+    }
+    expect(medianLimit, label).toBeLessThan(4);
+    expect(p95Ratio, label).toBeLessThan(4);
     const blob = logs.join('\n');
-    expect(blob).not.toMatch(/\+9891[0-9]{9}/);
+    expect(blob).not.toMatch(/\+98\d{10}/);
     expect(blob).not.toMatch(/"code":"[0-9]{6}"/);
     const audits = await ownerPool.query<{ data: unknown }>(
       `SELECT data FROM platform.audit_log WHERE action = 'login_success'`,
     );
     expect(JSON.stringify(audits.rows)).not.toMatch(/[0-9]{6}/);
-    expect(JSON.stringify(audits.rows)).not.toMatch(/\+9891[0-9]{9}/);
+    expect(JSON.stringify(audits.rows)).not.toMatch(/\+98\d{10}/);
   }, 60_000);
 
   it('NON-TIMING: B2 unknown and wrong run the same Redis work and return identical bytes', async () => {

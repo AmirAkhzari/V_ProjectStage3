@@ -18,7 +18,10 @@ import {
   TEST_AUDIT_HASH_KEY,
   hashUsernameForAudit,
 } from '../../src/modules/identity/domain/loginPolicy.js';
-import { Argon2idPasswordHasher } from '../../src/modules/identity/infra/crypto/argon2Hasher.js';
+import {
+  ARGON2ID_OPTIONS,
+  Argon2idPasswordHasher,
+} from '../../src/modules/identity/infra/crypto/argon2Hasher.js';
 import { hashRefreshToken } from '../../src/modules/identity/infra/crypto/refreshHash.js';
 import { PgRefreshTokenStore } from '../../src/modules/identity/infra/crypto/pgRefreshStore.js';
 import {
@@ -48,6 +51,7 @@ const DRIVER_SEED = 20261130;
 const DRIVER_WARMUP = 10;
 const DRIVER_SAMPLES = 200;
 const DRIVER_NC_SAMPLES = 20;
+const nextDriverPhone = timing.seededPhoneFactory(timing.mulberry32(DRIVER_SEED), '+98912');
 const yamlPath = join(dirname(fileURLToPath(import.meta.url)), '../../openapi/openapi-v1.2.0.yaml');
 let loginIpSeq = 1;
 
@@ -164,12 +168,7 @@ describe('S11b-4a driver C1/C2', () => {
       `INSERT INTO identity.accounts
          (id, typ, phone, username_norm, status, session_version, must_change_password, created_at)
        VALUES ($1, 'driver', $2, $3, $4, 0, false, now())`,
-      [
-        accountId,
-        `+9891${accountId.replace(/-/g, '').slice(0, 8)}`,
-        username,
-        opts.status ?? 'active',
-      ],
+      [accountId, nextDriverPhone(), username, opts.status ?? 'active'],
     );
     await ownerPool.query(
       `INSERT INTO identity.driver_credentials (account_id, distributor_id, password_hash)
@@ -256,7 +255,7 @@ describe('S11b-4a driver C1/C2', () => {
       [accountId],
     );
     expect(audits.rows.map((row) => row.action)).toContain('login_success');
-    expect(JSON.stringify(audits.rows)).not.toMatch(/refreshToken|correct-horse|\+9891/);
+    expect(JSON.stringify(audits.rows)).not.toMatch(/refreshToken|correct-horse|\+98\d{10}/);
     expect(JSON.stringify(audits.rows)).toContain(
       hashUsernameForAudit(username, TEST_AUDIT_HASH_KEY),
     );
@@ -334,8 +333,22 @@ describe('S11b-4a driver C1/C2', () => {
     const { unknown, wrong, inactive } = await driverRounds({ rounds: DRIVER_SAMPLES });
     const dWrong = Math.abs(timing.p95NearestRank(unknown) - timing.p95NearestRank(wrong));
     const dInactive = Math.abs(timing.p95NearestRank(unknown) - timing.p95NearestRank(inactive));
-    const label = `[timing] driver {"seed":${DRIVER_SEED},"n":${DRIVER_SAMPLES},"p95Unknown":${timing.p95NearestRank(unknown).toFixed(3)},"p95Wrong":${timing.p95NearestRank(wrong).toFixed(3)},"p95Inactive":${timing.p95NearestRank(inactive).toFixed(3)},"dWrong":${dWrong.toFixed(3)},"dInactive":${dInactive.toFixed(3)}}`;
+    const outcome = dWrong < 50 && dInactive < 50 ? 'pass' : 'fail';
+    const label = `[timing] driver {"seed":${DRIVER_SEED},"n":${DRIVER_SAMPLES},"p95Unknown":${timing.p95NearestRank(unknown).toFixed(3)},"p95Wrong":${timing.p95NearestRank(wrong).toFixed(3)},"p95Inactive":${timing.p95NearestRank(inactive).toFixed(3)},"dWrong":${dWrong.toFixed(3)},"dInactive":${dInactive.toFixed(3)},"outcome":"${outcome}"}`;
     console.log(label);
+    if (dWrong >= 50 || dInactive >= 50) {
+      console.log(
+        timing.formatTimingDump(
+          { unknown, wrong, inactive },
+          {
+            seed: DRIVER_SEED,
+            m: ARGON2ID_OPTIONS.memoryCost,
+            t: ARGON2ID_OPTIONS.timeCost,
+            p: ARGON2ID_OPTIONS.parallelism,
+          },
+        ),
+      );
+    }
     expect(dWrong, label).toBeLessThan(50);
     expect(dInactive, label).toBeLessThan(50);
   }, 180_000);
@@ -876,7 +889,7 @@ describe('S11b-4a driver C1/C2', () => {
       `SELECT data FROM platform.audit_log WHERE action IN ('login_success', 'login_failure', 'login_lockout')`,
     );
     expect(JSON.stringify(audits.rows)).not.toMatch(
-      /correct-horse|refreshToken|\$argon2id\$|\+9891[0-9]{8}|otp/i,
+      /correct-horse|refreshToken|\$argon2id\$|\+98\d{10}|otp/i,
     );
   });
 
