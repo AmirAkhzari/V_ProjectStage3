@@ -123,6 +123,35 @@ SMS_LIVE_SEND / SMS_BUDGET_HOUR / SMS_BUDGET_DAY / SMS_PROVIDER
 `DATABASE_URL_UNPOOLED`, `PG*`, `POSTGRES_*`, `KV_*` are unused by the app and harmless.
 Never put `MIGRATION_DATABASE_URL` or `DATABASE_URL_WORKER` on the API project — both are forbidden.
 
+### Already set on the backend production target
+
+These five are written and verified present (production only, no preview/development):
+
+| Variable               | Value                              | Type      |
+| ---------------------- | ---------------------------------- | --------- |
+| `TRUST_PROXY_HOPS`     | `1`                                | plain     |
+| `DEPLOY_ENV`           | `production`                       | plain     |
+| `OPENAPI_DOCS_ENABLED` | `false`                            | plain     |
+| `AUDIT_HASH_KEY`       | 48 random bytes, base64 (64 chars) | sensitive |
+| `OTP_HMAC_KEY`         | 48 random bytes, base64 (64 chars) | sensitive |
+
+The two keys are `visibility: secret` in Vercel, so they cannot be read back — record them in your
+own secret manager if you need them elsewhere. **Rotating either one is not free:**
+`AUDIT_HASH_KEY` changes the keyed hash of identifiers already written to `platform.audit_log`, so
+old rows stop correlating with new ones; `OTP_HMAC_KEY` is the OTP pepper, so codes issued before
+the rotation stop verifying. Rotate deliberately, not routinely.
+
+Still missing, and the reason the API cannot boot yet: `DATABASE_URL_APP`, `DATABASE_URL_IDENTITY`,
+the SMS set (`SMS_PROVIDER`, `KAVENEGAR_API_KEY`, `KAVENEGAR_TEMPLATE`, `SMS_LIVE_SEND`,
+`SMS_BUDGET_HOUR`, `SMS_BUDGET_DAY`), and the `JWT_*` trio. The SMS budgets are a spend decision and
+`KAVENEGAR_API_KEY` is yours, so neither was set automatically.
+
+### Removing `DATABASE_URL` must be done at the integration
+
+Deleting the variable alone does not stick: the Neon integration re-creates it on every re-sync,
+with a **new** variable id each time (observed twice within a few minutes). Unlink `DATABASE_URL`
+in the Neon integration's configuration for this project so it is never pushed again.
+
 **JWT keys.** `readJwtEnv` (`src/platform/auth/eddsa.ts`) requires `JWT_ISS`,
 `JWT_EDDSA_ACTIVE_KID` and `JWT_EDDSA_JWKS`. They are _not_ in `apiConfigSchema`, so config
 validation passes without them and token issuance/verification fails later. The active `kid` must
