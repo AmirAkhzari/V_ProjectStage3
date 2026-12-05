@@ -6,52 +6,40 @@ import { applyRoles, runMigrations } from '../../src/platform/db/migrate.js';
 
 /**
  * MR1-3: the real runMigrations() on a fresh database where ONLY the migrator exists — the exact
- * MR-1 window, since a cluster with no roles at all fails earlier for a different reason. The
- * refusal must leave no bookkeeping and no 0025+ table; then the same database must apply cleanly
- * once the roles exist, and a re-run must be a no-op.
+ * MR-1 window, since a cluster with no roles at all fails earlier for a different reason. The refusal
+ * must leave no bookkeeping and no 0025+ table; then the same database must apply cleanly once the
+ * roles exist, and a re-run must be a no-op.
  *
  * Needs the REAL vproject_* names, so it must OWN its cluster (TEST_PG_ROLELESS_ADMIN_URL, else its
- * own container) and never share it. nodeEnv is development: allowMissingRoles() bypasses on test.
+ * own container). nodeEnv is development: allowMissingRoles() would bypass on test.
  */
 const MIGRATOR = 'vproject_migrator';
 const MISSING = ['vproject_app', 'vproject_identity', 'vproject_worker'] as const;
 const NODE_ENV = 'development';
-const id = randomUUID().replace(/-/g, '').slice(0, 12);
-const database = `mr1_roleless_${id}`;
+const database = `mr1_roleless_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
 const PASSWORD = 'roleless-test';
-
-/** Tables created by 0025 and later — none may exist after a refused run. */
+/** Tables created by 0025+ — none may exist after a refused run. */
 const LATE_TABLES = [
   'notification.driver_notifications',
   'customers.shops',
   'ordering.orders',
   'ordering.order_items',
   'delivery.assignments',
-] as const;
-
+];
 /** 0029's two RESTRICTIVE policies, which a clean apply must leave behind. */
 const RESTRICTIVE = [
-  { schema: 'delivery', table: 'assignments', policy: 'assignments_driver_no_decision' },
-  { schema: 'ordering', table: 'orders', policy: 'orders_staff_update' },
-] as const;
+  'delivery.assignments.assignments_driver_no_decision',
+  'ordering.orders.orders_staff_update',
+];
 
 let container: StartedPostgreSqlContainer | undefined;
 let adminUrl: string;
 let url: string;
 
-async function admin(query: string): Promise<void> {
-  const client = new pg.Client({ connectionString: adminUrl });
-  await client.connect();
-  try {
-    await client.query(query);
-  } finally {
-    await client.end();
-  }
-}
-
-/** Run a statement on the test database as the cluster admin. */
-async function adminOnDb(query: string): Promise<pg.QueryResult> {
-  const client = new pg.Client({ connectionString: adminUrl.replace(/\/[^/]*$/, `/${database}`) });
+/** Run a statement as the cluster admin, on the cluster or on the test database. */
+async function admin(query: string, onDb = false): Promise<pg.QueryResult> {
+  const connectionString = onDb ? adminUrl.replace(/\/[^/]*$/, `/${database}`) : adminUrl;
+  const client = new pg.Client({ connectionString });
   await client.connect();
   try {
     return await client.query(query);
@@ -59,30 +47,28 @@ async function adminOnDb(query: string): Promise<pg.QueryResult> {
     await client.end();
   }
 }
-
-const inspect = async <T>(query: string): Promise<T[]> => (await adminOnDb(query)).rows as T[];
+const rows = async <T>(query: string): Promise<T[]> => (await admin(query, true)).rows as T[];
+const inList = (xs: string[]): string => xs.map((x) => `'${x}'`).join(', ');
 
 /** A refused run may leave the journal table absent entirely, which is zero rows. */
 async function journalRows(): Promise<number> {
   try {
-    const rows = await inspect<{ n: string }>(
+    const r = await rows<{ n: string }>(
       'SELECT count(*)::text AS n FROM drizzle.__drizzle_migrations',
     );
-    return Number(rows[0]?.n);
+    return Number(r[0]?.n);
   } catch (error) {
     if ((error as { code?: string }).code === '42P01') return 0;
     throw error;
   }
 }
-
-const lateTables = async (): Promise<string[]> => {
-  const rows = await inspect<{ t: string }>(
-    `SELECT table_schema || '.' || table_name AS t FROM information_schema.tables
-      WHERE table_schema || '.' || table_name IN (${LATE_TABLES.map((t) => `'${t}'`).join(', ')})
-      ORDER BY 1`,
-  );
-  return rows.map((r) => r.t);
-};
+const lateTables = async (): Promise<string[]> =>
+  (
+    await rows<{ t: string }>(
+      `SELECT table_schema || '.' || table_name AS t FROM information_schema.tables
+        WHERE table_schema || '.' || table_name IN (${inList(LATE_TABLES)}) ORDER BY 1`,
+    )
+  ).map((r) => r.t);
 
 beforeAll(async () => {
   const external = process.env['TEST_PG_ROLELESS_ADMIN_URL'];
@@ -98,10 +84,10 @@ beforeAll(async () => {
   await admin(
     `CREATE ROLE ${MIGRATOR} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '${PASSWORD}'`,
   );
-  // 0001 revokes ALL ON DATABASE from PUBLIC, which only the owner may do, so the migrator owns
-  // the database and public schema, as production-bootstrap.sql sets up.
+  // 0001 revokes ALL ON DATABASE from PUBLIC, which only the owner may do, so the migrator owns the
+  // database and public schema, as production-bootstrap.sql sets up.
   await admin(`ALTER DATABASE ${database} OWNER TO ${MIGRATOR}`);
-  await adminOnDb(`ALTER SCHEMA public OWNER TO ${MIGRATOR}`);
+  await admin(`ALTER SCHEMA public OWNER TO ${MIGRATOR}`, true);
   const scoped = new URL(adminUrl);
   scoped.pathname = `/${database}`;
   scoped.username = MIGRATOR;
@@ -160,16 +146,14 @@ describe('MR1-3: the same database applies cleanly once the roles exist', () => 
     expect(applied).toBeGreaterThan(0);
     expect((await lateTables()).sort()).toEqual([...LATE_TABLES].sort());
 
-    const rows = await inspect<{ polname: string; permissive: string; cmd: string }>(
-      `SELECT policyname, permissive, cmd FROM pg_policies
-        WHERE schemaname || '.' || tablename || '.' || policyname IN (${RESTRICTIVE.map(
-          (p) => `'${p.schema}.${p.table}.${p.policy}'`,
-        ).join(', ')})`,
+    const found = await rows<{ permissive: string; cmd: string }>(
+      `SELECT permissive, cmd FROM pg_policies
+        WHERE schemaname || '.' || tablename || '.' || policyname IN (${inList(RESTRICTIVE)})`,
     );
-    expect(rows).toHaveLength(RESTRICTIVE.length);
-    for (const row of rows) {
-      expect(row.permissive).toBe('RESTRICTIVE');
-      expect(row.cmd).toBe('UPDATE');
+    expect(found).toHaveLength(RESTRICTIVE.length);
+    for (const p of found) {
+      expect(p.permissive).toBe('RESTRICTIVE');
+      expect(p.cmd).toBe('UPDATE');
     }
   });
 
@@ -177,9 +161,9 @@ describe('MR1-3: the same database applies cleanly once the roles exist', () => 
     await runMigrations(url, { nodeEnv: NODE_ENV });
     await runMigrations(url, { nodeEnv: NODE_ENV });
     expect(await journalRows()).toBe(applied);
-    const rows = await inspect<{ n: string }>(
+    const r = await rows<{ n: string }>(
       `SELECT count(*)::text AS n FROM pg_policies WHERE permissive = 'RESTRICTIVE'`,
     );
-    expect(Number(rows[0]?.n)).toBe(RESTRICTIVE.length);
+    expect(Number(r[0]?.n)).toBe(RESTRICTIVE.length);
   });
 });

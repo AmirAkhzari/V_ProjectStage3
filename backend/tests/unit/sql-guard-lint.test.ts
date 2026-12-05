@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error — plain-JS lint module, no type declarations; exercised behaviourally here.
 import { classify, isExemptMigration, stripComments } from '../../scripts/sql-guard-classify.mjs';
+// @ts-expect-error — plain-JS lint module, no type declarations; exercised behaviourally here.
+import { normalizeSql, VALUE_READ_ALLOWLIST } from '../../scripts/sql-guard-classify.mjs';
+import { MISSING_ROLES_GUC, PREFLIGHT_SETTING_SQL } from '../../src/platform/db/migrate.js';
 
 interface Finding {
   line: number;
@@ -211,36 +214,79 @@ describe('MR1-9: only a fail-closed plain-literal COALESCE comparison passes', (
   });
 });
 
-describe('MR1-9: the value-read allowlist is file-scoped and shape-exact', () => {
-  const FILE = 'src/platform/db/migrate.ts';
-  const read = (body: string): string => `const q = \`${body}\`;`;
-  const shape = "SELECT COALESCE(current_setting('g', true), '') AS setting";
+/**
+ * MR1-9: the exception is anchored by file path, the FULL normalized statement, the setting name and
+ * an exact occurrence count — so a second copy, a copy elsewhere, or an added comparison all fail.
+ */
+describe('MR1-9: the value-read allowlist is anchored and counted', () => {
+  const entry = VALUE_READ_ALLOWLIST[0] as {
+    file: string;
+    setting: string;
+    statement: string;
+    count: number;
+  };
+  const wrap = (body: string): string => `const q = \`${body}\`;`;
+  const category = (text: string, file: string): string =>
+    (classify(text, file) as Finding[])[0]?.category ?? 'none';
 
-  it('allows the bare SELECT-list value read in the allowlisted file', () => {
-    const found = classify(read(shape), FILE) as Finding[];
-    expect(found[0]?.category).toBe('safe:allowlisted-value-read');
-    expect(found[0]?.safe).toBe(true);
+  it('pins migrate.ts, the real setting name, one occurrence, and the shipped statement', () => {
+    expect(entry.file).toBe('src/platform/db/migrate.ts');
+    expect(entry.setting).toBe(MISSING_ROLES_GUC);
+    expect(entry.count).toBe(1);
+    // The allowlist and the code cannot drift apart.
+    expect(entry.statement).toBe(normalizeSql(PREFLIGHT_SETTING_SQL));
   });
 
-  it('refuses the identical shape in any other file', () => {
-    expect((classify(read(shape), 'src/other.ts') as Finding[])[0]?.safe).toBe(false);
+  it('allows the pinned statement in the pinned file', () => {
+    expect(category(wrap(entry.statement), entry.file)).toBe('safe:allowlisted-value-read');
   });
 
-  for (const context of [
-    `${shape} FROM t WHERE id = 1`,
-    `CREATE POLICY p ON t USING (${shape})`,
-    `SELECT CASE WHEN (${shape}) = 'on' THEN 1 END`,
-    `${shape} FROM t CHECK (x)`,
-  ]) {
-    it(`refuses the shape inside a decision context: ${context.slice(0, 40)}`, () => {
-      expect((classify(read(context), FILE) as Finding[])[0]?.safe).toBe(false);
+  it('allows it as a plain quoted string too, which is how migrate.ts declares it', () => {
+    expect(category(`const q = "${entry.statement}";`, entry.file)).toBe(
+      'safe:allowlisted-value-read',
+    );
+  });
+
+  it('ignores formatting differences, since the statement is normalized', () => {
+    const spaced = entry.statement.replace(/ /g, '   ');
+    expect(category(wrap(spaced), entry.file)).toBe('safe:allowlisted-value-read');
+  });
+
+  it('refuses a SECOND copy in the same file', () => {
+    const twice = `${wrap(entry.statement)}\n${wrap(entry.statement)}`;
+    for (const f of classify(twice, entry.file) as Finding[]) {
+      expect(f.safe).toBe(false);
+    }
+  });
+
+  it('refuses the identical statement in another file', () => {
+    expect(category(wrap(entry.statement), 'src/platform/db/other.ts')).toBe(
+      'UNSAFE:coalesce-form',
+    );
+  });
+
+  it('refuses a different setting name', () => {
+    const other = entry.statement.replace(entry.setting, 'app.other');
+    expect(category(wrap(other), entry.file)).toBe('UNSAFE:coalesce-form');
+  });
+
+  it('refuses a non-empty default', () => {
+    const off = entry.statement.replace(", '')", ", 'off')");
+    expect(category(wrap(off), entry.file)).toBe('UNSAFE:coalesce-form');
+  });
+
+  for (const [label, body] of [
+    ['WHERE', `${entry.statement} FROM t WHERE id = 1`],
+    ['CHECK', `ALTER TABLE t ADD CHECK ((${entry.statement}) = 'on')`],
+    ['POLICY', `CREATE POLICY p ON t USING ((${entry.statement}) = 'on')`],
+    ['CASE', `SELECT CASE WHEN (${entry.statement}) = 'on' THEN 1 END`],
+    ['an added comparison', `${entry.statement} = 'on'`],
+    ['an added IS NOT DISTINCT FROM', `${entry.statement} IS NOT DISTINCT FROM 'on'`],
+  ] as [string, string][]) {
+    it(`refuses the expression in ${label}`, () => {
+      expect(category(wrap(body), entry.file)).toBe('UNSAFE:coalesce-form');
     });
   }
-
-  it('refuses a bare COALESCE with a non-empty default even in the allowlisted file', () => {
-    const body = "SELECT COALESCE(current_setting('g', true), 'off') AS setting";
-    expect((classify(read(body), FILE) as Finding[])[0]?.safe).toBe(false);
-  });
 });
 
 describe('MR1-12 / L-29-R3: exemption is an exact db/migrations/<name> match', () => {

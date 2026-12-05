@@ -50,30 +50,50 @@ export function assertLocalRolesTarget(
   throw new LocalRolesError('local roles.sql refused: target host is not loopback/Testcontainers');
 }
 
+/** A loopback IP literal: 127.0.0.0/8 or ::1 (bracketed or bare). Not a hostname, not RFC1918. */
+function isLoopbackIpLiteral(host: string): boolean {
+  const bare = host.replace(/^\[|\]$/g, '');
+  if (bare === '::1') return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(bare);
+  return m !== null && m.slice(1).every((o) => Number(o) <= 255) && m[1] === '127';
+}
+
 /**
- * MR1-2: only a genuinely local socket counts. RFC1918 / docker-bridge addresses and
- * *.testcontainers.internal are not local enough — a bridge IP can be another container's database.
- * `isPrivateOrLoopbackHost` is left unchanged for its other callers. No host means a unix socket;
- * `?host=` overrides the URL host, so it is resolved first and a socket path ('/...') is local.
+ * MR1-2: every host-ish input libpq consults — `host`, `hostaddr`, the URL host, PGHOST/PGHOSTADDR —
+ * must be a loopback IP literal, 'localhost' or a socket path. `hostaddr` is the address actually
+ * dialled, so a socket `host` cannot mask a remote one. Multi-host strings are refused: one local
+ * entry must not vouch for a remote peer. isPrivateOrLoopbackHost is unchanged for its other callers.
  */
-export function isLoopbackOrSocketHost(databaseUrl: string): boolean {
+export function isLoopbackOrSocketHost(
+  databaseUrl: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
   let url: URL;
   try {
     url = new URL(databaseUrl);
   } catch {
     return false;
   }
-  const host = url.searchParams.get('host') ?? url.hostname;
-  if (host === '') return true; // no host at all: libpq defaults to a unix socket
-  if (host.startsWith('/')) return true; // explicit socket directory
-  return LOOPBACK.has(host);
+  const inputs = [
+    url.searchParams.get('host'),
+    url.searchParams.get('hostaddr'),
+    url.hostname,
+    env['PGHOST'],
+    env['PGHOSTADDR'],
+  ].filter((v): v is string => v !== null && v !== undefined && v !== '');
+  // No host anywhere: libpq falls back to its default unix socket, which is local.
+  if (inputs.length === 0) return true;
+  return inputs.every(
+    (v) => !v.includes(',') && (v.startsWith('/') || v === 'localhost' || isLoopbackIpLiteral(v)),
+  );
 }
 
 /** Missing DB roles may be skipped only in NODE_ENV=test on loopback or a unix socket (MR1-2). */
 export function allowMissingRoles(
   databaseUrl: string,
   nodeEnv: string | undefined = process.env['NODE_ENV'],
+  env: NodeJS.ProcessEnv = process.env,
 ): boolean {
-  if (nodeEnv !== 'test') return false;
-  return isLoopbackOrSocketHost(databaseUrl);
+  if (nodeEnv !== 'test') return false; // covers production, staging, development and unset
+  return isLoopbackOrSocketHost(databaseUrl, env);
 }

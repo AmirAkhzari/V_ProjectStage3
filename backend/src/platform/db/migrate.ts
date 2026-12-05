@@ -74,6 +74,14 @@ export function loadMigrateDatabaseUrl(env: NodeJS.ProcessEnv = process.env): st
 /** The only bypass 0030 honours. Named here so the preflight and the SQL cannot drift apart. */
 export const MISSING_ROLES_GUC = 'vproject.allow_missing_roles';
 
+/**
+ * MR1-9: the one bare COALESCE read the lint allowlist permits. A plain literal, not interpolated, so
+ * the allowlist can pin the full normalized statement, setting name and occurrence count (a unit test
+ * asserts they match). The '' default differs from 'on'; the caller decides with `=== 'on'`.
+ */
+export const PREFLIGHT_SETTING_SQL =
+  "SELECT COALESCE(current_setting('vproject.allow_missing_roles', true), '') AS setting";
+
 /** Minimal shape so the preflight is unit-testable without a live cluster. */
 export interface SettingReader {
   query(sql: string): Promise<{ rows: { setting: string | null }[] }>;
@@ -99,9 +107,7 @@ export async function assertMissingRolesPreflight(
   const localTarget = isPrivateOrLoopbackHost(host);
   const restricted = nodeEnv === 'production' || !localTarget;
 
-  const result = await client.query(
-    `SELECT COALESCE(current_setting('${MISSING_ROLES_GUC}', true), '') AS setting`,
-  );
+  const result = await client.query(PREFLIGHT_SETTING_SQL);
   const setting = result.rows[0]?.setting ?? null;
   const present = setting !== null && setting !== '';
 
@@ -141,23 +147,18 @@ export async function assertRoleInvariants(client: SettingReader): Promise<void>
 }
 
 /**
- * MR1-1: 0030 is frozen and only rejects membership of the DB owner and the migrator, so the wider
- * rule lives here. A runtime role must not reach ANY privileged role, directly or through an
- * intermediate grant: it would inherit SUPERUSER/BYPASSRLS/CREATEROLE, and pg_read_all_data /
- * pg_write_all_data defeat RLS without any of those attributes. UNION deduplicates the reachable
- * set. Catalog reads only. The migrator is also checked for BYPASSRLS, which 0030 does not cover.
+ * MR1-1: wider than the frozen 0030, and UNCONDITIONAL — no bypass branch exists, so
+ * allowMissingRoles() setting the GUC cannot switch it off. Absent roles yield no rows, so local test
+ * runs still pass. Checks each runtime role's OWN attributes (SUPERUSER/BYPASSRLS/CREATEROLE/CREATEDB),
+ * transitive membership of any privileged role or pg_read_all_data/pg_write_all_data (recursive UNION
+ * dedupes), ownership of an RLS table without FORCE, and any persisted allow_missing_roles in
+ * pg_db_role_setting at role or database level. Catalog reads only.
  */
 export const ROLE_MEMBERSHIP_SQL = `
 DO $mr1mem$
 DECLARE
-  bypass boolean := COALESCE(current_setting('${MISSING_ROLES_GUC}', true), 'off') = 'on';
   hits text;
-  extra text;
 BEGIN
-  IF bypass THEN
-    RETURN;
-  END IF;
-
   WITH RECURSIVE reachable(root, roleid) AS (
     SELECT r.rolname, m.roleid
       FROM pg_roles r JOIN pg_auth_members m ON m.member = r.oid
@@ -165,29 +166,43 @@ BEGIN
     UNION
     SELECT g.root, m.roleid
       FROM pg_auth_members m JOIN reachable g ON m.member = g.roleid
-  )
-  SELECT string_agg(DISTINCT g.root || ':MEMBER_OF_' || p.rolname, ' ' ORDER BY g.root || ':MEMBER_OF_' || p.rolname)
-    INTO hits
-    FROM reachable g JOIN pg_roles p ON p.oid = g.roleid
-   WHERE p.rolsuper OR p.rolbypassrls OR p.rolcreaterole
-      OR p.rolname IN ('pg_read_all_data', 'pg_write_all_data');
-
-  SELECT string_agg(v, ' ' ORDER BY v) INTO extra FROM (
-    SELECT rolname || ':SUPERUSER' AS v FROM pg_roles WHERE rolname = 'vproject_migrator' AND rolsuper
+  ), findings AS (
+    SELECT DISTINCT g.root || ':MEMBER_OF_' || p.rolname AS v
+      FROM reachable g JOIN pg_roles p ON p.oid = g.roleid
+     WHERE p.rolsuper OR p.rolbypassrls OR p.rolcreaterole
+        OR p.rolname IN ('pg_read_all_data', 'pg_write_all_data')
+    UNION ALL
+    SELECT rolname || ':' || a.attr FROM pg_roles r
+      CROSS JOIN LATERAL (VALUES ('SUPERUSER', r.rolsuper), ('BYPASSRLS', r.rolbypassrls),
+                                 ('CREATEROLE', r.rolcreaterole), ('CREATEDB', r.rolcreatedb)) AS a(attr, flag)
+     WHERE r.rolname = ANY(ARRAY['vproject_app', 'vproject_identity', 'vproject_worker']) AND a.flag
+    UNION ALL
+    SELECT r.rolname || ':OWNS_RLS_TABLE:' || n.nspname || '.' || c.relname
+      FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.relrowsecurity AND NOT c.relforcerowsecurity AND c.relkind IN ('r', 'p')
+       AND r.rolname = ANY(ARRAY['vproject_app', 'vproject_identity', 'vproject_worker'])
+    UNION ALL
+    SELECT rolname || ':SUPERUSER' FROM pg_roles WHERE rolname = 'vproject_migrator' AND rolsuper
     UNION ALL
     SELECT rolname || ':BYPASSRLS' FROM pg_roles WHERE rolname = 'vproject_migrator' AND rolbypassrls
-  ) s;
+    UNION ALL
+    SELECT 'PERSISTED_BYPASS:' || COALESCE(d.datname, 'ALL_DATABASES')
+           || ':' || COALESCE(r.rolname, 'ALL_ROLES')
+      FROM pg_db_role_setting s
+      LEFT JOIN pg_database d ON d.oid = s.setdatabase
+      LEFT JOIN pg_roles r ON r.oid = s.setrole
+     WHERE EXISTS (SELECT 1 FROM unnest(s.setconfig) c WHERE c LIKE '${MISSING_ROLES_GUC}=%')
+  )
+  SELECT string_agg(v, ' ' ORDER BY v) INTO hits FROM findings;
 
-  IF hits IS NOT NULL OR extra IS NOT NULL THEN
-    RAISE EXCEPTION 'MR-1: role membership invariants violated:% %',
-      COALESCE(' ' || hits, ''), COALESCE(' ' || extra, '')
-      USING ERRCODE = '42501';
+  IF hits IS NOT NULL THEN
+    RAISE EXCEPTION 'MR-1: role membership invariants violated: %', hits USING ERRCODE = '42501';
   END IF;
 END
 $mr1mem$;
 `;
 
-/** MR1-1: run alongside the frozen 0030 assertions on every migrate. */
+/** MR1-1: run alongside the frozen 0030 assertions on every migrate, with no bypass. */
 export async function assertRoleMembership(client: SettingReader): Promise<void> {
   await client.query(ROLE_MEMBERSHIP_SQL);
 }

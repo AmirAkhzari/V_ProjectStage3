@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 /**
  * MR-1 GUC guard classifier — decision logic for `check-sql-guards.mjs`.
  *
@@ -40,26 +41,42 @@ const COMPARED_LITERAL = /^\s*(?:=|IS\s+NOT\s+DISTINCT\s+FROM)\s*'([^']*)'\s*(?:
 const REVERSED_COMPARE = /'\s*(?:=|IS\s+NOT\s+DISTINCT\s+FROM)\s*COALESCE\(\s*$/i;
 
 /**
- * MR1-9 narrow exception: a bare SELECT-list value read makes no boolean decision in SQL — the
- * caller compares strictly (migrate.ts uses `=== 'on'`). Each entry names ONE file and the exact
- * shape; any other bare COALESCE fails, and this shape inside WHERE/CHECK/POLICY/CASE is refused.
+ * MR1-9 exception, anchored by file path, full normalized statement, setting name and occurrence
+ * count: a second copy, a copy elsewhere, or an added comparison all fail. JSON data, so the guard
+ * does not scan its own rule table.
  */
-export const VALUE_READ_ALLOWLIST = [
-  {
-    file: 'src/platform/db/migrate.ts',
-    pattern:
-      /^SELECT\s+COALESCE\(\s*current_setting\(\s*'(?:[^']+|\$\{MISSING_ROLES_GUC\})'\s*,\s*true\s*\)\s*,\s*''\s*\)\s+AS\s+[A-Za-z_][A-Za-z0-9_]*$/i,
-  },
-];
+export const VALUE_READ_ALLOWLIST = JSON.parse(
+  readFileSync(new URL('./sql-guard-allowlist.json', import.meta.url), 'utf8'),
+).valueReads;
+
+/** Collapse whitespace so formatting cannot change what the allowlist pins. */
+export const normalizeSql = (sql) => sql.replace(/\s+/g, ' ').trim();
 
 /** Keywords that would turn a value read into a decision. */
 const DECISION_CONTEXT = /\b(?:WHERE|CHECK|POLICY|CASE|WHEN|IF)\b/i;
 
+/** Exact, non-overlapping occurrences of `needle` in `haystack`. */
+function countOccurrences(haystack, needle) {
+  let n = 0;
+  for (
+    let i = haystack.indexOf(needle);
+    i !== -1;
+    i = haystack.indexOf(needle, i + needle.length)
+  ) {
+    n += 1;
+  }
+  return n;
+}
+
 /** Enclosing statement at `index`: a TS template literal, else the `;`-delimited SQL. */
 function enclosingSql(text, index) {
-  const open = text.lastIndexOf('`', index);
-  const close = text.indexOf('`', index);
-  if (open !== -1 && close !== -1 && close > open) return text.slice(open + 1, close);
+  let best = null;
+  for (const q of ['`', '"', "'"]) {
+    const open = text.lastIndexOf(q, index);
+    const close = text.indexOf(q, index);
+    if (open !== -1 && close > open && (best === null || open > best.open)) best = { open, close };
+  }
+  if (best) return text.slice(best.open + 1, best.close);
   const start = text.lastIndexOf(';', index) + 1;
   const end = text.indexOf(';', index);
   return text.slice(start, end === -1 ? text.length : end);
@@ -125,9 +142,14 @@ export function classify(text, file = '') {
       } else if (REVERSED_COMPARE.test(before)) {
         category = 'UNSAFE:coalesce-reversed';
       } else {
-        const statement = enclosingSql(stripped, match.index).trim();
+        const statement = normalizeSql(enclosingSql(stripped, match.index));
         const allowed = VALUE_READ_ALLOWLIST.some(
-          (e) => e.file === file && e.pattern.test(statement) && !DECISION_CONTEXT.test(statement),
+          (e) =>
+            e.file === file &&
+            e.statement === statement &&
+            e.statement.includes(e.setting) &&
+            !DECISION_CONTEXT.test(statement) &&
+            countOccurrences(normalizeSql(stripped), e.statement) === e.count,
         );
         if (allowed) {
           category = 'safe:allowlisted-value-read';
