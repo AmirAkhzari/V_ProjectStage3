@@ -32,7 +32,8 @@ import {
 } from '../helpers/containers.js';
 
 const DIST = '11111111-1111-4111-8111-111111111111';
-// PRIMARY: median of per-pair ratios unknown/wrong, max(m, 1/m) < 4. SECONDARY: p95 ratio < 4.
+// PRIMARY: median of per-pair ratios unknown/wrong, max(m, 1/m) < OTP_RATIO_LIMIT.
+// SECONDARY: p95 ratio < OTP_RATIO_LIMIT. Limit stays 4.
 const OTP_SEED = 20261130;
 const OTP_WARMUP_PAIRS = 5;
 const OTP_PAIRS = 40;
@@ -438,10 +439,11 @@ describe('S11b-5a OTP HTTP A1/A2/B1/B2', () => {
     const medianRatio = timing.median(ratios);
     const medianLimit = Math.max(medianRatio, 1 / medianRatio);
     const p95Ratio = Math.max(pu, pw) / Math.min(pu, pw);
-    const outcome = medianLimit < 4 && p95Ratio < 4 ? 'pass' : 'fail';
-    const label = `[timing] otp {"seed":${OTP_SEED},"n":${OTP_PAIRS},"warmup":${OTP_WARMUP_PAIRS},"medianRatio":${medianRatio.toFixed(3)},"p95Unknown":${pu.toFixed(3)},"p95Wrong":${pw.toFixed(3)},"p95Ratio":${p95Ratio.toFixed(3)},"outcome":"${outcome}"}`;
+    const limit = timing.OTP_RATIO_LIMIT;
+    const outcome = medianLimit < limit && p95Ratio < limit ? 'pass' : 'fail';
+    const label = `[timing] otp {"seed":${OTP_SEED},"n":${OTP_PAIRS},"warmup":${OTP_WARMUP_PAIRS},"medianRatio":${medianRatio.toFixed(3)},"p95Unknown":${pu.toFixed(3)},"p95Wrong":${pw.toFixed(3)},"p50Unknown":${timing.median(unknown).toFixed(3)},"maxUnknown":${Math.max(...unknown).toFixed(3)},"p50Wrong":${timing.median(wrong).toFixed(3)},"maxWrong":${Math.max(...wrong).toFixed(3)},"p95Ratio":${p95Ratio.toFixed(3)},"outcome":"${outcome}"}`;
     console.log(label);
-    if (medianLimit >= 4 || p95Ratio >= 4) {
+    if (medianLimit >= limit || p95Ratio >= limit) {
       console.log(
         timing.formatTimingDump(
           { 'otp-unknown': unknown, 'otp-wrong': wrong },
@@ -454,8 +456,8 @@ describe('S11b-5a OTP HTTP A1/A2/B1/B2', () => {
         ),
       );
     }
-    expect(medianLimit, label).toBeLessThan(4);
-    expect(p95Ratio, label).toBeLessThan(4);
+    expect(medianLimit, label).toBeLessThan(limit);
+    expect(p95Ratio, label).toBeLessThan(limit);
     const blob = logs.join('\n');
     expect(blob).not.toMatch(/\+98\d{10}/);
     expect(blob).not.toMatch(/"code":"[0-9]{6}"/);

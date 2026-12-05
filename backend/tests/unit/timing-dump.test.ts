@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { ARGON2ID_OPTIONS } from '../../src/modules/identity/infra/crypto/argon2Hasher.js';
-import { formatTimingDump, mulberry32, seededPhoneFactory } from '../helpers/timing.js';
+import {
+  DRIVER_P95_DELTA_MS,
+  OTP_RATIO_LIMIT,
+  formatTimingDump,
+  mulberry32,
+  seededPhoneFactory,
+} from '../helpers/timing.js';
 
 const LINE =
-  /^\[timing-dump\] path=[a-z-]+ n=\d+ seed=\d+ run=(\d+|local)\/(\d+|local) argon2=m\d+,t\d+,p\d+ ms=\[\d+\.\d(,\d+\.\d)*\]$/;
+  /^\[timing-dump\] path=[a-z-]+ n=\d+ seed=\d+ run=(\d+|local)\/(\d+|local) argon2=m\d+,t\d+,p\d+ ms=\[\d+\.\d{2}(,\d+\.\d{2})*\] slow=\[(\d+:\d+\.\d{2}(,\d+:\d+\.\d{2})*)?\]$/;
 const meta = {
   seed: 20261130,
   m: ARGON2ID_OPTIONS.memoryCost,
@@ -21,10 +27,20 @@ describe('formatTimingDump', () => {
     for (const line of lines) expect(line).toMatch(LINE);
   });
 
-  it('sorts samples ascending and reports n', () => {
+  it('keeps collection order, caps values at 2 decimals, and reports n', () => {
     const line = dump({ unknown: [3, 1, 2.04, 2.06] });
     expect(line).toContain('path=unknown n=4 ');
-    expect(line).toContain('ms=[1.0,2.0,2.1,3.0]');
+    expect(line).toContain('ms=[3.00,1.00,2.04,2.06]');
+    expect(line).toContain('slow=[]');
+    expect(line).toMatch(LINE);
+  });
+
+  it('lists samples above 2x the path median as slow=[idx:ms] in collection order', () => {
+    // median([10, 1, 2, 25, 3]) = 3; 2x = 6; slow: idx 0 (10) and idx 3 (25)
+    const line = dump({ unknown: [10, 1, 2, 25, 3] });
+    expect(line).toContain('ms=[10.00,1.00,2.00,25.00,3.00]');
+    expect(line).toContain('slow=[0:10.00,3:25.00]');
+    expect(line).toMatch(LINE);
   });
 
   it('falls back to local for hostile or missing run ids', () => {
@@ -52,6 +68,13 @@ describe('formatTimingDump', () => {
     expect(Number(match?.[1])).toBe(ARGON2ID_OPTIONS.memoryCost);
     expect(Number(match?.[2])).toBe(ARGON2ID_OPTIONS.timeCost);
     expect(Number(match?.[3])).toBe(ARGON2ID_OPTIONS.parallelism);
+  });
+});
+
+describe('timing thresholds', () => {
+  it('keeps the published driver and OTP limits', () => {
+    expect(DRIVER_P95_DELTA_MS).toBe(50);
+    expect(OTP_RATIO_LIMIT).toBe(4);
   });
 });
 

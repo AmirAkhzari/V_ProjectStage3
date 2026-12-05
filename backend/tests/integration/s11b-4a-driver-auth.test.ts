@@ -331,12 +331,16 @@ describe('S11b-4a driver C1/C2', () => {
   it('AUTH-LG-02-PR: unknown vs wrong vs inactive p95 timing overlap', async () => {
     await driverRounds({ rounds: DRIVER_WARMUP }); // warmup, measured and discarded
     const { unknown, wrong, inactive } = await driverRounds({ rounds: DRIVER_SAMPLES });
-    const dWrong = Math.abs(timing.p95NearestRank(unknown) - timing.p95NearestRank(wrong));
-    const dInactive = Math.abs(timing.p95NearestRank(unknown) - timing.p95NearestRank(inactive));
-    const outcome = dWrong < 50 && dInactive < 50 ? 'pass' : 'fail';
-    const label = `[timing] driver {"seed":${DRIVER_SEED},"n":${DRIVER_SAMPLES},"p95Unknown":${timing.p95NearestRank(unknown).toFixed(3)},"p95Wrong":${timing.p95NearestRank(wrong).toFixed(3)},"p95Inactive":${timing.p95NearestRank(inactive).toFixed(3)},"dWrong":${dWrong.toFixed(3)},"dInactive":${dInactive.toFixed(3)},"outcome":"${outcome}"}`;
+    const p95Unknown = timing.p95NearestRank(unknown);
+    const p95Wrong = timing.p95NearestRank(wrong);
+    const p95Inactive = timing.p95NearestRank(inactive);
+    const dWrong = Math.abs(p95Unknown - p95Wrong);
+    const dInactive = Math.abs(p95Unknown - p95Inactive);
+    const limit = timing.DRIVER_P95_DELTA_MS;
+    const outcome = dWrong < limit && dInactive < limit ? 'pass' : 'fail';
+    const label = `[timing] driver {"seed":${DRIVER_SEED},"n":${DRIVER_SAMPLES},"p95Unknown":${p95Unknown.toFixed(3)},"p95Wrong":${p95Wrong.toFixed(3)},"p95Inactive":${p95Inactive.toFixed(3)},"p50Unknown":${timing.median(unknown).toFixed(3)},"maxUnknown":${Math.max(...unknown).toFixed(3)},"p50Wrong":${timing.median(wrong).toFixed(3)},"maxWrong":${Math.max(...wrong).toFixed(3)},"p50Inactive":${timing.median(inactive).toFixed(3)},"maxInactive":${Math.max(...inactive).toFixed(3)},"dWrong":${dWrong.toFixed(3)},"dInactive":${dInactive.toFixed(3)},"outcome":"${outcome}"}`;
     console.log(label);
-    if (dWrong >= 50 || dInactive >= 50) {
+    if (dWrong >= limit || dInactive >= limit) {
       console.log(
         timing.formatTimingDump(
           { unknown, wrong, inactive },
@@ -349,8 +353,8 @@ describe('S11b-4a driver C1/C2', () => {
         ),
       );
     }
-    expect(dWrong, label).toBeLessThan(50);
-    expect(dInactive, label).toBeLessThan(50);
+    expect(dWrong, label).toBeLessThan(limit);
+    expect(dInactive, label).toBeLessThan(limit);
   }, 180_000);
 
   it('NON-TIMING: each failure path verifies once and returns identical bytes', async () => {
@@ -389,7 +393,7 @@ describe('S11b-4a driver C1/C2', () => {
     );
     const label = `[timing] driver-negative {"seed":${DRIVER_SEED},"n":${DRIVER_NC_SAMPLES},"delayMs":150,"dWrong":${dWrong.toFixed(3)}}`;
     console.log(label);
-    expect(dWrong, label).toBeGreaterThanOrEqual(50);
+    expect(dWrong, label).toBeGreaterThanOrEqual(timing.DRIVER_P95_DELTA_MS);
   }, 120_000);
 
   it('V11-O2-01: over-long username or password is invalid_credentials before lookup', async () => {

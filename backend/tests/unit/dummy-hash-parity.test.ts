@@ -54,6 +54,9 @@ function parityMismatches(dummy: string, reference: string, options: Options): s
     ['m', actual.m, options.memoryCost],
     ['t', actual.t, options.timeCost],
     ['p', actual.p, options.parallelism],
+    ['m-ref', actual.m, expected.m],
+    ['t-ref', actual.t, expected.t],
+    ['p-ref', actual.p, expected.p],
     ['saltBytes', actual.saltBytes, expected.saltBytes],
     ['hashBytes', actual.hashBytes, expected.hashBytes],
   ];
