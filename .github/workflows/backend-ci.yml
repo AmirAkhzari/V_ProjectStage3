@@ -55,7 +55,9 @@ jobs:
       - name: Drizzle kit check
         run: pnpm db:check
       - name: Test (unit + Testcontainers)
-        run: pnpm test
+        run: pnpm vitest run --project unit --project integration
+      - name: Timing tests (serial, isolated)
+        run: pnpm vitest run --project timing --no-file-parallelism --maxWorkers=1
       - name: Build
         run: pnpm build
       - name: Prod image import smoke
