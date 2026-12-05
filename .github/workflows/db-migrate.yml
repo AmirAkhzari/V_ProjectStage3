@@ -1,0 +1,83 @@
+name: db-migrate
+
+# Manual only. Applying migrations to a hosted database is an operator decision, never a side
+# effect of a push. The read-only pre-flight always runs, including in `plan` mode, so the pending
+# list and the role/grant state can be inspected without writing anything.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'plan = read-only pre-flight only; apply = run db:migrate'
+        required: true
+        default: plan
+        type: choice
+        options:
+          - plan
+          - apply
+      confirm:
+        description: 'For apply: type apply-production to confirm'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+# Never let two migration runs overlap, and never cancel one that is already applying.
+concurrency:
+  group: db-migrate
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    name: db-migrate (${{ inputs.mode }})
+    runs-on: ubuntu-latest
+    # Put required reviewers on this environment to gate `apply`. Secrets may be repo- or
+    # environment-scoped; MIGRATION_DATABASE_URL must be the vproject_migrator, UNPOOLED URL.
+    environment: production
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      NODE_ENV: production
+      MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          version: 10.33.4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: backend/.nvmrc
+          cache: pnpm
+          cache-dependency-path: backend/pnpm-lock.yaml
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Require explicit confirmation before applying
+        if: inputs.mode == 'apply' && inputs.confirm != 'apply-production'
+        run: |
+          echo "::error::Refusing to apply. Re-run with confirm set to 'apply-production'."
+          exit 1
+
+      # Read-only: BEGIN TRANSACTION READ ONLY, no DDL/DML. Reports pending migrations, the
+      # connected role, and whether db/production-bootstrap.sql has been applied.
+      - name: Pre-flight plan (read-only)
+        run: node scripts/migration-plan.mjs
+
+      # No --apply-roles: assertLocalRolesTarget refuses production and non-loopback hosts, so
+      # roles must already exist (db/production-bootstrap.sql, run as the owner).
+      - name: Apply migrations
+        if: inputs.mode == 'apply'
+        run: pnpm db:migrate
+
+      - name: Post-apply plan (read-only)
+        if: inputs.mode == 'apply'
+        run: node scripts/migration-plan.mjs
+
+      - name: Reminder — schema grants are a separate owner step
+        if: inputs.mode == 'apply'
+        run: |
+          echo "If the post-apply plan warns about missing USAGE, run db/production-bootstrap.sql"
+          echo "as the database OWNER. Migrations alone do not grant schema USAGE to vproject_app."
