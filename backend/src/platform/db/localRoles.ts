@@ -74,8 +74,7 @@ export function isLoopbackOrSocketHost(
   } catch {
     return false;
   }
-  // A-32-2: a connection string may not smuggle the bypass in through libpq's `options` parameter
-  // (e.g. ?options=-c vproject.allow_missing_roles=on). That sets the GUC for the session in ANY
+  // A-32-2: ?options=-c vproject.allow_missing_roles=on sets the GUC for the session in ANY
   // environment, so it is refused outright rather than trusted because the host looks local.
   const options = url.searchParams.get('options') ?? '';
   if (options.toLowerCase().includes('vproject.allow_missing_roles')) return false;

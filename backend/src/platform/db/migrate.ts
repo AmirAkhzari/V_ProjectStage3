@@ -72,8 +72,7 @@ export const MISSING_ROLES_GUC = 'vproject.allow_missing_roles';
 
 /**
  * MR1-9: the one bare COALESCE read the lint allowlist permits. A plain literal, not interpolated, so
- * the allowlist can pin the full normalized statement, setting name and occurrence count (a unit test
- * asserts they match). The '' default differs from 'on'; the caller decides with `=== 'on'`.
+ * the allowlist pins the full normalized statement, setting and count (a unit test asserts they match).
  */
 export const PREFLIGHT_SETTING_SQL =
   "SELECT COALESCE(current_setting('vproject.allow_missing_roles', true), '') AS setting";
@@ -100,25 +99,21 @@ export async function assertMissingRolesPreflight(
   } catch {
     throw new ConfigError([{ field: 'MIGRATION_DATABASE_URL', message: 'must be a valid URL' }]);
   }
-  // A-32-2 / F-1: the ONLY permissive context is the one allowMissingRoles admits (NODE_ENV=test on a
-  // loopback/socket target). Deriving `restricted` from it means development, staging, unset env and
-  // every non-local target refuse a present flag, instead of the old private-IP allowance.
+  // A-32-2 / F-1: the ONLY permissive context is the one allowMissingRoles admits (NODE_ENV=test on
+  // loopback/socket). So development, staging, unset env and every non-local target refuse the flag.
   const restricted = !allowMissingRoles(databaseUrl, nodeEnv, env);
 
   const result = await client.query(PREFLIGHT_SETTING_SQL);
   const setting = result.rows[0]?.setting ?? null;
   const present = setting !== null && setting !== '';
 
-  // MR1-7: the old second branch (`restricted && allowMissingRoles(...)`) is now unreachable by
-  // construction — restricted is the negation of allowMissingRoles, so both cannot hold.
+  // MR1-7: the old `restricted && allowMissingRoles(...)` branch is now unreachable by construction.
   if (restricted && present) {
     throw new ConfigError([
       {
         field: MISSING_ROLES_GUC,
-        // MR1-9: the value is interpreted by strict equality only, never truthiness.
-        message: isMissingRolesBypass(setting)
-          ? 'must not be set for production or non-local migrate targets (MR-1 role invariants are fail closed)'
-          : 'must not be set for production or non-local migrate targets (a persisted value would disable the invariants)',
+        message:
+          'must not be set for production or non-local migrate targets (MR-1 role invariants are fail closed)',
       },
     ]);
   }
@@ -145,12 +140,13 @@ export async function assertRoleInvariants(client: SettingReader): Promise<void>
 }
 
 /**
- * MR1-1: wider than the frozen 0030, and UNCONDITIONAL — no bypass branch exists, so
- * allowMissingRoles() setting the GUC cannot switch it off. Absent roles yield no rows, so local test
- * runs still pass. Checks each runtime role's OWN attributes (SUPERUSER/BYPASSRLS/CREATEROLE/CREATEDB),
- * transitive membership of any privileged role or pg_read_all_data/pg_write_all_data (recursive UNION
- * dedupes), ownership of an RLS table without FORCE, and any persisted allow_missing_roles in
- * pg_db_role_setting at role or database level. Catalog reads only.
+ * MR1-1: wider than the frozen 0030 and UNCONDITIONAL — there is no bypass branch, so setting the GUC
+ * cannot switch it off. Absent roles yield no rows, so local test runs still pass. Catalog reads only.
+ * Refuses: a runtime role's own SUPERUSER/BYPASSRLS/CREATEROLE/CREATEDB; transitively reachable
+ * privileged roles and pg_read_all_data/pg_write_all_data/pg_execute_server_program (UNION dedupes);
+ * an RLS table owned by a runtime role OR anything in its transitive closure — A-32-1/F-2, FORCE is
+ * irrelevant because an owner can drop the policy; a SUPERUSER/BYPASSRLS migrator; and any persisted
+ * allow_missing_roles, matched with lower() so a quoted uppercase name is caught (F-3).
  */
 export const ROLE_MEMBERSHIP_SQL = `
 DO $mr1mem$
@@ -241,8 +237,7 @@ export async function runMigrations(
     await assertRoleInvariants(client);
     await assertRoleMembership(client);
     await migrate(drizzle({ client }), { migrationsFolder: MIGRATIONS_FOLDER });
-    // L-32-5: a migration could itself grant a privilege or hand over an RLS table, so re-assert
-    // AFTER applying too, not only before.
+    // L-32-5: a migration could itself grant a privilege or hand over an RLS table.
     await assertRoleMembership(client);
     if (options?.applyRoles === true) {
       await execSqlFile(client, LOCAL_GRANTS_SQL_PATH);

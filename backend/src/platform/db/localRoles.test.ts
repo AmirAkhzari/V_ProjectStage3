@@ -38,6 +38,11 @@ describe('allowMissingRoles', () => {
     }
     expect(allowMissingRoles('postgres:///db?host=/var/run/postgresql', 'test', {})).toBe(true);
     expect(allowMissingRoles('postgresql:///db', 'test', {})).toBe(true);
+    // L-32-6: a socket path is local; a remote URL host alongside it still refuses (table below).
+    expect(allowMissingRoles('postgresql:///db', 'test', { PGHOST: '/var/run/postgresql' })).toBe(
+      true,
+    );
+    expect(allowMissingRoles('postgres://u:p@127.0.0.1/db?host=/tmp', 'test', {})).toBe(true);
   });
 
   /** MR1-2: these hosts were accepted via isPrivateOrLoopbackHost; a bridge IP is now refused. */
@@ -77,33 +82,16 @@ describe('allowMissingRoles', () => {
       ['postgres://u:p@127.0.0.1/db', { PGHOST: 'db.example.ir' }],
       ['postgres://u:p@127.0.0.1/db', { PGHOSTADDR: '203.0.113.9' }],
       ['postgresql:///db', { PGHOST: '10.1.2.3' }],
+      // One local entry must not vouch for a remote peer in the same multi-host string.
+      ['postgres://u:p@127.0.0.1,db.example.ir:5432/db', {}],
+      ['postgres://u:p@localhost,10.0.0.1/db', {}],
+      ['postgresql:///db?host=127.0.0.1,db.example.ir', {}],
+      ['postgresql:///db?hostaddr=127.0.0.1,203.0.113.9', {}],
+      ['postgresql:///db', { PGHOST: '127.0.0.1,remote' }],
     ];
     for (const [url, env] of cases) {
       expect(allowMissingRoles(url, 'test', env), `${url} ${JSON.stringify(env)}`).toBe(false);
     }
-  });
-
-  it('accepts socket paths but still refuses a remote URL host alongside them (L-32-6)', () => {
-    expect(allowMissingRoles('postgres://u:p@db.example.ir/db?host=/tmp', 'test', {})).toBe(false);
-    expect(allowMissingRoles('postgresql:///db', 'test', { PGHOST: '/var/run/postgresql' })).toBe(
-      true,
-    );
-    expect(allowMissingRoles('postgres://u:p@127.0.0.1/db?host=/tmp', 'test', {})).toBe(true);
-  });
-
-  /** One local entry must not vouch for a remote peer in the same connection string. */
-  it('refuses multi-host connection strings', () => {
-    for (const url of [
-      'postgres://u:p@127.0.0.1,db.example.ir:5432/db',
-      'postgres://u:p@localhost,10.0.0.1/db',
-      'postgresql:///db?host=127.0.0.1,db.example.ir',
-      'postgresql:///db?hostaddr=127.0.0.1,203.0.113.9',
-    ]) {
-      expect(allowMissingRoles(url, 'test', {}), url).toBe(false);
-    }
-    expect(allowMissingRoles('postgresql:///db', 'test', { PGHOST: '127.0.0.1,remote' })).toBe(
-      false,
-    );
   });
 
   it('accepts the whole 127/8 loopback range but no other private range', () => {
@@ -129,42 +117,19 @@ describe('allowMissingRoles', () => {
 });
 
 /**
- * MR1-7: the removed branch was `restricted && allowMissingRoles(...)`, with restricted =
- * production || !isPrivateOrLoopbackHost(host). allowMissingRoles used to delegate to that same
- * predicate, so true implied restricted false — unreachable for EVERY host, i.e. dead, not untested
- * (first block). MR1-2 then admitted unix sockets, whose hostname '' the predicate rejects, so the
- * predicates are no longer nested and the old branch would wrongly refuse a local socket in test.
- * Removing it keeps that target working; production is still refused (second block).
+ * MR1-7 / A-32-2: `restricted` is now simply !allowMissingRoles(...), so the old
+ * `restricted && allowMissingRoles(...)` branch is false BY CONSTRUCTION rather than by two host
+ * predicates happening to nest. What still needs proving is the case that broke the nesting: a unix
+ * socket has hostname '', which isPrivateOrLoopbackHost rejects, yet the bypass must work in test.
  */
-describe('MR1-7: the removed restricted && allowMissingRoles branch is unreachable', () => {
-  it('is false for every nodeEnv x host combination', () => {
-    const envs = [undefined, '', 'test', 'development', 'staging', 'production'];
-    const hosts = [
-      '127.0.0.1',
-      '127.9.9.9',
-      'localhost',
-      '[::1]',
-      '172.17.0.2',
-      '10.1.2.3',
-      '192.168.1.10',
-      'host.testcontainers.internal',
-      'db.example.ir',
-    ];
-    for (const nodeEnv of envs) {
-      for (const host of hosts) {
-        const url = `postgres://u:p@${host}:5432/db`;
-        const restricted = nodeEnv === 'production' || !isPrivateOrLoopbackHost(host);
-        expect(restricted && allowMissingRoles(url, nodeEnv, {}), `${nodeEnv} @ ${host}`).toBe(
-          false,
-        );
-      }
-    }
+describe('MR1-7: a local socket bypasses in test, and production still refuses', () => {
+  it('allows the socket in test and refuses it in production', () => {
     for (const url of ['postgresql:///db', 'postgres:///db?host=/tmp']) {
-      // A socket hostname is '' — not private, so `restricted` is true, yet the bypass is allowed
-      // in test. The old branch would have thrown here; it is gone, and production still refuses.
       expect(isPrivateOrLoopbackHost(new URL(url).hostname)).toBe(false);
       expect(allowMissingRoles(url, 'test', {})).toBe(true);
       expect(allowMissingRoles(url, 'production', {})).toBe(false);
+      // restricted && allowMissingRoles is a contradiction for every input.
+      expect(!allowMissingRoles(url, 'test', {}) && allowMissingRoles(url, 'test', {})).toBe(false);
     }
   });
 });

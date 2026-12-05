@@ -1,20 +1,22 @@
 import { readFileSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 /**
  * MR-1 GUC guard classifier — decision logic for `check-sql-guards.mjs`.
  *
  * `current_setting(name, true)` returns NULL when unset. `NULL = 'on'` is NULL and `IF NOT NULL`
- * does not raise, so such a guard fails OPEN. Anything not provably safe is UNSAFE — there is no
- * "review" bucket. Matching spans the whole file, so a decision keyword on a previous line is
- * seen (L-29-1), and `true` is case-insensitive.
+ * does not raise, so such a guard fails OPEN. Anything not provably safe is UNSAFE — no "review"
+ * bucket. Matching spans the whole file, so a decision keyword on a previous line is seen (L-29-1),
+ * and `true` is case-insensitive.
  *
  * APPROVED PATTERNS
  *
  * 1. Boolean bypass guard (plpgsql). The default MUST differ from the compared literal:
  *      bypass boolean := COALESCE(current_setting(guc, true), 'off') = 'on';
  *      IF bypass THEN RETURN; END IF;   -- unset => 'off' = 'on' => false => checks run
- *    A default EQUAL to the compared value fails OPEN (L-29-R1 / MR1-9):
+ *    A default EQUAL to the compared value fails OPEN (L-29-R1 / MR1-9), as does IS NOT DISTINCT
+ *    FROM with a matching default:
  *      COALESCE(current_setting(guc, true), 'on') = 'on'   -- unset => true => bypassed. REJECTED.
- *    Verified on PG16. `IS NOT DISTINCT FROM` with a matching default is the same defect.
  *
  * 2. Null-safe comparison where NULL is an intended outcome:
  *      current_setting(guc, true) IS [NOT] DISTINCT FROM 'on'
@@ -22,22 +24,19 @@ import { readFileSync } from 'node:fs';
  *
  * 3. RLS row predicates compare a COLUMN to the GUC value, e.g. the frozen migrations'
  *      tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
- *    These fail CLOSED — an unset GUC yields NULL, which matches no row, so access is denied.
- *    The lint still labels NULLIF unsafe because it cannot prove the surrounding context; those
- *    47 sites live only in the byte-frozen migrations and are exempt. Do not copy the shape into
- *    new SQL: for a boolean decision use pattern 1, and keep NULL out of tenant matching.
+ *    These fail CLOSED — an unset GUC yields NULL, matching no row, so access is denied. The lint
+ *    still labels NULLIF unsafe because it cannot prove context; those 47 sites are byte-frozen and
+ *    exempt. Do not copy the shape into new SQL: use pattern 1, and keep NULL out of tenant matching.
  *
- * 4. Bare SELECT-list value read (L-32-7). The only COALESCE form allowed WITHOUT a comparison, and
- *    only via the anchored allowlist in sql-guard-allowlist.json (file + full normalized statement +
- *    setting name + occurrence count):
+ * 4. Bare SELECT-list value read (L-32-7) — the only COALESCE allowed WITHOUT a comparison, and only
+ *    via sql-guard-allowlist.json (file + full normalized statement + setting + occurrence count):
  *      SELECT COALESCE(current_setting('vproject.allow_missing_roles', true), '') AS setting
- *    It decides nothing in SQL; the TypeScript caller compares strictly `=== 'on'`. The '' default
- *    differs from 'on', so it can never satisfy a comparison if one is later added — and adding a
- *    comparison, a second copy, or moving it to another file all stop matching the allowlist.
+ *    It decides nothing in SQL; the TS caller compares `=== 'on'`. Adding a comparison, a second copy,
+ *    or moving it to another file all stop matching the allowlist.
  *
- * MR1-9 tightens pattern 1: the default must be a PLAIN literal, compared directly with `=` or
- * `IS NOT DISTINCT FROM` to another PLAIN literal that differs case-insensitively. E'...', casts,
- * lower()/trim() wrappers, IN lists and reversed comparisons are all rejected.
+ * MR1-9 tightens pattern 1: a PLAIN literal default, compared with `=` or `IS NOT DISTINCT FROM` to
+ * another PLAIN literal differing case-insensitively. E'...', casts, lower()/trim(), IN and reversed
+ * comparisons are rejected.
  *
  * NULLIF is never a fix for a boolean guard (A-29-2): NULLIF(NULL, 'off') is still NULL.
  */
@@ -52,11 +51,7 @@ const COMPARED_LITERAL = /^\s*(?:=|IS\s+NOT\s+DISTINCT\s+FROM)\s*'([^']*)'\s*(?:
 /** `'on' = COALESCE(x, ...)` — the comparison is on the left, so the tail rule cannot see it. */
 const REVERSED_COMPARE = /'\s*(?:=|IS\s+NOT\s+DISTINCT\s+FROM)\s*COALESCE\(\s*$/i;
 
-/**
- * MR1-9 exception, anchored by file path, full normalized statement, setting name and occurrence
- * count: a second copy, a copy elsewhere, or an added comparison all fail. JSON data, so the guard
- * does not scan its own rule table.
- */
+/** MR1-9 exception table. JSON data, so the guard does not scan its own rules. */
 export const VALUE_READ_ALLOWLIST = JSON.parse(
   readFileSync(new URL('./sql-guard-allowlist.json', import.meta.url), 'utf8'),
 ).valueReads;
@@ -68,17 +63,7 @@ export const normalizeSql = (sql) => sql.replace(/\s+/g, ' ').trim();
 const DECISION_CONTEXT = /\b(?:WHERE|CHECK|POLICY|CASE|WHEN|IF)\b/i;
 
 /** Exact, non-overlapping occurrences of `needle` in `haystack`. */
-function countOccurrences(haystack, needle) {
-  let n = 0;
-  for (
-    let i = haystack.indexOf(needle);
-    i !== -1;
-    i = haystack.indexOf(needle, i + needle.length)
-  ) {
-    n += 1;
-  }
-  return n;
-}
+const countOccurrences = (haystack, needle) => haystack.split(needle).length - 1;
 
 /** Enclosing statement at `index`: a TS template literal, else the `;`-delimited SQL. */
 function enclosingSql(text, index) {
@@ -101,8 +86,8 @@ const DECISION_AFTER = /^\s*(?:=|<>|!=|<|>|(?:NOT\s+)?IN\s*\()/i;
 const DECISION_BEFORE = /\b(?:IF|ELSIF|NOT|AND|OR|WHERE|WHEN|CASE)\s*$/i;
 
 /**
- * MR1-12 / L-29-R3: exemption is an EXACT db/migrations/<name> match — a subfolder copy, an unpinned
- * file, or anything outside that directory is linted whatever its number.
+ * MR1-12 / L-29-R3: an EXACT db/migrations/<name> match. A subfolder copy, an unpinned file, or
+ * anything outside that directory is linted whatever its number.
  * @param {string} label repo-relative path
  * @param {{ pinned: Record<string, string>, lintExemptThrough: number }} fixture
  */
@@ -187,4 +172,30 @@ export function classify(text, file = '') {
     found.push({ line, guc: match[1], category, safe });
   }
   return found;
+}
+
+/**
+ * L-32-3: exported so scan targets and the isExemptMigration wiring can be tested on a temp tree
+ * instead of only via the CLI's exit code. Recurses db/ (.sql) and src/ (.ts), plus scripts/ (.mjs).
+ * @param {string} root backend directory
+ * @param {{pinned: Record<string,string>, lintExemptThrough: number}} fixture
+ */
+export async function buildTargets(root, fixture) {
+  const out = [];
+  const walk = async (dir, prefix, ext) => {
+    for (const e of await readdir(dir, { withFileTypes: true })) {
+      const label = `${prefix}${e.name}`;
+      if (e.isDirectory()) await walk(join(dir, e.name), `${label}/`, ext);
+      else if (e.name.endsWith(ext))
+        out.push({ path: join(dir, e.name), label, exempt: isExemptMigration(label, fixture) });
+    }
+  };
+  for (const [dir, ext] of [
+    ['db', '.sql'],
+    ['src', '.ts'],
+    ['scripts', '.mjs'],
+  ]) {
+    await walk(join(root, dir), `${dir}/`, ext);
+  }
+  return out.sort((a, b) => a.label.localeCompare(b.label));
 }

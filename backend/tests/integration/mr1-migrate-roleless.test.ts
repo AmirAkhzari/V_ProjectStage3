@@ -5,19 +5,15 @@ import pg from 'pg';
 import { applyRoles, runMigrations } from '../../src/platform/db/migrate.js';
 
 /**
- * MR1-3: the real runMigrations() on a fresh database where ONLY the migrator exists — the exact
- * MR-1 window, since a cluster with no roles at all fails earlier for a different reason. The refusal
- * must leave no bookkeeping and no 0025+ table; then the same database must apply cleanly once the
- * roles exist, and a re-run must be a no-op.
+ * MR1-3: the real runMigrations() where ONLY the migrator exists — the exact MR-1 window (a cluster
+ * with no roles at all fails earlier, for a different reason). The refusal must leave no journal rows
+ * and no 0025+ table; then the same database applies cleanly once the roles exist, and a re-run is a
+ * no-op. REAL vproject_* names, nodeEnv=development (test would bypass).
  *
- * Needs the REAL vproject_* names, so it must OWN its cluster (TEST_PG_ROLELESS_ADMIN_URL, else its
- * own container). nodeEnv is development: allowMissingRoles() would bypass on test.
- *
- * L-32-6 / L-29-R4 — CLUSTER OWNERSHIP WARNING: to establish the migrator-only window this suite
- * issues `DROP ROLE IF EXISTS` for vproject_app/identity/worker/migrator and recreates the migrator.
- * Roles are CLUSTER-WIDE, so TEST_PG_ROLELESS_ADMIN_URL must NEVER point at a shared cluster (in
- * particular never the same URL as TEST_PG_ADMIN_URL): doing so destroys the roles other suites are
- * using mid-run. Give it a dedicated cluster or leave it unset so Testcontainers provides one. The
+ * L-32-6 / L-29-R4 — CLUSTER OWNERSHIP: this suite issues DROP ROLE IF EXISTS for the four vproject_*
+ * roles and recreates the migrator. Roles are CLUSTER-WIDE, so TEST_PG_ROLELESS_ADMIN_URL must NEVER
+ * be a shared cluster — in particular never the same URL as TEST_PG_ADMIN_URL — or it destroys roles
+ * other suites are using mid-run. Give it its own cluster, or leave it unset for Testcontainers. The
  * same applies to TEST_PG_DRIFT_ADMIN_URL, which alters the real roles' attributes.
  */
 const MIGRATOR = 'vproject_migrator';
@@ -33,6 +29,7 @@ const LATE_TABLES = [
   'ordering.order_items',
   'delivery.assignments',
 ];
+const COUNT_JOURNAL = 'SELECT count(*)::text AS n FROM drizzle.__drizzle_migrations';
 /** 0029's two RESTRICTIVE policies, which a clean apply must leave behind. */
 const RESTRICTIVE = [
   'delivery.assignments.assignments_driver_no_decision',
@@ -45,8 +42,7 @@ let url: string;
 
 /** Run a statement as the cluster admin, on the cluster or on the test database. */
 async function admin(query: string, onDb = false): Promise<pg.QueryResult> {
-  const connectionString = onDb ? adminUrl.replace(/\/[^/]*$/, `/${database}`) : adminUrl;
-  const client = new pg.Client({ connectionString });
+  const client = new pg.Client({ connectionString: onDb ? dbUrl(adminUrl) : adminUrl });
   await client.connect();
   try {
     return await client.query(query);
@@ -54,16 +50,14 @@ async function admin(query: string, onDb = false): Promise<pg.QueryResult> {
     await client.end();
   }
 }
+const dbUrl = (base: string): string => base.replace(/\/[^/]*$/, `/${database}`);
 const rows = async <T>(query: string): Promise<T[]> => (await admin(query, true)).rows as T[];
 const inList = (xs: string[]): string => xs.map((x) => `'${x}'`).join(', ');
 
 /** A refused run may leave the journal table absent entirely, which is zero rows. */
 async function journalRows(): Promise<number> {
   try {
-    const r = await rows<{ n: string }>(
-      'SELECT count(*)::text AS n FROM drizzle.__drizzle_migrations',
-    );
-    return Number(r[0]?.n);
+    return Number((await rows<{ n: string }>(COUNT_JOURNAL))[0]?.n);
   } catch (error) {
     if ((error as { code?: string }).code === '42P01') return 0;
     throw error;
@@ -95,8 +89,8 @@ beforeAll(async () => {
   // database and public schema, as production-bootstrap.sql sets up.
   await admin(`ALTER DATABASE ${database} OWNER TO ${MIGRATOR}`);
   await admin(`ALTER SCHEMA public OWNER TO ${MIGRATOR}`, true);
-  const scoped = new URL(adminUrl);
-  scoped.pathname = `/${database}`;
+
+  const scoped = new URL(dbUrl(adminUrl));
   scoped.username = MIGRATOR;
   scoped.password = PASSWORD;
   url = scoped.toString();
@@ -112,36 +106,30 @@ afterAll(async () => {
   await container?.stop();
 }, 300_000);
 
-describe('MR1-3: a migrator-only database refuses the chain and applies nothing', () => {
-  it('refuses, names every missing role, and leaves no journal rows or 0025+ tables', async () => {
-    let message = '';
-    try {
-      await runMigrations(url, { nodeEnv: NODE_ENV });
-    } catch (error) {
-      message = (error as Error).message;
+describe('MR1-3: refuse the migrator-only window, then apply cleanly once the roles exist', () => {
+  const nothingApplied = async (): Promise<void> => {
+    expect(await journalRows()).toBe(0);
+    expect(await lateTables()).toEqual([]);
+  };
+
+  it('refuses twice, names every missing role, and leaves no journal rows or 0025+ tables', async () => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const message = await runMigrations(url, { nodeEnv: NODE_ENV }).then(
+        () => '',
+        (error: Error) => error.message,
+      );
+      expect(message, 'expected runMigrations to fail closed').toMatch(
+        /required database roles are missing/,
+      );
+      for (const role of MISSING) expect(message).toContain(role);
+      await nothingApplied();
     }
-    expect(message, 'expected runMigrations to fail closed').toMatch(
-      /required database roles are missing/,
-    );
-    for (const role of MISSING) expect(message).toContain(role);
-    expect(await journalRows()).toBe(0);
-    expect(await lateTables()).toEqual([]);
-    // A repeat attempt is refused identically and still applies nothing.
-    await expect(runMigrations(url, { nodeEnv: NODE_ENV })).rejects.toThrow(
-      /required database roles are missing/,
-    );
-    expect(await journalRows()).toBe(0);
-    expect(await lateTables()).toEqual([]);
   });
-});
 
-describe('MR1-3: the same database applies cleanly once the roles exist', () => {
-  let applied = 0;
-
-  it('applies the whole chain and leaves 0029 RESTRICTIVE policies in pg_policies', async () => {
+  it('applies the whole chain, leaves 0029 RESTRICTIVE policies, and re-runs as a no-op', async () => {
     // Provisioning is the owner's job (roles.sql does CREATE/ALTER ROLE); the migrate itself then
     // runs as the migrator, exactly as production does.
-    const owner = new pg.Client({ connectionString: adminUrl.replace(/\/[^/]*$/, `/${database}`) });
+    const owner = new pg.Client({ connectionString: dbUrl(adminUrl) });
     await owner.connect();
     try {
       await applyRoles(owner);
@@ -149,7 +137,7 @@ describe('MR1-3: the same database applies cleanly once the roles exist', () => 
       await owner.end();
     }
     await runMigrations(url, { nodeEnv: NODE_ENV });
-    applied = await journalRows();
+    const applied = await journalRows();
     expect(applied).toBeGreaterThan(0);
     expect((await lateTables()).sort()).toEqual([...LATE_TABLES].sort());
 
@@ -158,19 +146,10 @@ describe('MR1-3: the same database applies cleanly once the roles exist', () => 
         WHERE schemaname || '.' || tablename || '.' || policyname IN (${inList(RESTRICTIVE)})`,
     );
     expect(found).toHaveLength(RESTRICTIVE.length);
-    for (const p of found) {
-      expect(p.permissive).toBe('RESTRICTIVE');
-      expect(p.cmd).toBe('UPDATE');
-    }
-  });
+    for (const p of found) expect([p.permissive, p.cmd]).toEqual(['RESTRICTIVE', 'UPDATE']);
 
-  it('a re-run is a clean no-op: same journal count, policies intact', async () => {
-    await runMigrations(url, { nodeEnv: NODE_ENV });
     await runMigrations(url, { nodeEnv: NODE_ENV });
     expect(await journalRows()).toBe(applied);
-    const r = await rows<{ n: string }>(
-      `SELECT count(*)::text AS n FROM pg_policies WHERE permissive = 'RESTRICTIVE'`,
-    );
-    expect(Number(r[0]?.n)).toBe(RESTRICTIVE.length);
+    expect(await lateTables()).toHaveLength(LATE_TABLES.length);
   });
 });

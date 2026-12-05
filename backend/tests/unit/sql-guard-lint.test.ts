@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error — plain-JS lint module, no type declarations; exercised behaviourally here.
-import { buildTargets } from '../../scripts/check-sql-guards.mjs';
-// @ts-expect-error — plain-JS lint module, no type declarations; exercised behaviourally here.
 import { classify, isExemptMigration, stripComments } from '../../scripts/sql-guard-classify.mjs';
 // @ts-expect-error — plain-JS lint module, no type declarations; exercised behaviourally here.
-import { normalizeSql, VALUE_READ_ALLOWLIST } from '../../scripts/sql-guard-classify.mjs';
+import { buildTargets, normalizeSql } from '../../scripts/sql-guard-classify.mjs';
+// @ts-expect-error — plain-JS lint module, no type declarations; exercised behaviourally here.
+import { VALUE_READ_ALLOWLIST } from '../../scripts/sql-guard-classify.mjs';
 import { MISSING_ROLES_GUC, PREFLIGHT_SETTING_SQL } from '../../src/platform/db/migrate.js';
 
 interface Finding {
@@ -165,9 +165,8 @@ describe('GUC guard lint: comments are not findings', () => {
 });
 
 /**
- * MR1-9: safe only when the default is a plain literal, directly compared with = or IS NOT DISTINCT
- * FROM to another plain literal that differs case-insensitively. Confirmed on PG16 that a matching
- * default bypasses the guard when the GUC is unset.
+ * MR1-9: a plain-literal default, compared with = or IS NOT DISTINCT FROM to a plain literal that
+ * differs case-insensitively. PG16-confirmed: a matching default bypasses the guard when unset.
  */
 describe('MR1-9: only a fail-closed plain-literal COALESCE comparison passes', () => {
   const one = (sql: string, file?: string): Finding => {
@@ -183,18 +182,12 @@ describe('MR1-9: only a fail-closed plain-literal COALESCE comparison passes', (
     ['lower() wrapper', "SELECT lower(COALESCE(current_setting('g', true), 'off')) = 'on';"],
     ['trim() wrapper', "SELECT trim(COALESCE(current_setting('g', true), 'off')) = 'off';"],
     ['an IN list', "SELECT COALESCE(current_setting('g', true), 'off') IN ('on', 'yes');"],
-    [
-      "reversed 'on' = COALESCE(x,'on')",
-      "SELECT 'on' = COALESCE(current_setting('g', true), 'on');",
-    ],
-    [
-      "COALESCE(x,'true')::boolean",
-      "SELECT COALESCE(current_setting('g', true), 'true')::boolean;",
-    ],
+    ['reversed compare', "SELECT 'on' = COALESCE(current_setting('g', true), 'on');"],
+    ['::boolean cast', "SELECT COALESCE(current_setting('g', true), 'true')::boolean;"],
     ['<> instead of =', "SELECT COALESCE(current_setting('g', true), 'off') <> 'on';"],
     [
-      'IS DISTINCT FROM instead of IS NOT',
-      "SELECT COALESCE(current_setting('g', true), 'off') IS DISTINCT FROM 'on';",
+      'IS DISTINCT FROM',
+      "SELECT COALESCE(current_setting('g', true), 'off') IS DISTINCT FROM 'x';",
     ],
   ];
   for (const [label, sql] of unsafeForms) {
@@ -219,10 +212,7 @@ describe('MR1-9: only a fail-closed plain-literal COALESCE comparison passes', (
   });
 });
 
-/**
- * MR1-9: the exception is anchored by file path, the FULL normalized statement, the setting name and
- * an exact occurrence count — so a second copy, a copy elsewhere, or an added comparison all fail.
- */
+/** MR1-9: anchored by file, full normalized statement, setting name and exact occurrence count. */
 describe('MR1-9: the value-read allowlist is anchored and counted', () => {
   const entry = VALUE_READ_ALLOWLIST[0] as {
     file: string;
@@ -242,56 +232,45 @@ describe('MR1-9: the value-read allowlist is anchored and counted', () => {
     expect(entry.statement).toBe(normalizeSql(PREFLIGHT_SETTING_SQL));
   });
 
-  it('allows the pinned statement in the pinned file', () => {
-    expect(category(wrap(entry.statement), entry.file)).toBe('safe:allowlisted-value-read');
-  });
-
-  it('allows it as a plain quoted string too, which is how migrate.ts declares it', () => {
-    expect(category(`const q = "${entry.statement}";`, entry.file)).toBe(
-      'safe:allowlisted-value-read',
-    );
-  });
-
-  it('ignores formatting differences, since the statement is normalized', () => {
-    const spaced = entry.statement.replace(/ /g, '   ');
-    expect(category(wrap(spaced), entry.file)).toBe('safe:allowlisted-value-read');
+  it('allows the pinned statement as a template or plain string, ignoring formatting', () => {
+    for (const body of [
+      wrap(entry.statement),
+      `const q = "${entry.statement}";`, // how migrate.ts declares it
+      wrap(entry.statement.replace(/ /g, '   ')), // normalized, so spacing cannot matter
+    ]) {
+      expect(category(body, entry.file)).toBe('safe:allowlisted-value-read');
+    }
   });
 
   it('refuses a SECOND copy in the same file', () => {
     const twice = `${wrap(entry.statement)}\n${wrap(entry.statement)}`;
-    for (const f of classify(twice, entry.file) as Finding[]) {
-      expect(f.safe).toBe(false);
+    const found = classify(twice, entry.file) as Finding[];
+    expect(found).toHaveLength(2);
+    for (const f of found) expect(f.safe).toBe(false);
+  });
+
+  it('refuses another file, another setting name, or a non-empty default', () => {
+    expect(category(wrap(entry.statement), 'src/other.ts')).toBe('UNSAFE:coalesce-form');
+    for (const sql of [
+      entry.statement.replace(entry.setting, 'app.other'),
+      entry.statement.replace(", '')", ", 'off')"),
+    ]) {
+      expect(category(wrap(sql), entry.file)).toBe('UNSAFE:coalesce-form');
     }
   });
 
-  it('refuses the identical statement in another file', () => {
-    expect(category(wrap(entry.statement), 'src/platform/db/other.ts')).toBe(
-      'UNSAFE:coalesce-form',
-    );
+  it('refuses the read in a decision context, or with any comparison added', () => {
+    for (const body of [
+      `${entry.statement} FROM t WHERE id = 1`,
+      `ALTER TABLE t ADD CHECK ((${entry.statement}) = 'on')`,
+      `CREATE POLICY p ON t USING ((${entry.statement}) = 'on')`,
+      `SELECT CASE WHEN (${entry.statement}) = 'on' THEN 1 END`,
+      `${entry.statement} = 'on'`,
+      `${entry.statement} IS NOT DISTINCT FROM 'on'`,
+    ]) {
+      expect(category(wrap(body), entry.file), body).toBe('UNSAFE:coalesce-form');
+    }
   });
-
-  it('refuses a different setting name', () => {
-    const other = entry.statement.replace(entry.setting, 'app.other');
-    expect(category(wrap(other), entry.file)).toBe('UNSAFE:coalesce-form');
-  });
-
-  it('refuses a non-empty default', () => {
-    const off = entry.statement.replace(", '')", ", 'off')");
-    expect(category(wrap(off), entry.file)).toBe('UNSAFE:coalesce-form');
-  });
-
-  for (const [label, body] of [
-    ['WHERE', `${entry.statement} FROM t WHERE id = 1`],
-    ['CHECK', `ALTER TABLE t ADD CHECK ((${entry.statement}) = 'on')`],
-    ['POLICY', `CREATE POLICY p ON t USING ((${entry.statement}) = 'on')`],
-    ['CASE', `SELECT CASE WHEN (${entry.statement}) = 'on' THEN 1 END`],
-    ['an added comparison', `${entry.statement} = 'on'`],
-    ['an added IS NOT DISTINCT FROM', `${entry.statement} IS NOT DISTINCT FROM 'on'`],
-  ] as [string, string][]) {
-    it(`refuses the expression in ${label}`, () => {
-      expect(category(wrap(body), entry.file)).toBe('UNSAFE:coalesce-form');
-    });
-  }
 });
 
 describe('MR1-12 / L-29-R3: exemption is an exact db/migrations/<name> match', () => {
@@ -312,54 +291,30 @@ describe('MR1-12 / L-29-R3: exemption is an exact db/migrations/<name> match', (
   }
 });
 
-/**
- * L-32-3: the CLI's scan targets and its isExemptMigration wiring, exercised on a temp tree rather
- * than only through the process exit code.
- */
+/** L-32-3: scan targets and isExemptMigration wiring, on a temp tree rather than via exit code. */
 describe('L-32-3: check-sql-guards scan targets and exemption wiring', () => {
-  const fixture = { pinned: { '0001_a.sql': 'h', '0030_b.sql': 'h' }, lintExemptThrough: 29 };
-
-  it('recurses db/ and src/, takes scripts/*.mjs, and marks exemptions per path', async () => {
+  it('recurses db/ and src/, takes scripts/*.mjs, and exempts only pinned in-boundary migrations', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sqlguard-'));
+    const fixture = { pinned: { '0001_a.sql': 'h', '0030_b.sql': 'h' }, lintExemptThrough: 29 };
+    // label => expected exempt flag; anything absent from the tree must not be scanned at all.
+    const want: Record<string, boolean> = {
+      'db/migrations/0001_a.sql': true, // pinned, within boundary
+      'db/migrations/0002_unpinned.sql': false,
+      'db/migrations/0030_b.sql': false, // pinned but above the boundary
+      'db/migrations/backup/0001_a.sql': false, // a subfolder copy is not the pinned path
+      'db/roles.sql': false,
+      'scripts/check.mjs': false,
+      'src/deep/nested/thing.ts': false,
+      'src/platform/db/migrate.ts': false,
+    };
     try {
-      const files: [string, string][] = [
-        ['db/migrations/0001_a.sql', 'SELECT 1;'],
-        ['db/migrations/0030_b.sql', 'SELECT 1;'],
-        ['db/migrations/0002_unpinned.sql', 'SELECT 1;'],
-        ['db/migrations/backup/0001_a.sql', 'SELECT 1;'],
-        ['db/roles.sql', 'SELECT 1;'],
-        ['src/platform/db/migrate.ts', 'export const x = 1;'],
-        ['src/deep/nested/thing.ts', 'export const y = 1;'],
-        ['scripts/check.mjs', 'export const z = 1;'],
-        ['scripts/notes.txt', 'ignored'],
-        ['src/README.md', 'ignored'],
-      ];
-      for (const [rel, body] of files) {
+      for (const rel of [...Object.keys(want), 'scripts/notes.txt', 'src/README.md']) {
         await mkdir(join(root, rel, '..'), { recursive: true });
-        await writeFile(join(root, rel), body);
+        await writeFile(join(root, rel), 'SELECT 1;');
       }
-      const targets = (await buildTargets(root, fixture)) as {
-        label: string;
-        exempt: boolean;
-      }[];
-      const labels = targets.map((t) => t.label);
-      expect(labels).toEqual([
-        'db/migrations/0001_a.sql',
-        'db/migrations/0002_unpinned.sql',
-        'db/migrations/0030_b.sql',
-        'db/migrations/backup/0001_a.sql',
-        'db/roles.sql',
-        'scripts/check.mjs',
-        'src/deep/nested/thing.ts',
-        'src/platform/db/migrate.ts',
-      ]);
-      const exempt = Object.fromEntries(targets.map((t) => [t.label, t.exempt]));
-      expect(exempt['db/migrations/0001_a.sql']).toBe(true); // pinned, within boundary
-      expect(exempt['db/migrations/0030_b.sql']).toBe(false); // above boundary
-      expect(exempt['db/migrations/0002_unpinned.sql']).toBe(false);
-      expect(exempt['db/migrations/backup/0001_a.sql']).toBe(false); // subfolder copy
-      expect(exempt['db/roles.sql']).toBe(false);
-      expect(exempt['src/platform/db/migrate.ts']).toBe(false);
+      const targets = (await buildTargets(root, fixture)) as { label: string; exempt: boolean }[];
+      expect(targets.map((t) => t.label)).toEqual(Object.keys(want).sort());
+      expect(Object.fromEntries(targets.map((t) => [t.label, t.exempt]))).toEqual(want);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
