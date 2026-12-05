@@ -142,6 +142,30 @@ describe('A-29-1: role drift after 0030 is applied is still refused', () => {
   );
 
   /**
+   * MR1-1 wiring proof. 0030 is frozen and only covers membership of the owner and the migrator, so
+   * these two cases are refused by assertRoleMembership alone: removing that call from runMigrations
+   * makes them pass silently. The unit suite tests the SQL directly and cannot catch the wiring.
+   */
+  drift(
+    'membership of an unrelated CREATEROLE role granted after the fact',
+    `CREATE ROLE mr1_priv_${id} CREATEROLE; GRANT mr1_priv_${id} TO vproject_app`,
+    `REVOKE mr1_priv_${id} FROM vproject_app; DROP ROLE mr1_priv_${id}`,
+    `vproject_app:MEMBER_OF_mr1_priv_${id}`,
+  );
+  drift(
+    'pg_read_all_data granted to a runtime role after the fact',
+    'GRANT pg_read_all_data TO vproject_identity',
+    'REVOKE pg_read_all_data FROM vproject_identity',
+    'vproject_identity:MEMBER_OF_pg_read_all_data',
+  );
+  drift(
+    'BYPASSRLS on the migrator, which the frozen 0030 does not check',
+    'ALTER ROLE vproject_migrator BYPASSRLS',
+    'ALTER ROLE vproject_migrator NOBYPASSRLS',
+    'vproject_migrator:BYPASSRLS',
+  );
+
+  /**
    * A-29-R1: a flag persisted with ALTER DATABASE ... SET is present in every later session, so it
    * would disable 0030's assertions for good. Only assertMissingRolesPreflight refuses it — the role
    * assertions themselves honour the bypass. Deleting that call let this case pass; now it fails.

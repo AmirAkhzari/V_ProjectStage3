@@ -50,15 +50,30 @@ export function assertLocalRolesTarget(
   throw new LocalRolesError('local roles.sql refused: target host is not loopback/Testcontainers');
 }
 
-/** Missing DB roles may be skipped only in NODE_ENV=test on loopback/Testcontainers (AppSec O-1). */
+/**
+ * MR1-2: only a genuinely local socket counts. RFC1918 / docker-bridge addresses and
+ * *.testcontainers.internal are not local enough — a bridge IP can be another container's database.
+ * `isPrivateOrLoopbackHost` is left unchanged for its other callers. No host means a unix socket;
+ * `?host=` overrides the URL host, so it is resolved first and a socket path ('/...') is local.
+ */
+export function isLoopbackOrSocketHost(databaseUrl: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(databaseUrl);
+  } catch {
+    return false;
+  }
+  const host = url.searchParams.get('host') ?? url.hostname;
+  if (host === '') return true; // no host at all: libpq defaults to a unix socket
+  if (host.startsWith('/')) return true; // explicit socket directory
+  return LOOPBACK.has(host);
+}
+
+/** Missing DB roles may be skipped only in NODE_ENV=test on loopback or a unix socket (MR1-2). */
 export function allowMissingRoles(
   databaseUrl: string,
   nodeEnv: string | undefined = process.env['NODE_ENV'],
 ): boolean {
   if (nodeEnv !== 'test') return false;
-  try {
-    return isPrivateOrLoopbackHost(new URL(databaseUrl).hostname);
-  } catch {
-    return false;
-  }
+  return isLoopbackOrSocketHost(databaseUrl);
 }

@@ -15,7 +15,7 @@
     "start:worker": "node dist/src/worker.js",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "pnpm run lint:eslint && pnpm run lint:format && pnpm run lint:deps && pnpm run lint:structure && pnpm run lint:sql",
+    "lint": "pnpm run lint:eslint && pnpm run lint:format && pnpm run lint:deps && pnpm run lint:structure && pnpm run lint:sql && pnpm run lint:frozen",
     "lint:sql": "node scripts/check-sql-guards.mjs",
     "lint:sql:audit": "node scripts/check-sql-guards.mjs --audit",
     "lint:eslint": "eslint . --max-warnings=0",
@@ -36,7 +36,8 @@
     "contract:diff-v1.1": "tsx scripts/diff-openapi-v1-1.ts",
     "contract:diff-v1.2": "tsx scripts/diff-openapi-v1-2.ts",
     "openapi:generate": "tsx scripts/generate-openapi.ts",
-    "openapi:check": "tsx scripts/generate-openapi.ts --check"
+    "openapi:check": "tsx scripts/generate-openapi.ts --check",
+    "lint:frozen": "node scripts/check-frozen-base.mjs"
   },
   "dependencies": {
     "@fastify/swagger": "^9.9.2",

@@ -105,23 +105,24 @@ export async function assertMissingRolesPreflight(
   const setting = result.rows[0]?.setting ?? null;
   const present = setting !== null && setting !== '';
 
+  // MR1-7: the old `restricted && allowMissingRoles(...)` branch here was unreachable —
+  // allowMissingRoles requires nodeEnv==='test' AND a local host, and both force restricted false.
   if (restricted && present) {
     throw new ConfigError([
       {
         field: MISSING_ROLES_GUC,
-        message:
-          'must not be set for production or non-local migrate targets (MR-1 role invariants are fail closed)',
+        // MR1-9: the value is interpreted by strict equality only, never truthiness.
+        message: isMissingRolesBypass(setting)
+          ? 'must not be set for production or non-local migrate targets (MR-1 role invariants are fail closed)'
+          : 'must not be set for production or non-local migrate targets (a persisted value would disable the invariants)',
       },
     ]);
   }
-  if (restricted && allowMissingRoles(databaseUrl, nodeEnv)) {
-    throw new ConfigError([
-      {
-        field: MISSING_ROLES_GUC,
-        message: 'the missing-roles bypass is refused for production or non-local targets',
-      },
-    ]);
-  }
+}
+
+/** MR1-9: only the exact string 'on' enables the bypass — not 'ON', 'true', '1' or any truthy value. */
+export function isMissingRolesBypass(setting: string | null | undefined): boolean {
+  return setting === 'on';
 }
 
 /** The forward migration whose assertions the preflight re-runs on every migrate (A-29-1). */
@@ -137,6 +138,58 @@ const ROLE_INVARIANTS_TAG = '0030_mr1_role_invariants';
 export async function assertRoleInvariants(client: SettingReader): Promise<void> {
   const sql = await readFile(join(MIGRATIONS_FOLDER, `${ROLE_INVARIANTS_TAG}.sql`), 'utf8');
   await client.query(sql);
+}
+
+/**
+ * MR1-1: 0030 is frozen and only rejects membership of the DB owner and the migrator, so the wider
+ * rule lives here. A runtime role must not reach ANY privileged role, directly or through an
+ * intermediate grant: it would inherit SUPERUSER/BYPASSRLS/CREATEROLE, and pg_read_all_data /
+ * pg_write_all_data defeat RLS without any of those attributes. UNION deduplicates the reachable
+ * set. Catalog reads only. The migrator is also checked for BYPASSRLS, which 0030 does not cover.
+ */
+export const ROLE_MEMBERSHIP_SQL = `
+DO $mr1mem$
+DECLARE
+  bypass boolean := COALESCE(current_setting('${MISSING_ROLES_GUC}', true), 'off') = 'on';
+  hits text;
+  extra text;
+BEGIN
+  IF bypass THEN
+    RETURN;
+  END IF;
+
+  WITH RECURSIVE reachable(root, roleid) AS (
+    SELECT r.rolname, m.roleid
+      FROM pg_roles r JOIN pg_auth_members m ON m.member = r.oid
+     WHERE r.rolname = ANY(ARRAY['vproject_app', 'vproject_identity', 'vproject_worker'])
+    UNION
+    SELECT g.root, m.roleid
+      FROM pg_auth_members m JOIN reachable g ON m.member = g.roleid
+  )
+  SELECT string_agg(DISTINCT g.root || ':MEMBER_OF_' || p.rolname, ' ' ORDER BY g.root || ':MEMBER_OF_' || p.rolname)
+    INTO hits
+    FROM reachable g JOIN pg_roles p ON p.oid = g.roleid
+   WHERE p.rolsuper OR p.rolbypassrls OR p.rolcreaterole
+      OR p.rolname IN ('pg_read_all_data', 'pg_write_all_data');
+
+  SELECT string_agg(v, ' ' ORDER BY v) INTO extra FROM (
+    SELECT rolname || ':SUPERUSER' AS v FROM pg_roles WHERE rolname = 'vproject_migrator' AND rolsuper
+    UNION ALL
+    SELECT rolname || ':BYPASSRLS' FROM pg_roles WHERE rolname = 'vproject_migrator' AND rolbypassrls
+  ) s;
+
+  IF hits IS NOT NULL OR extra IS NOT NULL THEN
+    RAISE EXCEPTION 'MR-1: role membership invariants violated:% %',
+      COALESCE(' ' || hits, ''), COALESCE(' ' || extra, '')
+      USING ERRCODE = '42501';
+  END IF;
+END
+$mr1mem$;
+`;
+
+/** MR1-1: run alongside the frozen 0030 assertions on every migrate. */
+export async function assertRoleMembership(client: SettingReader): Promise<void> {
+  await client.query(ROLE_MEMBERSHIP_SQL);
 }
 
 export async function runMigrations(
@@ -168,6 +221,7 @@ export async function runMigrations(
     // applied and drizzle would skip it. Runs after the bypass GUC is set so local/test clusters
     // take the same branch 0030 would.
     await assertRoleInvariants(client);
+    await assertRoleMembership(client);
     await migrate(drizzle({ client }), { migrationsFolder: MIGRATIONS_FOLDER });
     if (options?.applyRoles === true) {
       await execSqlFile(client, LOCAL_GRANTS_SQL_PATH);

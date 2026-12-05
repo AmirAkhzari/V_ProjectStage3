@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   assertMissingRolesPreflight,
+  isMissingRolesBypass,
   MISSING_ROLES_GUC,
   type SettingReader,
 } from '../../src/platform/db/migrate.js';
@@ -76,5 +77,34 @@ describe('MR-1 migrate preflight', () => {
     expect(sql[0]).toBe(
       `SELECT COALESCE(current_setting('${MISSING_ROLES_GUC}', true), '') AS setting`,
     );
+  });
+});
+
+/**
+ * MR1-9: the SQL hands the raw value to TypeScript, so the caller must decide with strict equality.
+ * Any truthiness test here would let 'ON', 'true' or '1' enable a bypass the SQL never granted.
+ */
+describe('MR1-9: the TypeScript caller compares strictly against on', () => {
+  it("accepts only the exact string 'on'", () => {
+    expect(isMissingRolesBypass('on')).toBe(true);
+  });
+
+  it('rejects case variants, other truthy strings, and absent values', () => {
+    for (const value of [
+      'ON',
+      'On',
+      'oN',
+      'true',
+      '1',
+      'yes',
+      'off',
+      '',
+      ' on',
+      'on ',
+      null,
+      undefined,
+    ]) {
+      expect(isMissingRolesBypass(value), JSON.stringify(value)).toBe(false);
+    }
   });
 });

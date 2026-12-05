@@ -32,16 +32,59 @@
 /** Case-insensitive `true`: current_setting(x, TRUE) is the same call. */
 const GUC_RE = /current_setting\(\s*'([^']+)'\s*,\s*true\s*\)/gi;
 const COALESCE_BEFORE = /\bCOALESCE\(\s*$/i;
-/** Captures the COALESCE default and whatever follows the closing paren. */
+/** MR1-9: the default must be a PLAIN literal; `E'on'`, `'on'::text` and expressions do not match. */
 const COALESCE_TAIL = /^\s*,\s*'([^']*)'\s*\)([\s\S]*)$/i;
-/** A literal comparison against the coalesced value. */
-const COMPARED_LITERAL = /^\s*(?:=|<>|!=|IS\s+(?:NOT\s+)?DISTINCT\s+FROM)\s*'([^']*)'/i;
+/** Only `=` or `IS NOT DISTINCT FROM` followed by a plain literal. No IN, no <>, no cast. */
+const COMPARED_LITERAL = /^\s*(?:=|IS\s+NOT\s+DISTINCT\s+FROM)\s*'([^']*)'\s*(?:;|$|\n)/i;
+/** `'on' = COALESCE(x, ...)` — the comparison is on the left, so the tail rule cannot see it. */
+const REVERSED_COMPARE = /'\s*(?:=|IS\s+NOT\s+DISTINCT\s+FROM)\s*COALESCE\(\s*$/i;
+
+/**
+ * MR1-9 narrow exception: a bare SELECT-list value read makes no boolean decision in SQL — the
+ * caller compares strictly (migrate.ts uses `=== 'on'`). Each entry names ONE file and the exact
+ * shape; any other bare COALESCE fails, and this shape inside WHERE/CHECK/POLICY/CASE is refused.
+ */
+export const VALUE_READ_ALLOWLIST = [
+  {
+    file: 'src/platform/db/migrate.ts',
+    pattern:
+      /^SELECT\s+COALESCE\(\s*current_setting\(\s*'(?:[^']+|\$\{MISSING_ROLES_GUC\})'\s*,\s*true\s*\)\s*,\s*''\s*\)\s+AS\s+[A-Za-z_][A-Za-z0-9_]*$/i,
+  },
+];
+
+/** Keywords that would turn a value read into a decision. */
+const DECISION_CONTEXT = /\b(?:WHERE|CHECK|POLICY|CASE|WHEN|IF)\b/i;
+
+/** Enclosing statement at `index`: a TS template literal, else the `;`-delimited SQL. */
+function enclosingSql(text, index) {
+  const open = text.lastIndexOf('`', index);
+  const close = text.indexOf('`', index);
+  if (open !== -1 && close !== -1 && close > open) return text.slice(open + 1, close);
+  const start = text.lastIndexOf(';', index) + 1;
+  const end = text.indexOf(';', index);
+  return text.slice(start, end === -1 ? text.length : end);
+}
 const NULLIF_BEFORE = /\bNULLIF\(\s*$/i;
 const SAFE_AFTER = /^\s*IS\s+(?:NOT\s+)?DISTINCT\s+FROM\b/i;
 const BOOL_CAST_AFTER = /^\s*::\s*(?:bool|boolean)\b/i;
 const BOOL_ASSIGN_BEFORE = /\bboolean\s*:=\s*$/i;
 const DECISION_AFTER = /^\s*(?:=|<>|!=|<|>|(?:NOT\s+)?IN\s*\()/i;
 const DECISION_BEFORE = /\b(?:IF|ELSIF|NOT|AND|OR|WHERE|WHEN|CASE)\s*$/i;
+
+/**
+ * MR1-12 / L-29-R3: exemption is an EXACT db/migrations/<name> match — a subfolder copy, an unpinned
+ * file, or anything outside that directory is linted whatever its number.
+ * @param {string} label repo-relative path
+ * @param {{ pinned: Record<string, string>, lintExemptThrough: number }} fixture
+ */
+export function isExemptMigration(label, fixture) {
+  const match = /^db\/migrations\/([^/]+)$/.exec(label);
+  if (!match) return false;
+  const name = match[1];
+  return (
+    Object.hasOwn(fixture.pinned, name) && Number(name.slice(0, 4)) <= fixture.lintExemptThrough
+  );
+}
 
 /** Blank comments, preserving offsets and line numbers, so a quoted example is not a finding. */
 export function stripComments(text) {
@@ -55,9 +98,10 @@ export function stripComments(text) {
  * Classify every nullable GUC read. Context comes from the whole stripped file so multi-line
  * expressions keep theirs; the reported line is the read's own.
  * @param {string} text
+ * @param {string} [file] repo-relative label, used only for the value-read allowlist
  * @returns {{ line: number, guc: string, category: string, safe: boolean }[]}
  */
-export function classify(text) {
+export function classify(text, file = '') {
   const stripped = stripComments(text);
   const found = [];
   for (const match of stripped.matchAll(GUC_RE)) {
@@ -67,15 +111,30 @@ export function classify(text) {
     let category;
     let safe = false;
     if (COALESCE_BEFORE.test(before)) {
-      // L-29-R1 / MR1-9: COALESCE only fails closed if the default differs from the compared
-      // value. COALESCE(x,'on')='on' is true when unset, which bypasses the guard.
+      // MR1-9: safe ONLY when the default is a plain literal, directly compared with = or
+      // IS NOT DISTINCT FROM to another plain literal, and the two differ case-insensitively.
       const tail = COALESCE_TAIL.exec(after);
       const compared = tail ? COMPARED_LITERAL.exec(tail[2]) : null;
-      if (tail && compared && compared[1] === tail[1]) {
-        category = 'UNSAFE:coalesce-default-matches';
+      if (tail && compared) {
+        if (compared[1].toLowerCase() === tail[1].toLowerCase()) {
+          category = 'UNSAFE:coalesce-default-matches';
+        } else {
+          category = 'safe:coalesce';
+          safe = true;
+        }
+      } else if (REVERSED_COMPARE.test(before)) {
+        category = 'UNSAFE:coalesce-reversed';
       } else {
-        category = 'safe:coalesce';
-        safe = true;
+        const statement = enclosingSql(stripped, match.index).trim();
+        const allowed = VALUE_READ_ALLOWLIST.some(
+          (e) => e.file === file && e.pattern.test(statement) && !DECISION_CONTEXT.test(statement),
+        );
+        if (allowed) {
+          category = 'safe:allowlisted-value-read';
+          safe = true;
+        } else {
+          category = 'UNSAFE:coalesce-form';
+        }
       }
     } else if (SAFE_AFTER.test(after)) {
       category = 'safe:is-distinct-from';
