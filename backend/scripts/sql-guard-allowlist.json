@@ -1,0 +1,11 @@
+{
+  "_comment": "MR1-9: the only bare COALESCE value reads the SQL guard permits. Each entry is anchored by file path, the FULL normalized statement, the setting name and an exact occurrence count. A second copy in the same file, a copy in any other file, or the expression extended with a comparison all fail. Kept as data (not .mjs/.ts/.sql) so the guard does not scan its own rule table.",
+  "valueReads": [
+    {
+      "file": "src/platform/db/migrate.ts",
+      "setting": "vproject.allow_missing_roles",
+      "statement": "SELECT COALESCE(current_setting('vproject.allow_missing_roles', true), '') AS setting",
+      "count": 1
+    }
+  ]
+}

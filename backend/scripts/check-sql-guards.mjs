@@ -6,47 +6,21 @@
  * Migrations at or below the fixture freeze boundary are exempt (byte-pinned, may not be edited);
  * anything newer is pinned AND linted. Usage: node scripts/check-sql-guards.mjs [--audit]
  */
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { classify } from './sql-guard-classify.mjs';
+import { buildTargets, classify } from './sql-guard-classify.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const fixture = JSON.parse(
   await readFile(join(ROOT, 'tests/fixtures/frozen-migrations.json'), 'utf8'),
 );
-/**
- * L-29-R2 / MR1-10: exemption is narrow. A file is exempt only if it is a pinned migration under
- * db/migrations/ at or below the freeze boundary — never a src/ or scripts/ file that happens to
- * start with a low number, and never an unpinned file. Anything else is linted.
- */
-const isExempt = (label, name) =>
-  label.startsWith('db/migrations/') &&
-  Object.hasOwn(fixture.pinned, name) &&
-  Number(name.slice(0, 4)) <= fixture.lintExemptThrough;
 const AUDIT = process.argv.includes('--audit');
-
-/** Recursively collect files under `dir` whose name passes `accept`. */
-async function walk(dir, prefix, accept) {
-  const out = [];
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name);
-    const label = `${prefix}${entry.name}`;
-    if (entry.isDirectory()) out.push(...(await walk(path, `${label}/`, accept)));
-    else if (accept(entry.name)) out.push({ path, label, exempt: isExempt(label, entry.name) });
-  }
-  return out;
-}
-
-const targets = [
-  ...(await walk(join(ROOT, 'db'), 'db/', (n) => n.endsWith('.sql'))),
-  ...(await walk(join(ROOT, 'src'), 'src/', (n) => n.endsWith('.ts'))),
-  ...(await walk(join(ROOT, 'scripts'), 'scripts/', (n) => n.endsWith('.mjs'))),
-].sort((a, b) => a.label.localeCompare(b.label));
+const targets = await buildTargets(ROOT, fixture);
 
 const violations = [];
 const audit = [];
 for (const target of targets) {
-  const found = classify(await readFile(target.path, 'utf8'));
+  const found = classify(await readFile(target.path, 'utf8'), target.label);
   if (found.length === 0) continue;
   audit.push({ ...target, found });
   if (target.exempt) continue;

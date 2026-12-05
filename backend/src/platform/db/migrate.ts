@@ -5,11 +5,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
 import { ConfigError, postgresRequiresTls } from '../config.js';
-import {
-  allowMissingRoles,
-  assertLocalRolesTarget,
-  isPrivateOrLoopbackHost,
-} from './localRoles.js';
+import { allowMissingRoles, assertLocalRolesTarget } from './localRoles.js';
 import { provisionLocalRolePasswords } from './roles.js';
 
 export const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../../db/migrations', import.meta.url));
@@ -74,6 +70,13 @@ export function loadMigrateDatabaseUrl(env: NodeJS.ProcessEnv = process.env): st
 /** The only bypass 0030 honours. Named here so the preflight and the SQL cannot drift apart. */
 export const MISSING_ROLES_GUC = 'vproject.allow_missing_roles';
 
+/**
+ * MR1-9: the one bare COALESCE read the lint allowlist permits. A plain literal, not interpolated, so
+ * the allowlist pins the full normalized statement, setting and count (a unit test asserts they match).
+ */
+export const PREFLIGHT_SETTING_SQL =
+  "SELECT COALESCE(current_setting('vproject.allow_missing_roles', true), '') AS setting";
+
 /** Minimal shape so the preflight is unit-testable without a live cluster. */
 export interface SettingReader {
   query(sql: string): Promise<{ rows: { setting: string | null }[] }>;
@@ -89,22 +92,22 @@ export async function assertMissingRolesPreflight(
   client: SettingReader,
   databaseUrl: string,
   nodeEnv: string | undefined = process.env['NODE_ENV'],
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
-  let host: string;
   try {
-    host = new URL(databaseUrl).hostname;
+    new URL(databaseUrl);
   } catch {
     throw new ConfigError([{ field: 'MIGRATION_DATABASE_URL', message: 'must be a valid URL' }]);
   }
-  const localTarget = isPrivateOrLoopbackHost(host);
-  const restricted = nodeEnv === 'production' || !localTarget;
+  // A-32-2 / F-1: the ONLY permissive context is the one allowMissingRoles admits (NODE_ENV=test on
+  // loopback/socket). So development, staging, unset env and every non-local target refuse the flag.
+  const restricted = !allowMissingRoles(databaseUrl, nodeEnv, env);
 
-  const result = await client.query(
-    `SELECT COALESCE(current_setting('${MISSING_ROLES_GUC}', true), '') AS setting`,
-  );
+  const result = await client.query(PREFLIGHT_SETTING_SQL);
   const setting = result.rows[0]?.setting ?? null;
   const present = setting !== null && setting !== '';
 
+  // MR1-7: the old `restricted && allowMissingRoles(...)` branch is now unreachable by construction.
   if (restricted && present) {
     throw new ConfigError([
       {
@@ -114,14 +117,11 @@ export async function assertMissingRolesPreflight(
       },
     ]);
   }
-  if (restricted && allowMissingRoles(databaseUrl, nodeEnv)) {
-    throw new ConfigError([
-      {
-        field: MISSING_ROLES_GUC,
-        message: 'the missing-roles bypass is refused for production or non-local targets',
-      },
-    ]);
-  }
+}
+
+/** MR1-9: only the exact string 'on' enables the bypass — not 'ON', 'true', '1' or any truthy value. */
+export function isMissingRolesBypass(setting: string | null | undefined): boolean {
+  return setting === 'on';
 }
 
 /** The forward migration whose assertions the preflight re-runs on every migrate (A-29-1). */
@@ -137,6 +137,73 @@ const ROLE_INVARIANTS_TAG = '0030_mr1_role_invariants';
 export async function assertRoleInvariants(client: SettingReader): Promise<void> {
   const sql = await readFile(join(MIGRATIONS_FOLDER, `${ROLE_INVARIANTS_TAG}.sql`), 'utf8');
   await client.query(sql);
+}
+
+/**
+ * MR1-1: wider than the frozen 0030 and UNCONDITIONAL — there is no bypass branch, so setting the GUC
+ * cannot switch it off. Absent roles yield no rows, so local test runs still pass. Catalog reads only.
+ * Refuses: a runtime role's own SUPERUSER/BYPASSRLS/CREATEROLE/CREATEDB; transitively reachable
+ * privileged roles and pg_read_all_data/pg_write_all_data/pg_execute_server_program (UNION dedupes);
+ * an RLS table owned by a runtime role OR anything in its transitive closure — A-32-1/F-2, FORCE is
+ * irrelevant because an owner can drop the policy; a SUPERUSER/BYPASSRLS migrator; and any persisted
+ * allow_missing_roles, matched with lower() so a quoted uppercase name is caught (F-3).
+ */
+export const ROLE_MEMBERSHIP_SQL = `
+DO $mr1mem$
+DECLARE
+  hits text;
+BEGIN
+  WITH RECURSIVE reachable(root, roleid) AS (
+    SELECT r.rolname, m.roleid
+      FROM pg_roles r JOIN pg_auth_members m ON m.member = r.oid
+     WHERE r.rolname = ANY(ARRAY['vproject_app', 'vproject_identity', 'vproject_worker'])
+    UNION
+    SELECT g.root, m.roleid
+      FROM pg_auth_members m JOIN reachable g ON m.member = g.roleid
+  ), closure(root, roleid) AS (
+    SELECT rolname, oid FROM pg_roles
+     WHERE rolname = ANY(ARRAY['vproject_app', 'vproject_identity', 'vproject_worker'])
+    UNION
+    SELECT root, roleid FROM reachable
+  ), findings AS (
+    SELECT DISTINCT g.root || ':MEMBER_OF_' || p.rolname AS v
+      FROM reachable g JOIN pg_roles p ON p.oid = g.roleid
+     WHERE p.rolsuper OR p.rolbypassrls OR p.rolcreaterole
+        OR p.rolname IN ('pg_read_all_data', 'pg_write_all_data', 'pg_execute_server_program')
+    UNION ALL
+    SELECT rolname || ':' || a.attr FROM pg_roles r
+      CROSS JOIN LATERAL (VALUES ('SUPERUSER', r.rolsuper), ('BYPASSRLS', r.rolbypassrls),
+                                 ('CREATEROLE', r.rolcreaterole), ('CREATEDB', r.rolcreatedb)) AS a(attr, flag)
+     WHERE r.rolname = ANY(ARRAY['vproject_app', 'vproject_identity', 'vproject_worker']) AND a.flag
+    UNION ALL
+    SELECT DISTINCT cl.root || ':OWNS_RLS_TABLE:' || n.nspname || '.' || t.relname
+      FROM closure cl JOIN pg_class t ON t.relowner = cl.roleid
+      JOIN pg_namespace n ON n.oid = t.relnamespace
+     WHERE t.relrowsecurity AND t.relkind IN ('r', 'p')
+    UNION ALL
+    SELECT rolname || ':SUPERUSER' FROM pg_roles WHERE rolname = 'vproject_migrator' AND rolsuper
+    UNION ALL
+    SELECT rolname || ':BYPASSRLS' FROM pg_roles WHERE rolname = 'vproject_migrator' AND rolbypassrls
+    UNION ALL
+    SELECT 'PERSISTED_BYPASS:' || COALESCE(d.datname, 'ALL_DATABASES')
+           || ':' || COALESCE(r.rolname, 'ALL_ROLES')
+      FROM pg_db_role_setting s
+      LEFT JOIN pg_database d ON d.oid = s.setdatabase
+      LEFT JOIN pg_roles r ON r.oid = s.setrole
+     WHERE EXISTS (SELECT 1 FROM unnest(s.setconfig) c WHERE lower(c) LIKE '${MISSING_ROLES_GUC}=%')
+  )
+  SELECT string_agg(v, ' ' ORDER BY v) INTO hits FROM findings;
+
+  IF hits IS NOT NULL THEN
+    RAISE EXCEPTION 'MR-1: role membership invariants violated: %', hits USING ERRCODE = '42501';
+  END IF;
+END
+$mr1mem$;
+`;
+
+/** MR1-1: run alongside the frozen 0030 assertions on every migrate, with no bypass. */
+export async function assertRoleMembership(client: SettingReader): Promise<void> {
+  await client.query(ROLE_MEMBERSHIP_SQL);
 }
 
 export async function runMigrations(
@@ -168,7 +235,10 @@ export async function runMigrations(
     // applied and drizzle would skip it. Runs after the bypass GUC is set so local/test clusters
     // take the same branch 0030 would.
     await assertRoleInvariants(client);
+    await assertRoleMembership(client);
     await migrate(drizzle({ client }), { migrationsFolder: MIGRATIONS_FOLDER });
+    // L-32-5: a migration could itself grant a privilege or hand over an RLS table.
+    await assertRoleMembership(client);
     if (options?.applyRoles === true) {
       await execSqlFile(client, LOCAL_GRANTS_SQL_PATH);
     }
