@@ -1,0 +1,65 @@
+# frozen-guard: the REAL freeze guard for migrations 0000-0030 and the pin fixture.
+#
+# Security model (pull_request_target):
+#   - Runs the BASE copy of backend/scripts/check-frozen-base.mjs. The PR head is never checked out,
+#     installed, built or executed. It is read only as git objects (git diff / git show / ls-tree).
+#   - Shas and the base ref reach the shell only through env, never by interpolating PR text into run:.
+#   - Token is read-only, credentials are not persisted, there are no secrets, no environment, no cache.
+#   - Every failure exits non-zero. There is no continue-on-error and no if: skip.
+# The job check name is exactly: frozen-guard
+name: frozen-guard
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  frozen-guard:
+    name: frozen-guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FG_BASE_REF: ${{ github.base_ref }}
+      FG_BASE_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.base.sha || github.event.before }}
+      FG_HEAD_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.event.after }}
+      FG_PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Require base main (pull_request_target)
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "pull_request_target" ]; then
+            if [[ ! "$FG_BASE_REF" =~ ^main$ ]]; then
+              echo "::error title=frozen-guard::base ref must be main"
+              exit 1
+            fi
+          fi
+
+      - name: Check out BASE only (trusted copy of the guard)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.base.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch PR head as git objects only
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "pull_request_target" ]; then
+            git -c core.hooksPath=/dev/null fetch --no-tags --no-recurse-submodules --no-write-fetch-head --quiet origin "$FG_HEAD_SHA" \
+              || git -c core.hooksPath=/dev/null fetch --no-tags --no-recurse-submodules --no-write-fetch-head --quiet origin "+refs/pull/${FG_PR_NUMBER}/head"
+          fi
+          git -c core.hooksPath=/dev/null cat-file -e "${FG_HEAD_SHA}^{commit}"
+          git -c core.hooksPath=/dev/null cat-file -e "${FG_BASE_SHA}^{commit}"
+          test "$(git rev-parse --is-shallow-repository)" = "false"
+
+      - name: Run the BASE freeze guard
+        run: |
+          set -euo pipefail
+          node --version
+          node backend/scripts/check-frozen-base.mjs --authoritative
