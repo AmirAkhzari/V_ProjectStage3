@@ -289,6 +289,15 @@ async function memRun(sql: string, guc?: string): Promise<string> {
 }
 const memFail = memRun;
 
+/**
+ * A-32-3: setup must not swallow errors. memRun returns the message so assertions can inspect it,
+ * which made it unsafe for DDL — a failed GRANT would leave the positive case asserting nothing.
+ */
+async function mustRun(sql: string): Promise<void> {
+  const message = await memRun(sql);
+  if (message !== '') throw new Error(`setup failed: ${message}`);
+}
+
 /** Undo every grant touching a scratch/scoped role, both directions; DROP OWNED BY misses these. */
 async function resetGrants(): Promise<void> {
   const names = [...SCRATCH, ...ROLES.map(renamed)];
@@ -306,7 +315,7 @@ async function resetGrants(): Promise<void> {
   } finally {
     await client.end();
   }
-  await memRun(`ALTER ROLE ${renamed(MIGRATOR)} NOSUPERUSER NOBYPASSRLS NOCREATEROLE`);
+  await mustRun(`ALTER ROLE ${renamed(MIGRATOR)} NOSUPERUSER NOBYPASSRLS NOCREATEROLE`);
 }
 
 /** Assert the preflight refuses, naming the offending root and role. */
@@ -333,12 +342,12 @@ describe('MR1-1: the unconditional membership preflight', () => {
 
   describe('MR1-1: baseline and bypass', () => {
     it('passes when the four roles hold no privileged membership', async () => {
-      await memRun(memSql);
+      expect(await memRun(memSql)).toBe('');
     });
 
     /** No bypass branch exists, so allowMissingRoles() setting the GUC cannot disable the check. */
     it('runs unconditionally: no GUC value bypasses it, not even on', async () => {
-      await memRun(`GRANT ${PRIV.CREATEROLE} TO ${renamed('vproject_app')}`);
+      await mustRun(`GRANT ${PRIV.CREATEROLE} TO ${renamed('vproject_app')}`);
       for (const guc of [undefined, '', 'off', 'on', 'ON', 'true']) {
         expect(await memFail(memSql, guc), `GUC ${JSON.stringify(guc)}`).toContain(
           `${renamed('vproject_app')}:MEMBER_OF_${PRIV.CREATEROLE}`,
@@ -351,13 +360,17 @@ describe('MR1-1: the unconditional membership preflight', () => {
     for (const role of APP_ROLES) {
       for (const [attr, target] of Object.entries(PRIV)) {
         it(`${role} may not be a member of a ${attr} role`, async () => {
-          await memRun(`GRANT ${target} TO ${renamed(role)}`);
+          await mustRun(`GRANT ${target} TO ${renamed(role)}`);
           await expectMemberRejected(role, target);
         });
       }
-      for (const builtin of ['pg_read_all_data', 'pg_write_all_data']) {
+      for (const builtin of [
+        'pg_read_all_data',
+        'pg_write_all_data',
+        'pg_execute_server_program',
+      ]) {
         it(`${role} may not be a member of ${builtin}`, async () => {
-          await memRun(`GRANT ${builtin} TO ${renamed(role)}`);
+          await mustRun(`GRANT ${builtin} TO ${renamed(role)}`);
           await expectMemberRejected(role, builtin);
         });
       }
@@ -366,14 +379,14 @@ describe('MR1-1: the unconditional membership preflight', () => {
 
   describe('MR1-1: inherited membership is refused, not just direct grants', () => {
     it('refuses a CREATEROLE role reached through an intermediate role', async () => {
-      await memRun(
+      await mustRun(
         `GRANT ${PRIV.CREATEROLE} TO ${MID[0]}; GRANT ${MID[0]} TO ${renamed('vproject_app')}`,
       );
       await expectMemberRejected('vproject_app', PRIV.CREATEROLE);
     });
 
     it('refuses pg_write_all_data reached two hops away', async () => {
-      await memRun(
+      await mustRun(
         `GRANT pg_write_all_data TO ${MID[1]}; GRANT ${MID[1]} TO ${MID[0]};
        GRANT ${MID[0]} TO ${renamed('vproject_worker')}`,
       );
@@ -382,7 +395,7 @@ describe('MR1-1: the unconditional membership preflight', () => {
 
     /** PG16 forbids cycles outright; the real reachable-set risk is a diamond, which UNION dedupes. */
     it('deduplicates a diamond of grants and reports the privilege once', async () => {
-      await memRun(
+      await mustRun(
         `GRANT ${PRIV.BYPASSRLS} TO ${MID[0]}; GRANT ${PRIV.BYPASSRLS} TO ${MID[1]};
        GRANT ${MID[0]} TO ${MID[2]}; GRANT ${MID[1]} TO ${MID[2]};
        GRANT ${MID[2]} TO ${renamed('vproject_identity')}`,
@@ -394,7 +407,7 @@ describe('MR1-1: the unconditional membership preflight', () => {
     });
 
     it('names every offending root when more than one role is affected', async () => {
-      await memRun(
+      await mustRun(
         `GRANT ${PRIV.CREATEROLE} TO ${renamed('vproject_app')};
        GRANT ${PRIV.CREATEROLE} TO ${renamed('vproject_worker')}`,
       );
@@ -408,25 +421,25 @@ describe('MR1-1: the unconditional membership preflight', () => {
     for (const role of APP_ROLES) {
       for (const attr of ['SUPERUSER', 'BYPASSRLS', 'CREATEROLE', 'CREATEDB'] as const) {
         it(`${role} must not have ${attr}`, async () => {
-          await memRun(`ALTER ROLE ${renamed(role)} ${attr}`);
+          await mustRun(`ALTER ROLE ${renamed(role)} ${attr}`);
           try {
             expect(await memFail(memSql)).toContain(`${renamed(role)}:${attr}`);
           } finally {
-            await memRun(`ALTER ROLE ${renamed(role)} NO${attr}`);
+            await mustRun(`ALTER ROLE ${renamed(role)} NO${attr}`);
           }
         });
       }
     }
   });
 
-  describe('MR1-1: owning an RLS table without FORCE is refused', () => {
+  describe('MR1-1: owning an RLS table is refused, FORCE or not (A-32-1 / F-2)', () => {
     const table = 'mr1_owned';
     afterEach(async () => {
-      await memRun(`DROP TABLE IF EXISTS ${table}`);
+      await mustRun(`DROP TABLE IF EXISTS ${table}`);
     });
 
     it('refuses an RLS table owned by a runtime role when FORCE is not set', async () => {
-      await memRun(
+      await mustRun(
         `CREATE TABLE ${table} (id int); ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
        ALTER TABLE ${table} OWNER TO ${renamed('vproject_app')}`,
       );
@@ -435,70 +448,92 @@ describe('MR1-1: the unconditional membership preflight', () => {
       );
     });
 
-    it('allows the same table once FORCE ROW LEVEL SECURITY is set', async () => {
-      await memRun(
+    /** Ownership defeats RLS: the owner can ALTER/DROP the policy, so FORCE does not make it safe. */
+    it('refuses the same table even with FORCE ROW LEVEL SECURITY set', async () => {
+      await mustRun(
         `CREATE TABLE ${table} (id int); ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
        ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;
        ALTER TABLE ${table} OWNER TO ${renamed('vproject_app')}`,
       );
-      await memRun(memSql);
+      expect(await memFail(memSql)).toContain(
+        `${renamed('vproject_app')}:OWNS_RLS_TABLE:public.${table}`,
+      );
+    });
+
+    /** The closure includes roles reached transitively, not just the root's own OID. */
+    it('refuses an RLS table owned by a role the runtime role reaches transitively', async () => {
+      await mustRun(
+        `CREATE TABLE ${table} (id int); ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
+       ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;
+       ALTER TABLE ${table} OWNER TO ${MID[0]};
+       GRANT ${MID[0]} TO ${renamed('vproject_worker')}`,
+      );
+      expect(await memFail(memSql)).toContain(
+        `${renamed('vproject_worker')}:OWNS_RLS_TABLE:public.${table}`,
+      );
     });
 
     it('ignores a table with RLS disabled, and one owned by the migrator', async () => {
-      await memRun(
+      await mustRun(
         `CREATE TABLE ${table} (id int); ALTER TABLE ${table} OWNER TO ${renamed('vproject_app')}`,
       );
-      await memRun(memSql);
-      await memRun(
+      expect(await memRun(memSql)).toBe('');
+      await mustRun(
         `ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
        ALTER TABLE ${table} OWNER TO ${renamed(MIGRATOR)}`,
       );
-      await memRun(memSql);
+      expect(await memRun(memSql)).toBe('');
     });
   });
 
   describe('MR1-1: a persisted allow_missing_roles is refused', () => {
     afterEach(async () => {
-      await memRun(`ALTER ROLE ${renamed('vproject_app')} RESET ALL`);
-      await memRun(`ALTER DATABASE ${database} RESET ALL`);
+      await mustRun(`ALTER ROLE ${renamed('vproject_app')} RESET ALL`);
+      await mustRun(`ALTER DATABASE ${database} RESET ALL`);
     });
 
     it('refuses a ROLE-level setting', async () => {
-      await memRun(`ALTER ROLE ${renamed('vproject_app')} SET ${GUC} = 'on'`);
+      await mustRun(`ALTER ROLE ${renamed('vproject_app')} SET ${GUC} = 'on'`);
       expect(await memFail(memSql)).toContain(
         `PERSISTED_BYPASS:ALL_DATABASES:${renamed('vproject_app')}`,
       );
     });
 
     it('refuses a DATABASE-level setting', async () => {
-      await memRun(`ALTER DATABASE ${database} SET ${GUC} = 'on'`);
+      await mustRun(`ALTER DATABASE ${database} SET ${GUC} = 'on'`);
       expect(await memFail(memSql)).toContain(`PERSISTED_BYPASS:${database}:ALL_ROLES`);
     });
 
+    /** F-3: a quoted uppercase name is stored verbatim, so the match must be case-insensitive. */
+    it('refuses an UPPERCASE persisted name', async () => {
+      await mustRun(`ALTER DATABASE ${database} SET "VPROJECT.ALLOW_MISSING_ROLES" = 'on'`);
+      expect(await memFail(memSql)).toContain('PERSISTED_BYPASS:');
+    });
+
     it('refuses even a harmless value, since the setting must not exist at all', async () => {
-      await memRun(`ALTER DATABASE ${database} SET ${GUC} = 'off'`);
+      await mustRun(`ALTER DATABASE ${database} SET ${GUC} = 'off'`);
       expect(await memFail(memSql)).toContain('PERSISTED_BYPASS:');
     });
 
     it('passes once the setting is reset', async () => {
-      await memRun(`ALTER DATABASE ${database} SET ${GUC} = 'on'`);
+      await mustRun(`ALTER DATABASE ${database} SET ${GUC} = 'on'`);
       expect(await memFail(memSql)).toContain('PERSISTED_BYPASS:');
-      await memRun(`ALTER DATABASE ${database} RESET ${GUC}`);
-      await memRun(memSql);
+      await mustRun(`ALTER DATABASE ${database} RESET ${GUC}`);
+      expect(await memRun(memSql)).toBe('');
     });
   });
 
   describe('MR1-1: the migrator is attribute-checked only', () => {
     for (const attr of ['SUPERUSER', 'BYPASSRLS'] as const) {
       it(`refuses a ${attr} migrator`, async () => {
-        await memRun(`ALTER ROLE ${renamed(MIGRATOR)} ${attr}`);
+        await mustRun(`ALTER ROLE ${renamed(MIGRATOR)} ${attr}`);
         expect(await memFail(memSql)).toContain(`${renamed(MIGRATOR)}:${attr}`);
       });
     }
 
     it('allows a CREATEROLE migrator, since only SUPERUSER and BYPASSRLS are checked', async () => {
-      await memRun(`ALTER ROLE ${renamed(MIGRATOR)} CREATEROLE`);
-      await memRun(memSql);
+      await mustRun(`ALTER ROLE ${renamed(MIGRATOR)} CREATEROLE`);
+      expect(await memRun(memSql)).toBe('');
     });
   });
 });

@@ -5,11 +5,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
 import { ConfigError, postgresRequiresTls } from '../config.js';
-import {
-  allowMissingRoles,
-  assertLocalRolesTarget,
-  isPrivateOrLoopbackHost,
-} from './localRoles.js';
+import { allowMissingRoles, assertLocalRolesTarget } from './localRoles.js';
 import { provisionLocalRolePasswords } from './roles.js';
 
 export const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../../db/migrations', import.meta.url));
@@ -97,22 +93,24 @@ export async function assertMissingRolesPreflight(
   client: SettingReader,
   databaseUrl: string,
   nodeEnv: string | undefined = process.env['NODE_ENV'],
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
-  let host: string;
   try {
-    host = new URL(databaseUrl).hostname;
+    new URL(databaseUrl);
   } catch {
     throw new ConfigError([{ field: 'MIGRATION_DATABASE_URL', message: 'must be a valid URL' }]);
   }
-  const localTarget = isPrivateOrLoopbackHost(host);
-  const restricted = nodeEnv === 'production' || !localTarget;
+  // A-32-2 / F-1: the ONLY permissive context is the one allowMissingRoles admits (NODE_ENV=test on a
+  // loopback/socket target). Deriving `restricted` from it means development, staging, unset env and
+  // every non-local target refuse a present flag, instead of the old private-IP allowance.
+  const restricted = !allowMissingRoles(databaseUrl, nodeEnv, env);
 
   const result = await client.query(PREFLIGHT_SETTING_SQL);
   const setting = result.rows[0]?.setting ?? null;
   const present = setting !== null && setting !== '';
 
-  // MR1-7: the old `restricted && allowMissingRoles(...)` branch here was unreachable —
-  // allowMissingRoles requires nodeEnv==='test' AND a local host, and both force restricted false.
+  // MR1-7: the old second branch (`restricted && allowMissingRoles(...)`) is now unreachable by
+  // construction — restricted is the negation of allowMissingRoles, so both cannot hold.
   if (restricted && present) {
     throw new ConfigError([
       {
@@ -166,21 +164,26 @@ BEGIN
     UNION
     SELECT g.root, m.roleid
       FROM pg_auth_members m JOIN reachable g ON m.member = g.roleid
+  ), closure(root, roleid) AS (
+    SELECT rolname, oid FROM pg_roles
+     WHERE rolname = ANY(ARRAY['vproject_app', 'vproject_identity', 'vproject_worker'])
+    UNION
+    SELECT root, roleid FROM reachable
   ), findings AS (
     SELECT DISTINCT g.root || ':MEMBER_OF_' || p.rolname AS v
       FROM reachable g JOIN pg_roles p ON p.oid = g.roleid
      WHERE p.rolsuper OR p.rolbypassrls OR p.rolcreaterole
-        OR p.rolname IN ('pg_read_all_data', 'pg_write_all_data')
+        OR p.rolname IN ('pg_read_all_data', 'pg_write_all_data', 'pg_execute_server_program')
     UNION ALL
     SELECT rolname || ':' || a.attr FROM pg_roles r
       CROSS JOIN LATERAL (VALUES ('SUPERUSER', r.rolsuper), ('BYPASSRLS', r.rolbypassrls),
                                  ('CREATEROLE', r.rolcreaterole), ('CREATEDB', r.rolcreatedb)) AS a(attr, flag)
      WHERE r.rolname = ANY(ARRAY['vproject_app', 'vproject_identity', 'vproject_worker']) AND a.flag
     UNION ALL
-    SELECT r.rolname || ':OWNS_RLS_TABLE:' || n.nspname || '.' || c.relname
-      FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE c.relrowsecurity AND NOT c.relforcerowsecurity AND c.relkind IN ('r', 'p')
-       AND r.rolname = ANY(ARRAY['vproject_app', 'vproject_identity', 'vproject_worker'])
+    SELECT DISTINCT cl.root || ':OWNS_RLS_TABLE:' || n.nspname || '.' || t.relname
+      FROM closure cl JOIN pg_class t ON t.relowner = cl.roleid
+      JOIN pg_namespace n ON n.oid = t.relnamespace
+     WHERE t.relrowsecurity AND t.relkind IN ('r', 'p')
     UNION ALL
     SELECT rolname || ':SUPERUSER' FROM pg_roles WHERE rolname = 'vproject_migrator' AND rolsuper
     UNION ALL
@@ -191,7 +194,7 @@ BEGIN
       FROM pg_db_role_setting s
       LEFT JOIN pg_database d ON d.oid = s.setdatabase
       LEFT JOIN pg_roles r ON r.oid = s.setrole
-     WHERE EXISTS (SELECT 1 FROM unnest(s.setconfig) c WHERE c LIKE '${MISSING_ROLES_GUC}=%')
+     WHERE EXISTS (SELECT 1 FROM unnest(s.setconfig) c WHERE lower(c) LIKE '${MISSING_ROLES_GUC}=%')
   )
   SELECT string_agg(v, ' ' ORDER BY v) INTO hits FROM findings;
 
@@ -238,6 +241,9 @@ export async function runMigrations(
     await assertRoleInvariants(client);
     await assertRoleMembership(client);
     await migrate(drizzle({ client }), { migrationsFolder: MIGRATIONS_FOLDER });
+    // L-32-5: a migration could itself grant a privilege or hand over an RLS table, so re-assert
+    // AFTER applying too, not only before.
+    await assertRoleMembership(client);
     if (options?.applyRoles === true) {
       await execSqlFile(client, LOCAL_GRANTS_SQL_PATH);
     }

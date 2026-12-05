@@ -1,4 +1,9 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+// @ts-expect-error — plain-JS lint module, no type declarations; exercised behaviourally here.
+import { buildTargets } from '../../scripts/check-sql-guards.mjs';
 // @ts-expect-error — plain-JS lint module, no type declarations; exercised behaviourally here.
 import { classify, isExemptMigration, stripComments } from '../../scripts/sql-guard-classify.mjs';
 // @ts-expect-error — plain-JS lint module, no type declarations; exercised behaviourally here.
@@ -305,4 +310,58 @@ describe('MR1-12 / L-29-R3: exemption is an exact db/migrations/<name> match', (
       expect(isExemptMigration(label, fixture)).toBe(expected);
     });
   }
+});
+
+/**
+ * L-32-3: the CLI's scan targets and its isExemptMigration wiring, exercised on a temp tree rather
+ * than only through the process exit code.
+ */
+describe('L-32-3: check-sql-guards scan targets and exemption wiring', () => {
+  const fixture = { pinned: { '0001_a.sql': 'h', '0030_b.sql': 'h' }, lintExemptThrough: 29 };
+
+  it('recurses db/ and src/, takes scripts/*.mjs, and marks exemptions per path', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sqlguard-'));
+    try {
+      const files: [string, string][] = [
+        ['db/migrations/0001_a.sql', 'SELECT 1;'],
+        ['db/migrations/0030_b.sql', 'SELECT 1;'],
+        ['db/migrations/0002_unpinned.sql', 'SELECT 1;'],
+        ['db/migrations/backup/0001_a.sql', 'SELECT 1;'],
+        ['db/roles.sql', 'SELECT 1;'],
+        ['src/platform/db/migrate.ts', 'export const x = 1;'],
+        ['src/deep/nested/thing.ts', 'export const y = 1;'],
+        ['scripts/check.mjs', 'export const z = 1;'],
+        ['scripts/notes.txt', 'ignored'],
+        ['src/README.md', 'ignored'],
+      ];
+      for (const [rel, body] of files) {
+        await mkdir(join(root, rel, '..'), { recursive: true });
+        await writeFile(join(root, rel), body);
+      }
+      const targets = (await buildTargets(root, fixture)) as {
+        label: string;
+        exempt: boolean;
+      }[];
+      const labels = targets.map((t) => t.label);
+      expect(labels).toEqual([
+        'db/migrations/0001_a.sql',
+        'db/migrations/0002_unpinned.sql',
+        'db/migrations/0030_b.sql',
+        'db/migrations/backup/0001_a.sql',
+        'db/roles.sql',
+        'scripts/check.mjs',
+        'src/deep/nested/thing.ts',
+        'src/platform/db/migrate.ts',
+      ]);
+      const exempt = Object.fromEntries(targets.map((t) => [t.label, t.exempt]));
+      expect(exempt['db/migrations/0001_a.sql']).toBe(true); // pinned, within boundary
+      expect(exempt['db/migrations/0030_b.sql']).toBe(false); // above boundary
+      expect(exempt['db/migrations/0002_unpinned.sql']).toBe(false);
+      expect(exempt['db/migrations/backup/0001_a.sql']).toBe(false); // subfolder copy
+      expect(exempt['db/roles.sql']).toBe(false);
+      expect(exempt['src/platform/db/migrate.ts']).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });

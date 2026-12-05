@@ -108,3 +108,87 @@ describe('MR1-9: the TypeScript caller compares strictly against on', () => {
     }
   });
 });
+
+/**
+ * A-32-2 / F-1: `restricted` is now the negation of allowMissingRoles, so the ONLY permissive context
+ * is NODE_ENV=test on a loopback/socket target. Development, staging and unset env no longer inherit
+ * the old private-IP allowance, and a flag cannot be smuggled in via libpq `options`.
+ */
+describe('A-32-2: the bypass flag is refused outside test mode', () => {
+  const refuse = async (
+    url: string,
+    nodeEnv: string | undefined,
+    env: Record<string, string> = {},
+    setting: string | null = 'on',
+  ): Promise<void> => {
+    // Passing `undefined` explicitly would fall back to the default parameter, which reads the
+    // ambient NODE_ENV (vitest sets 'test'). Unset has to be exercised through the environment.
+    const saved = process.env['NODE_ENV'];
+    if (nodeEnv === undefined) delete process.env['NODE_ENV'];
+    let message = '';
+    try {
+      await assertMissingRolesPreflight(reader(setting), url, nodeEnv, env);
+    } catch (error) {
+      message = (error as Error).message;
+    } finally {
+      if (saved === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = saved;
+    }
+    expect(message, `${url} NODE_ENV=${String(nodeEnv)} ${JSON.stringify(env)}`).toMatch(
+      /must not be set/,
+    );
+  };
+  const at = (host: string): string => `postgresql://vproject_migrator@${host}:5432/db`;
+
+  it('refuses with NODE_ENV unset on loopback and on a private IP', async () => {
+    await refuse(at('127.0.0.1'), undefined);
+    await refuse(at('10.0.0.5'), undefined);
+  });
+
+  it('refuses in staging on loopback and on a private IP', async () => {
+    await refuse(at('127.0.0.1'), 'staging');
+    await refuse(at('10.0.0.5'), 'staging');
+  });
+
+  it('refuses in development on loopback and on private IPs', async () => {
+    await refuse(at('127.0.0.1'), 'development');
+    await refuse(at('10.0.0.5'), 'development');
+    await refuse(at('192.168.1.4'), 'development');
+  });
+
+  it('refuses a remote hostaddr even when the URL host is loopback', async () => {
+    await refuse(`${at('127.0.0.1')}?hostaddr=203.0.113.9`, 'test');
+  });
+
+  it('refuses a remote PGHOST', async () => {
+    await refuse('postgresql:///db', 'test', { PGHOST: 'db.example.ir' });
+  });
+
+  it('refuses a session-level ?options flag, in every environment', async () => {
+    const url = `${at('127.0.0.1')}?options=-c%20vproject.allow_missing_roles%3Don`;
+    for (const nodeEnv of ['test', 'development', 'staging', 'production', undefined]) {
+      await refuse(url, nodeEnv);
+    }
+  });
+
+  /** F-3: current_setting is case-insensitive, so an uppercase persisted name still reports a value. */
+  it('refuses an uppercase persisted name', async () => {
+    for (const nodeEnv of ['development', 'staging', 'production', undefined]) {
+      await refuse(at('127.0.0.1'), nodeEnv, {}, 'on');
+    }
+  });
+
+  it('still allows the sanctioned test-mode loopback bypass, and an unset flag anywhere', async () => {
+    await assertMissingRolesPreflight(reader('on'), at('127.0.0.1'), 'test', {});
+    const saved = process.env['NODE_ENV'];
+    try {
+      for (const nodeEnv of ['production', 'development', undefined]) {
+        if (nodeEnv === undefined) delete process.env['NODE_ENV'];
+        await assertMissingRolesPreflight(reader(null), at('127.0.0.1'), nodeEnv, {});
+      }
+    } finally {
+      if (saved === undefined) delete process.env['NODE_ENV'];
+      else process.env['NODE_ENV'] = saved;
+    }
+  });
+});

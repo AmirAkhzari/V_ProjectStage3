@@ -12,6 +12,13 @@ import { applyRoles, runMigrations } from '../../src/platform/db/migrate.js';
  *
  * Needs the REAL vproject_* names, so it must OWN its cluster (TEST_PG_ROLELESS_ADMIN_URL, else its
  * own container). nodeEnv is development: allowMissingRoles() would bypass on test.
+ *
+ * L-32-6 / L-29-R4 — CLUSTER OWNERSHIP WARNING: to establish the migrator-only window this suite
+ * issues `DROP ROLE IF EXISTS` for vproject_app/identity/worker/migrator and recreates the migrator.
+ * Roles are CLUSTER-WIDE, so TEST_PG_ROLELESS_ADMIN_URL must NEVER point at a shared cluster (in
+ * particular never the same URL as TEST_PG_ADMIN_URL): doing so destroys the roles other suites are
+ * using mid-run. Give it a dedicated cluster or leave it unset so Testcontainers provides one. The
+ * same applies to TEST_PG_DRIFT_ADMIN_URL, which alters the real roles' attributes.
  */
 const MIGRATOR = 'vproject_migrator';
 const MISSING = ['vproject_app', 'vproject_identity', 'vproject_worker'] as const;

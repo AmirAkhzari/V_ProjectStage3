@@ -83,7 +83,7 @@ describe('allowMissingRoles', () => {
     }
   });
 
-  it('accepts a socket directory or PGHOST socket path', () => {
+  it('accepts socket paths but still refuses a remote URL host alongside them (L-32-6)', () => {
     expect(allowMissingRoles('postgres://u:p@db.example.ir/db?host=/tmp', 'test', {})).toBe(false);
     expect(allowMissingRoles('postgresql:///db', 'test', { PGHOST: '/var/run/postgresql' })).toBe(
       true,

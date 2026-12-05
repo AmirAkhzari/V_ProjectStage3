@@ -27,6 +27,18 @@ import { readFileSync } from 'node:fs';
  *    47 sites live only in the byte-frozen migrations and are exempt. Do not copy the shape into
  *    new SQL: for a boolean decision use pattern 1, and keep NULL out of tenant matching.
  *
+ * 4. Bare SELECT-list value read (L-32-7). The only COALESCE form allowed WITHOUT a comparison, and
+ *    only via the anchored allowlist in sql-guard-allowlist.json (file + full normalized statement +
+ *    setting name + occurrence count):
+ *      SELECT COALESCE(current_setting('vproject.allow_missing_roles', true), '') AS setting
+ *    It decides nothing in SQL; the TypeScript caller compares strictly `=== 'on'`. The '' default
+ *    differs from 'on', so it can never satisfy a comparison if one is later added — and adding a
+ *    comparison, a second copy, or moving it to another file all stop matching the allowlist.
+ *
+ * MR1-9 tightens pattern 1: the default must be a PLAIN literal, compared directly with `=` or
+ * `IS NOT DISTINCT FROM` to another PLAIN literal that differs case-insensitively. E'...', casts,
+ * lower()/trim() wrappers, IN lists and reversed comparisons are all rejected.
+ *
  * NULLIF is never a fix for a boolean guard (A-29-2): NULLIF(NULL, 'off') is still NULL.
  */
 
