@@ -55,6 +55,7 @@ import {
   type StartedPostgresRoles,
   type StartedTestRedis,
 } from '../helpers/containers.js';
+import { comparableHeaders } from '../helpers/comparableHeaders.js';
 
 const REAL_DIST = '44444444-4444-4444-8444-444444444444';
 const DEMO_DRIVER = '03000000-0000-4000-8000-000000000099';
@@ -216,12 +217,6 @@ describe('S11b-6 demo login HTTP', () => {
     });
     await afterRespond;
     return response;
-  };
-
-  // `date` is stamped per response at second resolution, so identical responses differ across it.
-  const comparableHeaders = (headers: Record<string, unknown>): Record<string, unknown> => {
-    const { date: _date, ...rest } = headers;
-    return rest;
   };
 
   it('hides A5/B5 in production even when the flag is set on the config object', async () => {

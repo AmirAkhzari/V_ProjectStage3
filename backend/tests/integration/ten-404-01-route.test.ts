@@ -14,6 +14,7 @@ import {
   startPostgresWithRoles,
   type StartedPostgresRoles,
 } from '../helpers/containers.js';
+import { comparableHeaders } from '../helpers/comparableHeaders.js';
 
 const DIST_1 = '01000000-0000-4000-8000-000000000001';
 const DIST_2 = '01000000-0000-4000-8000-000000000002';
@@ -113,11 +114,6 @@ const authority: SessionAuthority = {
   pgLookupsFor: () => 0,
 };
 
-function withoutRequestId(headers: Record<string, unknown>): Record<string, unknown> {
-  const { 'x-request-id': _requestId, ...rest } = headers;
-  return rest;
-}
-
 describe('TEN-404-01 tenant-scoped 404 uniformity (B25)', () => {
   let pgRoles: StartedPostgresRoles;
   let appPool: pg.Pool;
@@ -167,7 +163,7 @@ describe('TEN-404-01 tenant-scoped 404 uniformity (B25)', () => {
     expect(response.statusCode).not.toBe(403);
     expect(response.body).toBe(missing.body);
     expect(response.json()).toEqual(NOT_FOUND);
-    expect(withoutRequestId(response.headers)).toEqual(withoutRequestId(missing.headers));
+    expect(comparableHeaders(response.headers)).toEqual(comparableHeaders(missing.headers));
   };
 
   it('serves the distributor inside the caller tenant', async () => {
