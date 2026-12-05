@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
+    silent: false, // Vitest 5 defaults to "passed-only"; keep [timing] stats on green runs
     projects: [
       {
         test: {
@@ -24,6 +25,22 @@ export default defineConfig({
             'tests/integration/**/*.test.ts',
             'tests/rls/**/*.test.ts',
             'tests/outbox/pg.harness.test.ts',
+          ],
+          exclude: [
+            'tests/integration/s11b-5a-otp-http.test.ts',
+            'tests/integration/s11b-4a-driver-auth.test.ts',
+          ],
+          testTimeout: 120_000,
+          hookTimeout: 120_000,
+        },
+      },
+      {
+        test: {
+          name: 'timing',
+          environment: 'node',
+          include: [
+            'tests/integration/s11b-5a-otp-http.test.ts',
+            'tests/integration/s11b-4a-driver-auth.test.ts',
           ],
           testTimeout: 120_000,
           hookTimeout: 120_000,

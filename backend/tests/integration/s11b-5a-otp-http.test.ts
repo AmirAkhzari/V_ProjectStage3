@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
 import { pino } from 'pino';
 import { buildApp, type App } from '../../src/app.js';
@@ -21,6 +21,7 @@ import { otpPhoneHash } from '../../src/modules/identity/infra/otp/redisOtpStore
 import { assertRedisForAuthIssuance } from '../../src/platform/auth/failClosed.js';
 import { createRedis } from '../../src/platform/redis.js';
 import { testConfig } from '../helpers/config.js';
+import * as timing from '../helpers/timing.js';
 import {
   attachPgTeardownGuard,
   startPostgresWithRoles,
@@ -30,6 +31,11 @@ import {
 } from '../helpers/containers.js';
 
 const DIST = '11111111-1111-4111-8111-111111111111';
+// PRIMARY: median of per-pair ratios unknown/wrong, max(m, 1/m) < 4. SECONDARY: p95 ratio < 4.
+const OTP_SEED = 20261130;
+const OTP_WARMUP_PAIRS = 5;
+const OTP_PAIRS = 40;
+const OTP_NC_PAIRS = 20;
 let ipSeq = 1;
 function nextIp(): string {
   const n = ipSeq++;
@@ -129,6 +135,44 @@ describe('S11b-5a OTP HTTP A1/A2/B1/B2', () => {
     await afterRespond;
     return response;
   };
+
+  const otpTimingPhone = () => `+98915${String(Math.floor(Math.random() * 9e6) + 1e6)}`;
+  const otpVerify = (p: string) => post('/v1/admin/auth/otp/verify', { phone: p, code: '000000' });
+  async function seedStaffForOtp(): Promise<string> {
+    const phone = otpTimingPhone();
+    await ownerPool.query(
+      `WITH a AS (INSERT INTO identity.accounts (id, typ, phone, status, session_version,
+           must_change_password, created_at) VALUES ($1, 'staff', $2, 'active', 0, false, now())
+           RETURNING id)
+         INSERT INTO identity.staff_memberships (account_id, role, distributor_id, permissions)
+         SELECT id, 'super_admin', NULL, '{}' FROM a`,
+      [randomUUID(), phone],
+    );
+    await post('/v1/admin/auth/otp/send', { phone });
+    return phone;
+  }
+  // Untimed setup, then one timed unknown and one timed wrong verify; order seeded per pair.
+  async function otpPairs(opts: { pairs: number; delayUnknownMs?: number }) {
+    const prng = timing.mulberry32(OTP_SEED);
+    const unknown: number[] = [];
+    const wrong: number[] = [];
+    const ratios: number[] = [];
+    for (let i = 0; i < opts.pairs; i += 1) {
+      const staffPhone = await seedStaffForOtp();
+      const times = [0, 0];
+      for (const which of timing.seededOrder(2, prng)) {
+        const start = performance.now();
+        if (which === 0 && opts.delayUnknownMs) await timing.sleep(opts.delayUnknownMs);
+        const response = await otpVerify(which === 0 ? otpTimingPhone() : staffPhone);
+        times[which] = performance.now() - start;
+        expect(response.statusCode).toBe(422);
+      }
+      unknown.push(times[0]!);
+      wrong.push(times[1]!);
+      ratios.push(times[0]! / times[1]!);
+    }
+    return { unknown, wrong, ratios };
+  }
 
   it('LIM-OTP-T-08 / AUTH-LG-02: A1/B1 byte-identical for registered/unregistered', async () => {
     const staffPhone = '+989121100011';
@@ -386,48 +430,15 @@ describe('S11b-5a OTP HTTP A1/A2/B1/B2', () => {
   });
 
   it('AUTH-LG-02-PR + G7: B2 unknown vs wrong p95 overlap; logs/audit have no code or full phone', async () => {
-    const p95 = (samples: number[]): number => {
-      const sorted = [...samples].sort((a, b) => a - b);
-      return sorted[Math.ceil(0.95 * sorted.length) - 1] ?? 0;
-    };
-    const unknownTimes: number[] = [];
-    const wrongTimes: number[] = [];
-    for (let i = 0; i < 12; i += 1) {
-      const staffPhone = `+989124${String(400000 + i)}`;
-      const accountId = randomUUID();
-      await ownerPool.query(
-        `INSERT INTO identity.accounts
-           (id, typ, phone, status, session_version, must_change_password, created_at)
-         VALUES ($1, 'staff', $2, 'active', 0, false, now())`,
-        [accountId, staffPhone],
-      );
-      await ownerPool.query(
-        `INSERT INTO identity.staff_memberships (account_id, role, distributor_id, permissions)
-         VALUES ($1, 'super_admin', NULL, '{}')`,
-        [accountId],
-      );
-      await post('/v1/admin/auth/otp/send', { phone: staffPhone });
-      const unknownStart = performance.now();
-      const unknown = await post('/v1/admin/auth/otp/verify', {
-        phone: `+989123${String(300000 + i)}`,
-        code: '000000',
-      });
-      unknownTimes.push(performance.now() - unknownStart);
-      expect(unknown.statusCode).toBe(422);
-      const wrongStart = performance.now();
-      const wrong = await post('/v1/admin/auth/otp/verify', {
-        phone: staffPhone,
-        code: '000000',
-      });
-      wrongTimes.push(performance.now() - wrongStart);
-      expect(wrong.statusCode).toBe(422);
-      expect(unknown.json()).toEqual(wrong.json());
-    }
-    const unknownP95 = p95(unknownTimes);
-    const wrongP95 = p95(wrongTimes);
-    expect(unknownP95).toBeGreaterThan(0);
-    expect(wrongP95).toBeGreaterThan(0);
-    expect(Math.max(unknownP95, wrongP95) / Math.min(unknownP95, wrongP95)).toBeLessThan(4);
+    await otpPairs({ pairs: OTP_WARMUP_PAIRS }); // warmup, measured and discarded
+    const { unknown, wrong, ratios } = await otpPairs({ pairs: OTP_PAIRS });
+    const pu = timing.p95NearestRank(unknown);
+    const pw = timing.p95NearestRank(wrong);
+    const medianRatio = timing.median(ratios);
+    const label = `[timing] otp {"seed":${OTP_SEED},"n":${OTP_PAIRS},"warmup":${OTP_WARMUP_PAIRS},"medianRatio":${medianRatio.toFixed(3)},"p95Unknown":${pu.toFixed(3)},"p95Wrong":${pw.toFixed(3)},"p95Ratio":${(Math.max(pu, pw) / Math.min(pu, pw)).toFixed(3)}}`;
+    console.log(label);
+    expect(Math.max(medianRatio, 1 / medianRatio), label).toBeLessThan(4);
+    expect(Math.max(pu, pw) / Math.min(pu, pw), label).toBeLessThan(4);
     const blob = logs.join('\n');
     expect(blob).not.toMatch(/\+9891[0-9]{9}/);
     expect(blob).not.toMatch(/"code":"[0-9]{6}"/);
@@ -437,6 +448,38 @@ describe('S11b-5a OTP HTTP A1/A2/B1/B2', () => {
     expect(JSON.stringify(audits.rows)).not.toMatch(/[0-9]{6}/);
     expect(JSON.stringify(audits.rows)).not.toMatch(/\+9891[0-9]{9}/);
   }, 60_000);
+
+  it('NON-TIMING: B2 unknown and wrong run the same Redis work and return identical bytes', async () => {
+    const staffPhone = await seedStaffForOtp();
+    const spy = vi.spyOn(runtime.redis, 'eval');
+    try {
+      const unknown = await otpVerify(otpTimingPhone());
+      const unknownEvals = spy.mock.calls.length;
+      const wrong = await otpVerify(staffPhone);
+      const norm = (r: typeof unknown) => [
+        r.statusCode,
+        r.body,
+        Object.entries(r.headers)
+          .filter(([name]) => !/^(date|x-request-id)$/i.test(name))
+          .sort(([x], [y]) => x.localeCompare(y)),
+      ];
+      expect(unknownEvals).toBeGreaterThan(0); // consumeOtpChallenge's TAKE script
+      expect(spy.mock.calls.length - unknownEvals).toBe(unknownEvals);
+      expect(norm(wrong)).toEqual(norm(unknown));
+    } finally {
+      spy.mockRestore();
+    }
+  }, 60_000);
+
+  it('NEG control: the same harness detects an injected delay above the ratio limit', async () => {
+    const baseline = timing.median((await otpPairs({ pairs: 3 })).wrong);
+    const delayMs = Math.max(10 * baseline, 20);
+    const { ratios } = await otpPairs({ pairs: OTP_NC_PAIRS, delayUnknownMs: delayMs });
+    const medianRatio = timing.median(ratios);
+    const label = `[timing] otp-negative {"seed":${OTP_SEED},"n":${OTP_NC_PAIRS},"delayMs":${delayMs.toFixed(3)},"medianRatio":${medianRatio.toFixed(3)}}`;
+    console.log(label);
+    expect(Math.max(medianRatio, 1 / medianRatio), label).toBeGreaterThanOrEqual(4);
+  }, 120_000);
 
   it('P16-4: PG history insert fail drops the Redis challenge', async () => {
     const phone = '+989121100041';
