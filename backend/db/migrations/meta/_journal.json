@@ -211,6 +211,13 @@
       "when": 1795600000000,
       "tag": "0029_b68_b70_admin_delivery_confirmation",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795700000000,
+      "tag": "0030_mr1_role_invariants",
+      "breakpoints": true
     }
   ]
 }

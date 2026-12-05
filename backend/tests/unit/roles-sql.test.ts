@@ -29,10 +29,11 @@ describe('local roles.sql', () => {
 describe('0001_platform_infra.sql', () => {
   const sql = readFileSync(join(dbDir, 'migrations/0001_platform_infra.sql'), 'utf8');
 
-  it('fails closed when roles are missing unless allow_missing_roles is on', () => {
-    expect(sql).toMatch(/current_setting\('vproject\.allow_missing_roles'/);
-    expect(sql).toMatch(/RAISE EXCEPTION 'platform infra migration requires roles/);
-  });
+  // MR-1: the fail-closed behaviour of this guard is no longer asserted by regex. 0001 reads the
+  // bypass GUC bare, so `IF ... AND NOT allow_missing` is NULL and skips the raise when the GUC is
+  // unset — a text match could never show that. The behaviour is proven on real PG16 in
+  // tests/integration/mr1-role-invariants.test.ts, and 0030 is the forward fix. This file stays
+  // byte-identical (tests/unit/migration-immutability.test.ts).
 
   it('does not grant vproject_app SELECT on outbox_events', () => {
     expect(sql).not.toMatch(/GRANT SELECT ON TABLE platform\.outbox_events TO vproject_app/);
