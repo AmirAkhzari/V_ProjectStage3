@@ -76,6 +76,37 @@ describe('GUC guard lint: the two safe forms pass', () => {
     expect(found[0]?.safe).toBe(true);
   });
 
+  /**
+   * L-29-R1 / MR1-9: COALESCE only fails closed when the default differs from the compared value.
+   * Confirmed on PG16: with the GUC unset, COALESCE(x,'on')='on' is TRUE, so the guard is bypassed.
+   */
+  const matchingDefault: [string, string][] = [
+    ["COALESCE(x,'on') = 'on'", "SELECT COALESCE(current_setting('g', true), 'on') = 'on';"],
+    [
+      "COALESCE(x,'on') IS NOT DISTINCT FROM 'on'",
+      "SELECT COALESCE(current_setting('g', true), 'on') IS NOT DISTINCT FROM 'on';",
+    ],
+    ["COALESCE(x,'') = ''", "SELECT COALESCE(current_setting('g', true), '') = '';"],
+    [
+      'the matching default spanning lines',
+      "SELECT COALESCE(\n  current_setting('g', true),\n  'on'\n) = 'on';",
+    ],
+  ];
+  for (const [label, sql] of matchingDefault) {
+    it(`rejects ${label} — the default fails open`, () => {
+      const found = run(sql);
+      expect(found).toHaveLength(1);
+      expect(found[0]?.category).toBe('UNSAFE:coalesce-default-matches');
+      expect(found[0]?.safe).toBe(false);
+    });
+  }
+
+  it("accepts COALESCE(x,'off') = 'on' — a fail-closed default", () => {
+    const found = run("SELECT COALESCE(current_setting('g', true), 'off') = 'on';");
+    expect(found[0]?.category).toBe('safe:coalesce');
+    expect(found[0]?.safe).toBe(true);
+  });
+
   it('COALESCE spanning lines is safe', () => {
     const found = run(`SELECT COALESCE(\n  current_setting('app.x', true),\n  'off'\n) = 'on';`);
     expect(found).toHaveLength(1);

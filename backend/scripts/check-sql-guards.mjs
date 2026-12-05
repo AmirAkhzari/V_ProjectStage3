@@ -14,8 +14,15 @@ const ROOT = new URL('..', import.meta.url).pathname;
 const fixture = JSON.parse(
   await readFile(join(ROOT, 'tests/fixtures/frozen-migrations.json'), 'utf8'),
 );
-/** Files at or below the freeze boundary are exempt. Anything newer is pinned AND linted. */
-const isExempt = (name) => Number(name.slice(0, 4)) <= fixture.lintExemptThrough;
+/**
+ * L-29-R2 / MR1-10: exemption is narrow. A file is exempt only if it is a pinned migration under
+ * db/migrations/ at or below the freeze boundary — never a src/ or scripts/ file that happens to
+ * start with a low number, and never an unpinned file. Anything else is linted.
+ */
+const isExempt = (label, name) =>
+  label.startsWith('db/migrations/') &&
+  Object.hasOwn(fixture.pinned, name) &&
+  Number(name.slice(0, 4)) <= fixture.lintExemptThrough;
 const AUDIT = process.argv.includes('--audit');
 
 /** Recursively collect files under `dir` whose name passes `accept`. */
@@ -25,7 +32,7 @@ async function walk(dir, prefix, accept) {
     const path = join(dir, entry.name);
     const label = `${prefix}${entry.name}`;
     if (entry.isDirectory()) out.push(...(await walk(path, `${label}/`, accept)));
-    else if (accept(entry.name)) out.push({ path, label, exempt: isExempt(entry.name) });
+    else if (accept(entry.name)) out.push({ path, label, exempt: isExempt(label, entry.name) });
   }
   return out;
 }

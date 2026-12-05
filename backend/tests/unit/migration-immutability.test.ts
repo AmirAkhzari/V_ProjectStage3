@@ -55,6 +55,14 @@ describe('migrations are byte-identical to their pinned hashes', () => {
 });
 
 describe('the lint exemption boundary', () => {
+  /**
+   * L-29-R2 / MR1-10: hard-pinned. Raising this field in the fixture would silently exempt newer
+   * migrations from the GUC lint, so editing it must fail here rather than widen the exemption.
+   */
+  it('lintExemptThrough is exactly 29', () => {
+    expect(fixture.lintExemptThrough).toBe(29);
+  });
+
   it('every exempt file is pinned, so exemption cannot outlive the freeze', () => {
     const exempt = onDisk().filter((f) => Number(f.slice(0, 4)) <= fixture.lintExemptThrough);
     expect(exempt.length).toBeGreaterThan(0);

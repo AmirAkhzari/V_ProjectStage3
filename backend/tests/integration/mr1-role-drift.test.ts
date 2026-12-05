@@ -141,6 +141,32 @@ describe('A-29-1: role drift after 0030 is applied is still refused', () => {
     'MEMBER_OF_OWNER_OR_MIGRATOR',
   );
 
+  /**
+   * A-29-R1: a flag persisted with ALTER DATABASE ... SET is present in every later session, so it
+   * would disable 0030's assertions for good. Only assertMissingRolesPreflight refuses it — the role
+   * assertions themselves honour the bypass. Deleting that call let this case pass; now it fails.
+   */
+  it('refuses a database-level bypass on a production migrate', async () => {
+    const migrator = new URL(url);
+    migrator.username = 'vproject_migrator';
+    migrator.password = 'drift-test';
+    await exec(`ALTER DATABASE ${database} SET vproject.allow_missing_roles = 'on'`);
+    await exec('ALTER ROLE vproject_app BYPASSRLS');
+    try {
+      const message = await runMigrations(migrator.toString(), { nodeEnv: 'production' }).then(
+        () => {
+          throw new Error('expected the persisted bypass to be refused, but migrate succeeded');
+        },
+        (error: Error) => error.message,
+      );
+      expect(message).toMatch(/must not be set/);
+    } finally {
+      await exec(`ALTER DATABASE ${database} RESET vproject.allow_missing_roles`);
+      await exec('ALTER ROLE vproject_app NOBYPASSRLS');
+    }
+    await migrate();
+  });
+
   it('refuses a role that no longer exists after the fact', async () => {
     // RENAME, not DROP: the chain's grants depend on the role, so Postgres refuses DROP. Renaming
     // makes the NAME absent, which is what 0030 asserts, and keeps the grants for the restore.
