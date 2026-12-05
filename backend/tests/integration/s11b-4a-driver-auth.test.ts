@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import argon2 from 'argon2';
 import { parse } from 'yaml';
@@ -14,6 +14,7 @@ import {
 } from '../../src/modules/identity/application/driverAuth.js';
 import { userLockKey } from '../../src/modules/identity/application/loginLimiter.js';
 import {
+  DUMMY_ARGON2ID_HASH,
   TEST_AUDIT_HASH_KEY,
   hashUsernameForAudit,
 } from '../../src/modules/identity/domain/loginPolicy.js';
@@ -31,6 +32,7 @@ import { pino } from 'pino';
 import { pinoOptions } from '../../src/platform/logger.js';
 import { createRedis } from '../../src/platform/redis.js';
 import { productionApiConfig, testConfig } from '../helpers/config.js';
+import * as timing from '../helpers/timing.js';
 import {
   attachPgTeardownGuard,
   startPostgresWithRoles,
@@ -41,6 +43,11 @@ import {
 
 const DIST = '11111111-1111-1111-1111-111111111111';
 const PASSWORD = 'correct-horse-12';
+// DRIVER_SAMPLES rounds of unknown/wrong/inactive, shuffled by DRIVER_SEED; warmup discarded.
+const DRIVER_SEED = 20261130;
+const DRIVER_WARMUP = 10;
+const DRIVER_SAMPLES = 200;
+const DRIVER_NC_SAMPLES = 20;
 const yamlPath = join(dirname(fileURLToPath(import.meta.url)), '../../openapi/openapi-v1.2.0.yaml');
 let loginIpSeq = 1;
 
@@ -185,6 +192,36 @@ describe('S11b-4a driver C1/C2', () => {
     });
   }
 
+  async function driverRounds(opts: { rounds: number; delayWrongMs?: number }) {
+    const prng = timing.mulberry32(DRIVER_SEED);
+    const seed = (prefix: string, status?: 'inactive') =>
+      Promise.all(
+        Array.from({ length: opts.rounds }, () =>
+          seedDriver(`${prefix}-${randomUUID().slice(0, 8)}`, status ? { status } : {}),
+        ),
+      ).then((rows) => rows.map((row) => row.username));
+    const [wrong, dead] = await Promise.all([seed('tw'), seed('td', 'inactive')]);
+    const samples: [number[], number[], number[]] = [[], [], []];
+    for (let i = 0; i < opts.rounds; i += 1) {
+      const keys = await redis.keys('login:*');
+      if (keys.length > 0) await redis.del(...keys);
+      const calls = [
+        () => login(`gone-${randomUUID().slice(0, 8)}`, PASSWORD),
+        () => login(wrong[i]!, 'wrong-password-99'),
+        () => login(dead[i]!, PASSWORD),
+      ];
+      const round = [0, 0, 0];
+      for (const which of timing.seededOrder(3, prng)) {
+        const start = performance.now();
+        if (which === 1 && opts.delayWrongMs) await timing.sleep(opts.delayWrongMs);
+        const response = await calls[which]!();
+        round[which] = performance.now() - start;
+        expect(response.statusCode).toBe(401);
+      }
+      for (let c = 0; c < 3; c += 1) samples[c]!.push(round[c]!);
+    }
+    return { unknown: samples[0]!, wrong: samples[1]!, inactive: samples[2]! };
+  }
   it('C1 issues a session; C2 rotates then grace-replays without a new RT; G6 validates real bodies', async () => {
     const { username, accountId } = await seedDriver(`drv-${randomUUID().slice(0, 8)}`);
     const first = await login(username);
@@ -293,34 +330,54 @@ describe('S11b-4a driver C1/C2', () => {
   });
 
   it('AUTH-LG-02-PR: unknown vs wrong vs inactive p95 timing overlap', async () => {
-    const wrongUsers: string[] = [];
-    const deadUsers: string[] = [];
-    for (let i = 0; i < 30; i += 1) {
-      wrongUsers.push((await seedDriver(`tw-${randomUUID().slice(0, 8)}`)).username);
-      deadUsers.push(
-        (await seedDriver(`td-${randomUUID().slice(0, 8)}`, { status: 'inactive' })).username,
-      );
-    }
-    const p95 = async (users: string[], password: string) => {
-      const times: number[] = [];
-      for (const user of users) {
-        const start = performance.now();
-        const response = await login(user, password);
-        times.push(performance.now() - start);
-        expect(response.statusCode).toBe(401);
-      }
-      times.sort((a, b) => a - b);
-      return times[Math.ceil(0.95 * times.length) - 1] ?? 0;
-    };
-    const unknown = await p95(
-      Array.from({ length: 30 }, () => `gone-${randomUUID().slice(0, 8)}`),
-      PASSWORD,
-    );
-    const wrong = await p95(wrongUsers, 'wrong-password-99');
-    const dead = await p95(deadUsers, PASSWORD);
-    expect(Math.abs(unknown - wrong)).toBeLessThan(50);
-    expect(Math.abs(unknown - dead)).toBeLessThan(50);
+    await driverRounds({ rounds: DRIVER_WARMUP }); // warmup, measured and discarded
+    const { unknown, wrong, inactive } = await driverRounds({ rounds: DRIVER_SAMPLES });
+    const dWrong = Math.abs(timing.p95NearestRank(unknown) - timing.p95NearestRank(wrong));
+    const dInactive = Math.abs(timing.p95NearestRank(unknown) - timing.p95NearestRank(inactive));
+    const label = `[timing] driver {"seed":${DRIVER_SEED},"n":${DRIVER_SAMPLES},"p95Unknown":${timing.p95NearestRank(unknown).toFixed(3)},"p95Wrong":${timing.p95NearestRank(wrong).toFixed(3)},"p95Inactive":${timing.p95NearestRank(inactive).toFixed(3)},"dWrong":${dWrong.toFixed(3)},"dInactive":${dInactive.toFixed(3)}}`;
+    console.log(label);
+    expect(dWrong, label).toBeLessThan(50);
+    expect(dInactive, label).toBeLessThan(50);
   }, 180_000);
+
+  it('NON-TIMING: each failure path verifies once and returns identical bytes', async () => {
+    const active = await seedDriver(`det-${randomUUID().slice(0, 8)}`);
+    const dead = await seedDriver(`detd-${randomUUID().slice(0, 8)}`, { status: 'inactive' });
+    const spy = vi.spyOn(runtime.hasher, 'verify');
+    try {
+      const once = async (username: string, password: string) => {
+        spy.mockClear();
+        const response = await login(username, password);
+        expect(spy).toHaveBeenCalledTimes(1);
+        return { response, hash: spy.mock.calls[0]?.[0] };
+      };
+      const unknown = await once(`gone-${randomUUID().slice(0, 8)}`, PASSWORD);
+      const wrong = await once(active.username, 'wrong-password-99');
+      const inactive = await once(dead.username, PASSWORD);
+      const norm = (r: typeof unknown.response) => [
+        r.statusCode,
+        r.body,
+        Object.entries(r.headers)
+          .filter(([name]) => !/^(date|x-request-id)$/i.test(name))
+          .sort(([x], [y]) => x.localeCompare(y)),
+      ];
+      expect(unknown.hash).toBe(DUMMY_ARGON2ID_HASH);
+      expect(norm(wrong.response)).toEqual(norm(unknown.response));
+      expect(norm(inactive.response)).toEqual(norm(unknown.response));
+    } finally {
+      spy.mockRestore();
+    }
+  }, 60_000);
+
+  it('NEG control: the same harness detects a 150 ms delay above the p95 limit', async () => {
+    const sample = await driverRounds({ rounds: DRIVER_NC_SAMPLES, delayWrongMs: 150 });
+    const dWrong = Math.abs(
+      timing.p95NearestRank(sample.unknown) - timing.p95NearestRank(sample.wrong),
+    );
+    const label = `[timing] driver-negative {"seed":${DRIVER_SEED},"n":${DRIVER_NC_SAMPLES},"delayMs":150,"dWrong":${dWrong.toFixed(3)}}`;
+    console.log(label);
+    expect(dWrong, label).toBeGreaterThanOrEqual(50);
+  }, 120_000);
 
   it('V11-O2-01: over-long username or password is invalid_credentials before lookup', async () => {
     const response = await login('x'.repeat(65), PASSWORD);
