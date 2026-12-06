@@ -36,6 +36,8 @@ jobs:
           node-version-file: backend/.nvmrc
           cache: pnpm
           cache-dependency-path: backend/pnpm-lock.yaml
+      - name: Node version
+        run: node --version && node -e "process.exit(process.versions.node.split('.')[0]==='24'?0:1)"
       - name: Install
         run: pnpm install --frozen-lockfile
       - name: AUTH-XSS-02 production dependency audit
