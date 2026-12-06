@@ -206,6 +206,28 @@ export async function assertRoleMembership(client: SettingReader): Promise<void>
   await client.query(ROLE_MEMBERSHIP_SQL);
 }
 
+/**
+ * PM-C: read-only pre-flight for the db-migrate plan job. Runs the same checks migrate.ts runs before
+ * it applies anything (bypass refusal, role invariants, transitive membership) and nothing else. The
+ * caller is expected to hold a READ ONLY transaction, so a failing check cannot leave a write behind.
+ */
+export async function assertPlanPreflight(
+  client: SettingReader,
+  databaseUrl: string,
+  nodeEnv: string | undefined = process.env['NODE_ENV'],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  await assertMissingRolesPreflight(client, databaseUrl, nodeEnv, env);
+  await assertRoleInvariants(client);
+  await assertRoleMembership(client);
+}
+
+/**
+ * PM-C: the migrate session waits at most this long for a lock. A migration that needs ACCESS
+ * EXCLUSIVE on a busy table fails fast and the run is retried, instead of queueing behind live traffic.
+ */
+export const MIGRATE_LOCK_TIMEOUT = '5s';
+
 export async function runMigrations(
   databaseUrl: string,
   options?: { applyRoles?: boolean; nodeEnv?: string; rolePassword?: string },
@@ -215,6 +237,7 @@ export async function runMigrations(
   await client.connect();
   try {
     await assertMissingRolesPreflight(client, databaseUrl, nodeEnv);
+    await client.query(`SET lock_timeout = '${MIGRATE_LOCK_TIMEOUT}'`);
     if (options?.applyRoles === true) {
       assertLocalRolesTarget(databaseUrl, nodeEnv);
       await applyRoles(client);

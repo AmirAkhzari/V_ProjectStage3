@@ -1,13 +1,12 @@
 name: db-migrate
 
-# Manual only. Applying migrations to a hosted database is an operator decision, never a side
-# effect of a push. The read-only pre-flight always runs, including in `plan` mode, so the pending
-# list and the role/grant state can be inspected without writing anything.
+# Manual, from main. `plan`: read-only preflight (MIGRATION_PLAN_DATABASE_URL). `apply`: needs plan,
+# the production environment, MR1_CLOSED == 'true', and a backup_ref (Neon branch or snapshot id).
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'plan = read-only pre-flight only; apply = run db:migrate'
+        description: 'plan = read-only preflight; apply = db:migrate after plan'
         required: true
         default: plan
         type: choice
@@ -17,67 +16,194 @@ on:
       confirm:
         description: 'For apply: type apply-production to confirm'
         required: false
+        default: ''
+        type: string
+      backup_ref:
+        description: 'For apply: Neon branch or snapshot id taken before this run'
+        required: false
+        default: ''
         type: string
 
 permissions:
   contents: read
 
-# Never let two migration runs overlap, and never cancel one that is already applying.
 concurrency:
-  group: db-migrate
+  group: db-migrate-production
   cancel-in-progress: false
 
 jobs:
-  migrate:
-    name: db-migrate (${{ inputs.mode }})
+  plan:
+    name: db-migrate plan (read-only)
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    # Put required reviewers on this environment to gate `apply`. Secrets may be repo- or
-    # environment-scoped; MIGRATION_DATABASE_URL must be the vproject_migrator, UNPOOLED URL.
-    environment: production
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: backend
-    env:
-      NODE_ENV: production
-      MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
     steps:
+      - name: Ref guard (main only)
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::db-migrate runs from refs/heads/main only."
+            exit 1
+          fi
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: main
           persist-credentials: false
+
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         with:
           version: 10.33.4
+
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: backend/.nvmrc
           cache: pnpm
           cache-dependency-path: backend/pnpm-lock.yaml
-      - name: Install
-        run: pnpm install --frozen-lockfile
 
-      - name: Require explicit confirmation before applying
-        if: inputs.mode == 'apply' && inputs.confirm != 'apply-production'
+      # No secrets on install; --ignore-scripts still builds (tsx and tsc need no install scripts).
+      - name: Require Node 24, then install (no secrets, no install scripts)
         run: |
-          echo "::error::Refusing to apply. Re-run with confirm set to 'apply-production'."
-          exit 1
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 24
+          pnpm install --frozen-lockfile --ignore-scripts
 
-      # Read-only: BEGIN TRANSACTION READ ONLY, no DDL/DML. Reports pending migrations, the
-      # connected role, and whether db/production-bootstrap.sql has been applied.
+      - name: Mask derived connection values
+        env:
+          MIGRATION_PLAN_DATABASE_URL: ${{ secrets.MIGRATION_PLAN_DATABASE_URL }}
+        run: |
+          node -e '
+          let u;
+          try { u = new URL(process.env.MIGRATION_PLAN_DATABASE_URL); } catch { console.log("::error::MIGRATION_PLAN_DATABASE_URL is missing or invalid"); process.exit(1); }
+          for (const v of [u.hostname, decodeURIComponent(u.username)]) if (v) console.log(`::add-mask::${v}`);
+          '
+
+      # Read-only: refuses any role that can write, runs the MR-1 preflight, lists pending migrations.
       - name: Pre-flight plan (read-only)
-        run: node scripts/migration-plan.mjs
+        env:
+          MIGRATION_PLAN_DATABASE_URL: ${{ secrets.MIGRATION_PLAN_DATABASE_URL }}
+          NODE_ENV: production
+        run: set -o pipefail; pnpm db:plan 2>&1 | tee "$RUNNER_TEMP/plan.txt"
 
-      # No --apply-roles: assertLocalRolesTarget refuses production and non-loopback hosts, so
-      # roles must already exist (db/production-bootstrap.sql, run as the owner).
+      - name: Step summary
+        env:
+          ACTOR: ${{ github.actor }}
+          SHA: ${{ github.sha }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          echo "## db-migrate plan (read-only): actor $ACTOR, sha $SHA, mode $MODE, backup_ref n/a" >> "$GITHUB_STEP_SUMMARY"
+          grep '^  PENDING' "$RUNNER_TEMP/plan.txt" >> "$GITHUB_STEP_SUMMARY" || echo "No pending migrations." >> "$GITHUB_STEP_SUMMARY"
+
+  apply:
+    name: db-migrate apply (production)
+    needs: plan
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'apply' && inputs.confirm == 'apply-production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Ref and confirmation guard
+        env:
+          MODE: ${{ inputs.mode }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then echo "::error::apply runs from main only."; exit 1; fi
+          if [ "$MODE" != "apply" ] || [ "$CONFIRM" != "apply-production" ]; then
+            echo "::error::Refusing to apply. Set mode=apply and confirm=apply-production."
+            exit 1
+          fi
+
+      # MR-1 hard gate: no database connection is made until MR1_CLOSED is 'true'.
+      - name: MR-1 gate (repo variable MR1_CLOSED must be 'true')
+        env:
+          MR1_CLOSED: ${{ vars.MR1_CLOSED }}
+        run: |
+          if [ "$MR1_CLOSED" != "true" ]; then
+            echo "::error::Refusing to apply: MR-1 is not closed (repo variable MR1_CLOSED must be 'true')."
+            exit 1
+          fi
+
+      # Neon branch or snapshot id, checked before any connection and never echoed back.
+      - name: Validate backup reference
+        env:
+          BACKUP_REF: ${{ inputs.backup_ref }}
+        run: |
+          if [[ ! "$BACKUP_REF" =~ ^[a-z0-9][a-z0-9-]{5,79}$ ]]; then
+            echo "::error::backup_ref must be a Neon branch or snapshot id (lowercase, digits, hyphens; 6-80 chars). See DEPLOY_ENV.md."
+            exit 1
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          version: 10.33.4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: backend/.nvmrc
+          cache: pnpm
+          cache-dependency-path: backend/pnpm-lock.yaml
+
+      - name: Require Node 24, then install (no secrets, no install scripts)
+        run: |
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 24
+          pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Mask derived connection values
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+          MIGRATION_PLAN_DATABASE_URL: ${{ secrets.MIGRATION_PLAN_DATABASE_URL }}
+        run: |
+          node -e '
+          for (const n of ["MIGRATION_DATABASE_URL", "MIGRATION_PLAN_DATABASE_URL"]) {
+            let u;
+            try { u = new URL(process.env[n]); } catch { console.log(`::error::${n} is missing or invalid`); process.exit(1); }
+            for (const v of [u.hostname, decodeURIComponent(u.username)]) if (v) console.log(`::add-mask::${v}`);
+          }
+          '
+
+      - name: Pre-flight plan (read-only, before apply)
+        env:
+          MIGRATION_PLAN_DATABASE_URL: ${{ secrets.MIGRATION_PLAN_DATABASE_URL }}
+          NODE_ENV: production
+        run: set -o pipefail; pnpm db:plan 2>&1 | tee "$RUNNER_TEMP/plan-before.txt"
+
+      # The migrator URL is unpooled and TLS-only; migrate.ts refuses other roles in production and
+      # sets lock_timeout (5s) for the migrate session.
       - name: Apply migrations
-        if: inputs.mode == 'apply'
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+          NODE_ENV: production
         run: pnpm db:migrate
 
       - name: Post-apply plan (read-only)
-        if: inputs.mode == 'apply'
-        run: node scripts/migration-plan.mjs
+        env:
+          MIGRATION_PLAN_DATABASE_URL: ${{ secrets.MIGRATION_PLAN_DATABASE_URL }}
+          NODE_ENV: production
+        run: set -o pipefail; pnpm db:plan 2>&1 | tee "$RUNNER_TEMP/plan-after.txt"
 
-      - name: Reminder — schema grants are a separate owner step
-        if: inputs.mode == 'apply'
+      # PM-2: policies, grants, triggers and the guard function must match the security golden.
+      - name: Post-apply security golden check (drift fails the run)
+        env:
+          MIGRATION_PLAN_DATABASE_URL: ${{ secrets.MIGRATION_PLAN_DATABASE_URL }}
+          NODE_ENV: production
+        run: pnpm db:golden
+
+      - name: Step summary
+        env:
+          ACTOR: ${{ github.actor }}
+          SHA: ${{ github.sha }}
+          MODE: ${{ inputs.mode }}
+          BACKUP_REF: ${{ inputs.backup_ref }}
         run: |
-          echo "If the post-apply plan warns about missing USAGE, run db/production-bootstrap.sql"
-          echo "as the database OWNER. Migrations alone do not grant schema USAGE to vproject_app."
+          echo "## db-migrate apply (production): actor $ACTOR, sha $SHA, mode $MODE, backup_ref $BACKUP_REF" >> "$GITHUB_STEP_SUMMARY"
+          grep '^  PENDING' "$RUNNER_TEMP/plan-before.txt" >> "$GITHUB_STEP_SUMMARY" || echo "No pending migrations." >> "$GITHUB_STEP_SUMMARY"
+          echo "Rollback: backend/docs/DEPLOY_ENV.md, 'db-migrate rollback'." >> "$GITHUB_STEP_SUMMARY"
