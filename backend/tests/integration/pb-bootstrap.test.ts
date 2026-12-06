@@ -31,7 +31,10 @@ const OTHER = `${prefix}other`;
 const PLAN = `${prefix}plan`;
 const DATABASE = `pb_${suffix}`;
 
-/** psql-free runner: drop the \set line and wrap the file in one transaction, as `psql -1` does. */
+/**
+ * psql-free runner: drop the \set line only. The file owns its transaction (BEGIN ... COMMIT), so it is sent raw:
+ * this is the no-`-1` path (A-37-2). A failure aborts it, and closing the connection rolls it back.
+ */
 const bootstrapBody = rename(BOOTSTRAP.replace(/^\\set ON_ERROR_STOP on\s*$/m, ''));
 
 let container: StartedPostgreSqlContainer | undefined;
@@ -75,7 +78,7 @@ async function asOwner(sql: string, authorization: string = OWNER): Promise<void
 /** Returns the error message, or null. A failed multi-statement query aborts its transaction; closing the client rolls back. */
 async function runBootstrap(): Promise<string | null> {
   try {
-    await asOwner(`BEGIN;\n${bootstrapBody}\nCOMMIT;`);
+    await asOwner(bootstrapBody);
     return null;
   } catch (error) {
     return (error as Error).message;
@@ -92,6 +95,20 @@ const settingsOf = async (role: string): Promise<string[]> => {
   );
   return result?.rows[0]?.setconfig ?? [];
 };
+
+/** Whether PUBLIC holds CONNECT on the test database (checked as a plain client, on that database). */
+async function publicHasConnect(): Promise<boolean> {
+  const client = new pg.Client({ connectionString: dbUrl });
+  await client.connect();
+  try {
+    const result = await client.query<{ ok: boolean }>(
+      `SELECT has_database_privilege('public', current_database(), 'CONNECT') AS ok`,
+    );
+    return result.rows[0]?.ok === true;
+  } finally {
+    await client.end();
+  }
+}
 
 const preflight = async (): Promise<string | null> => {
   try {
@@ -151,12 +168,107 @@ describe('production bootstrap on PG16 as a non-superuser owner (PB-1, PB-2, PB-
     expect(error).toMatch(/membership:/);
     expect(await settingsOf(ROLE('worker'))).toContain('statement_timeout=999s');
 
-    // The DEPLOY_ENV.md remedy: revoke the other grantor's row, then re-run. The bootstrap re-grants correctly.
+    // The DEPLOY_ENV.md remedy: revoke every foreign row (the owner's row by its grantor, OTHER's own row), then
+    // re-run. The bootstrap re-grants the owner correctly.
     await asAdmin(`REVOKE ${ROLE('migrator')} FROM ${OWNER} GRANTED BY ${OTHER}`);
+    await asAdmin(`REVOKE ${ROLE('migrator')} FROM ${OTHER}`);
     expect(await runBootstrap()).toBeNull();
     expect(await settingsOf(ROLE('worker'))).toContain('statement_timeout=60s');
-    await asAdmin(`REVOKE ${ROLE('migrator')} FROM ${OTHER}`).catch(() => {});
     await asAdmin(`DROP ROLE IF EXISTS ${OTHER}`);
+  }, 120_000);
+
+  /**
+   * Injects one bad membership row with `inject`, expects the assert to refuse with a membership problem, then
+   * removes the row with `cleanup`. The caller re-runs the bootstrap once every foreign row is gone. A grant to the owner by the owner itself cannot
+   * stand in for these cases: PostgreSQL refuses ADMIN OPTION back to the grantor, and the bootstrap's own
+   * INHERIT FALSE re-grant repairs an owner-granted row. So the foreign rows are granted by OTHER.
+   */
+  async function expectMembershipRefused(
+    inject: () => Promise<void>,
+    cleanup: string[],
+  ): Promise<void> {
+    await asAdmin(`REVOKE ${ROLE('migrator')} FROM ${OWNER} GRANTED BY ${OWNER}`).catch(() => {});
+    await inject();
+    const error = await runBootstrap();
+    expect(error).toMatch(/production bootstrap assert failed; nothing was committed/);
+    expect(error).toMatch(/membership:/);
+    for (const statement of cleanup) await asAdmin(statement);
+  }
+
+  /** OTHER is an ADMIN of the migrator (granted by the superuser), so it may grant the owner a row of its own. */
+  async function withOther(run: () => Promise<void>): Promise<void> {
+    await asAdmin(`CREATE ROLE ${OTHER} NOLOGIN`);
+    await asAdmin(
+      `GRANT ${ROLE('migrator')} TO ${OTHER} WITH ADMIN OPTION, INHERIT FALSE, SET TRUE`,
+    );
+    try {
+      await run();
+    } finally {
+      await asAdmin(`REVOKE ${ROLE('migrator')} FROM ${OWNER} GRANTED BY ${OTHER}`).catch(() => {});
+      await asAdmin(`REVOKE ${ROLE('migrator')} FROM ${OTHER}`).catch(() => {});
+      await asAdmin(`DROP ROLE IF EXISTS ${OTHER}`);
+    }
+  }
+
+  it('A-37-1 negative 1: a second member of vproject_migrator is refused (strict allowlist)', async () => {
+    const extra = ROLE('extra');
+    await asAdmin(`CREATE ROLE ${extra} NOLOGIN`);
+    await expectMembershipRefused(
+      () => asAdmin(`GRANT ${ROLE('migrator')} TO ${extra} WITH INHERIT FALSE, SET TRUE`),
+      [`REVOKE ${ROLE('migrator')} FROM ${extra}`, `DROP ROLE ${extra}`],
+    );
+    expect(await runBootstrap()).toBeNull();
+  }, 120_000);
+
+  it('A-37-1 negative 2: the owner SET-only row granted by another role is refused (grantor must be the owner)', async () => {
+    await withOther(async () => {
+      await expectMembershipRefused(
+        () => asOwner(`GRANT ${ROLE('migrator')} TO ${OWNER} WITH INHERIT FALSE, SET TRUE`, OTHER),
+        [`REVOKE ${ROLE('migrator')} FROM ${OWNER} GRANTED BY ${OTHER}`],
+      );
+    });
+    expect(await runBootstrap()).toBeNull();
+  }, 120_000);
+
+  it('A-37-1 negative 3: the owner holding ADMIN OPTION from another role is refused', async () => {
+    await withOther(async () => {
+      await expectMembershipRefused(
+        () =>
+          asOwner(
+            `GRANT ${ROLE('migrator')} TO ${OWNER} WITH ADMIN OPTION, INHERIT FALSE, SET TRUE`,
+            OTHER,
+          ),
+        [`REVOKE ${ROLE('migrator')} FROM ${OWNER} GRANTED BY ${OTHER}`],
+      );
+    });
+    expect(await runBootstrap()).toBeNull();
+  }, 120_000);
+
+  it('A-37-2: a failure without -1 commits nothing, including the earlier PUBLIC REVOKE', async () => {
+    // The run revokes PUBLIC's CONNECT early, then the assert fails on a foreign membership row. If the file
+    // were not atomic, PUBLIC would be left without CONNECT. Restore PUBLIC's CONNECT first, as the baseline.
+    await asAdmin(`GRANT CONNECT ON DATABASE ${DATABASE} TO PUBLIC`);
+    await asAdmin(`CREATE ROLE ${OTHER} NOLOGIN`);
+    await asAdmin(`GRANT ${ROLE('migrator')} TO ${OTHER} WITH INHERIT FALSE, SET TRUE`);
+    const error = await runBootstrap();
+    expect(error).toMatch(/nothing was committed/);
+    expect(await publicHasConnect()).toBe(true);
+    await asAdmin(`REVOKE ${ROLE('migrator')} FROM ${OTHER}`);
+    await asAdmin(`DROP ROLE ${OTHER}`);
+    expect(await runBootstrap()).toBeNull();
+    expect(await publicHasConnect()).toBe(false);
+  }, 120_000);
+
+  it('C3-1: a per-database override or an extra key on a runtime role is refused', async () => {
+    await asAdmin(`ALTER ROLE ${ROLE('app')} SET search_path = public`);
+    expect(await runBootstrap()).toMatch(/unexpected setting search_path/);
+    await asAdmin(`ALTER ROLE ${ROLE('app')} RESET search_path`);
+    expect(await runBootstrap()).toBeNull();
+
+    await asAdmin(`ALTER ROLE ${ROLE('app')} IN DATABASE ${DATABASE} SET statement_timeout = '1h'`);
+    expect(await runBootstrap()).toMatch(/database-specific setting/);
+    await asAdmin(`ALTER ROLE ${ROLE('app')} IN DATABASE ${DATABASE} RESET statement_timeout`);
+    expect(await runBootstrap()).toBeNull();
   }, 120_000);
 
   it('the runtime timeouts match RUNTIME_ROLE_SETTINGS on every role (PB-6)', async () => {

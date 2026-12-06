@@ -4,7 +4,9 @@
 -- HOW TO RUN (PB-1)
 --   As the database OWNER, a NON-superuser with CREATEROLE. Never as a superuser, never as vproject_migrator:
 --     psql "<owner url>" -v ON_ERROR_STOP=1 -1 -f db/production-bootstrap.sql
---   -1 runs the whole file in ONE transaction. Any failure, including the final assert, commits nothing.
+--   The file owns its transaction (BEGIN ... COMMIT below), so it is atomic with or without -1. Any failure,
+--   including the final assert, commits nothing. A-37-2: the final assert also checks that the whole run took
+--   place in the single transaction that began at BEGIN (pg_current_xact_id() is unchanged).
 --   Run it once before `db:migrate` and once after (the schemas exist then). Re-running is safe.
 --   Set passwords separately, with `\password`. Never put a password in this file. See DEPLOY_ENV.md.
 --
@@ -31,6 +33,14 @@
 -- NOTE ON db/migrations/0001_platform_infra.sql (frozen, not edited): its REVOKE statements on `public` and
 -- the default privileges run as the migrator. They are NON-AUTHORITATIVE. This file's REVOKEs in steps 3 and 5
 -- are the authoritative ones, and the final assert checks their result.
+
+BEGIN;
+-- A-37-2: remember this transaction's id. The final assert compares it with pg_current_xact_id() again.
+SELECT set_config('vproject.bootstrap_xid', pg_current_xact_id()::text, true);
+-- A-37-1: CREATE ROLE by the owner must not record a self-grant (PG16 createrole_self_grant), or the owner
+-- would gain an inheriting membership of every role it creates. C3-5: resolve names only in catalogs.
+SET LOCAL createrole_self_grant = '';
+SET LOCAL search_path = pg_catalog, pg_temp;
 
 -- 1. Roles.
 DO $roles$
@@ -138,18 +148,30 @@ DECLARE
   s text;
   r text;
 BEGIN
-  -- Membership (C2R-1): the owner holds the SET-only, no-inherit grant, and no membership of the migrator
-  -- inherits (a plain GRANT from any grantor fails here).
-  SELECT EXISTS (SELECT 1 FROM pg_auth_members m
-                  WHERE m.roleid = (SELECT oid FROM pg_roles WHERE rolname = 'vproject_migrator')
-                    AND m.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-                    AND m.set_option AND NOT m.inherit_option AND NOT m.admin_option)
-     AND NOT EXISTS (SELECT 1 FROM pg_auth_members m
-                      WHERE m.roleid = (SELECT oid FROM pg_roles WHERE rolname = 'vproject_migrator')
-                        AND m.inherit_option)
-    INTO membership_ok;
+  -- A-37-2: the whole file ran in the transaction that began at BEGIN.
+  -- IS DISTINCT FROM: an unset GUC (NULL) is "distinct", so it fails closed (scripts/check-sql-guards.mjs).
+  IF current_setting('vproject.bootstrap_xid', true) IS DISTINCT FROM pg_current_xact_id()::text THEN
+    problems := array_append(problems, 'transaction: the bootstrap did not run in a single transaction');
+  END IF;
+
+  -- A-37-1, strict allowlist (C2R-1). The migrator has exactly two kinds of membership row, and no others:
+  --   (a) the owner's own row, granted by the owner: SET only, no INHERIT, no ADMIN OPTION. Exactly one.
+  --   (b) the ADMIN-only row PostgreSQL records when the owner creates the migrator, granted by a superuser.
+  -- A row for any other member, a row on which INHERIT or SET is on in (b), or a row from another grantor fails.
+  SELECT count(*) FILTER (WHERE (a.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                                 AND a.grantor = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                                 AND a.set_option AND NOT a.inherit_option AND NOT a.admin_option)) = 1
+         AND bool_and((a.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                       AND a.grantor = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                       AND a.set_option AND NOT a.inherit_option AND NOT a.admin_option)
+                      OR (a.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                          AND g.rolsuper AND NOT a.set_option AND NOT a.inherit_option AND a.admin_option))
+    INTO membership_ok
+    FROM pg_auth_members a
+    JOIN pg_roles g ON g.oid = a.grantor
+   WHERE a.roleid = (SELECT oid FROM pg_roles WHERE rolname = 'vproject_migrator');
   IF NOT membership_ok THEN
-    problems := array_append(problems, 'membership: the owner must hold vproject_migrator WITH INHERIT FALSE, SET TRUE and no membership of vproject_migrator may inherit (DEPLOY_ENV.md Step 0)');
+    problems := array_append(problems, 'membership: vproject_migrator may hold only the owner''s SET-only row granted by the owner (exactly one) and the superuser-granted ADMIN row; anything else is refused (DEPLOY_ENV.md Step 0)');
   END IF;
 
   -- Role attributes: all four exist, can log in, and have no superuser/createdb/createrole/replication/bypassrls.
@@ -230,9 +252,26 @@ BEGIN
     END IF;
   END LOOP;
 
+  -- C3-1: the four roles carry ONLY the three PB-6 keys, and only the cluster-wide (setdatabase = 0) row. A
+  -- per-database override (ALTER ROLE ... IN DATABASE) or an extra key (search_path, role, ...) is refused.
+  FOR rec IN SELECT r.rolname, s.setdatabase, split_part(c, '=', 1) AS setting_key
+               FROM pg_db_role_setting s
+               JOIN pg_roles r ON r.oid = s.setrole
+               CROSS JOIN LATERAL unnest(COALESCE(s.setconfig, ARRAY[]::text[])) AS c
+              WHERE r.rolname = ANY(roles)
+  LOOP
+    IF rec.setdatabase <> 0 THEN
+      problems := array_append(problems, format('settings: %s has a database-specific setting (ALTER ROLE ... IN DATABASE); remove it', rec.rolname));
+    ELSIF rec.setting_key <> ALL(ARRAY['statement_timeout', 'lock_timeout', 'idle_in_transaction_session_timeout']) THEN
+      problems := array_append(problems, format('settings: %s has an unexpected setting %s; remove it (ALTER ROLE ... RESET)', rec.rolname, rec.setting_key));
+    END IF;
+  END LOOP;
+
   IF cardinality(problems) > 0 THEN
     RAISE EXCEPTION 'production bootstrap assert failed; nothing was committed: %', array_to_string(problems, ' | ')
       USING ERRCODE = 'check_violation';
   END IF;
 END
 $assert$;
+
+COMMIT;

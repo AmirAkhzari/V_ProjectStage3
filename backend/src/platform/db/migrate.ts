@@ -28,6 +28,22 @@ export async function applyRoles(
 
 const FORBIDDEN_MIGRATE_USERS = new Set(['vproject_app', 'vproject_worker', 'vproject_identity']);
 
+/**
+ * C3-6: TLS must be stated exactly once, by sslmode. `postgresRequiresTls` reads the first sslmode, but a driver may
+ * use the last one, so a duplicate is refused. The libpq/pg `ssl` parameter can override sslmode, so it is refused.
+ * Returns the problem, or null when the URL is unambiguous.
+ */
+export function tlsAmbiguityIssue(url: string): string | null {
+  const parsed = new URL(url);
+  if (parsed.searchParams.getAll('sslmode').length > 1) {
+    return 'production MIGRATION_DATABASE_URL must state sslmode exactly once';
+  }
+  if (parsed.searchParams.has('ssl')) {
+    return 'production MIGRATION_DATABASE_URL must not use the ssl parameter; use sslmode=require|verify-ca|verify-full';
+  }
+  return null;
+}
+
 export function loadMigrateDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string {
   const url = env['MIGRATION_DATABASE_URL'];
   if (!url) {
@@ -54,6 +70,10 @@ export function loadMigrateDatabaseUrl(env: NodeJS.ProcessEnv = process.env): st
         message: 'must not use the app, worker, or identity role',
       },
     ]);
+  }
+  const tlsProblem = tlsAmbiguityIssue(url);
+  if (env['NODE_ENV'] === 'production' && tlsProblem) {
+    throw new ConfigError([{ field: 'MIGRATION_DATABASE_URL', message: tlsProblem }]);
   }
   if (env['NODE_ENV'] === 'production' && !postgresRequiresTls(url)) {
     throw new ConfigError([

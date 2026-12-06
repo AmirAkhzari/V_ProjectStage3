@@ -7,6 +7,7 @@ import {
   ROLE_MEMBERSHIP_SQL,
   RUNTIME_ROLE_SETTINGS,
   RUNTIME_ROLES,
+  tlsAmbiguityIssue,
 } from '../../src/platform/db/migrate.js';
 
 /** PB-1..PB-6, PB-4 and N-36-7, pinned without a database. The PG16 behaviour is in tests/integration. */
@@ -15,6 +16,7 @@ const bootstrap = readFileSync(join(ROOT, 'db/production-bootstrap.sql'), 'utf8'
 const roles = readFileSync(join(ROOT, 'db/roles.sql'), 'utf8');
 const deploy = readFileSync(join(ROOT, 'docs/DEPLOY_ENV.md'), 'utf8');
 const planScript = readFileSync(join(ROOT, 'scripts/migration-plan.mjs'), 'utf8');
+const migrateSource = readFileSync(join(ROOT, 'src/platform/db/migrate.ts'), 'utf8');
 
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
@@ -31,7 +33,7 @@ function alterSettings(sql: string): Record<string, Record<string, string>> {
 describe('production-bootstrap.sql (PB-1, C2R-2, A-36-5, PB-2, PB-6)', () => {
   it('starts with ON_ERROR_STOP and ends with the assert block', () => {
     expect(bootstrap.split('\n')[0]).toBe('\\set ON_ERROR_STOP on');
-    expect(bootstrap.trimEnd().endsWith('$assert$;')).toBe(true);
+    expect(bootstrap.trimEnd().endsWith('$assert$;\n\nCOMMIT;')).toBe(true);
     expect(bootstrap).toMatch(
       /RAISE EXCEPTION 'production bootstrap assert failed; nothing was committed/,
     );
@@ -70,16 +72,14 @@ describe('production-bootstrap.sql (PB-1, C2R-2, A-36-5, PB-2, PB-6)', () => {
   });
 
   it('uses the membership query from DEPLOY_ENV.md Step 0 verbatim (C2R-1)', () => {
-    const inBootstrap = bootstrap.match(
-      /SELECT EXISTS \(SELECT 1 FROM pg_auth_members[\s\S]*?\)\s*INTO membership_ok/,
-    );
+    // A-37-1: the strict allowlist query. The bootstrap's SELECT ... INTO membership_ok must equal the doc's query.
+    const inBootstrap = bootstrap.match(/SELECT count\(\*\) FILTER[\s\S]*?;/);
     expect(inBootstrap).not.toBeNull();
-    const fromBootstrap = norm(inBootstrap![0].replace(/INTO membership_ok$/, ''));
-    expect(fromBootstrap).toContain('m.set_option AND NOT m.inherit_option AND NOT m.admin_option');
-    expect(fromBootstrap).toContain('AND m.inherit_option)');
-    const inDoc = deploy.match(/SELECT EXISTS \(SELECT 1 FROM pg_auth_members[\s\S]*?\);/);
+    const fromBootstrap = norm(inBootstrap![0].replace('INTO membership_ok', ''));
+    expect(fromBootstrap).toContain('a.set_option AND NOT a.inherit_option AND NOT a.admin_option');
+    const inDoc = deploy.match(/SELECT count\(\*\) FILTER[\s\S]*?;\n```/);
     expect(inDoc).not.toBeNull();
-    expect(norm(inDoc![0])).toBe(`${fromBootstrap};`);
+    expect(norm(inDoc![0].replace(/\n```$/, ''))).toBe(fromBootstrap);
   });
 
   it('pins the runtime timeouts to RUNTIME_ROLE_SETTINGS, for the bootstrap and roles.sql (PB-6)', () => {
@@ -170,5 +170,63 @@ describe('plan capability schema scope (N-36-7, C2R-3)', () => {
     expect(planScript).toMatch(
       /WHERE c\.relkind = 'S' AND left\(n\.nspname, 3\) <> 'pg_' AND n\.nspname <> 'information_schema'/,
     );
+  });
+});
+
+describe('production-bootstrap.sql transaction, guards and allowlists (A-37-1, A-37-2, C3-1, C3-5)', () => {
+  it('owns its transaction: BEGIN after the \\set line, COMMIT last, and the xid self-check is armed', () => {
+    const lines = bootstrap.split('\n');
+    expect(lines.indexOf('BEGIN;')).toBeGreaterThan(0);
+    expect(lines.indexOf('BEGIN;')).toBeLessThan(lines.indexOf('COMMIT;'));
+    expect(bootstrap).toContain(
+      "set_config('vproject.bootstrap_xid', pg_current_xact_id()::text, true)",
+    );
+    expect(bootstrap).toContain("current_setting('vproject.bootstrap_xid', true)");
+  });
+
+  it('sets createrole_self_grant to empty and pins search_path to the catalogs, both LOCAL', () => {
+    expect(bootstrap).toContain("SET LOCAL createrole_self_grant = '';");
+    expect(bootstrap).toContain('SET LOCAL search_path = pg_catalog, pg_temp;');
+    expect(bootstrap.indexOf('SET LOCAL createrole_self_grant')).toBeLessThan(
+      bootstrap.indexOf('-- 1. Roles.'),
+    );
+  });
+
+  it('allows exactly one membership row of the migrator: the owner, granted by the owner, SET only', () => {
+    expect(bootstrap).toContain('count(*) FILTER (WHERE');
+    expect(bootstrap).toContain('AND bool_and(');
+    expect(bootstrap).toMatch(
+      /a\.grantor = \(SELECT oid FROM pg_roles WHERE rolname = current_user\)/,
+    );
+    expect(bootstrap).toMatch(/a\.set_option AND NOT a\.inherit_option AND NOT a\.admin_option/);
+    // The superuser-granted ADMIN-only row (PostgreSQL's record for the creator) is the only other allowed shape.
+    expect(bootstrap).toMatch(
+      /g\.rolsuper AND NOT a\.set_option AND NOT a\.inherit_option AND a\.admin_option/,
+    );
+  });
+
+  it('checks the settings allowlist: no database-specific row, and only the three PB-6 keys', () => {
+    expect(bootstrap).toContain('has a database-specific setting');
+    expect(bootstrap).toMatch(
+      /setting_key <> ALL\(ARRAY\['statement_timeout', 'lock_timeout', 'idle_in_transaction_session_timeout'\]\)/,
+    );
+  });
+});
+
+describe('tlsAmbiguityIssue (C3-6)', () => {
+  it('accepts one sslmode and refuses a duplicate sslmode or any ssl parameter', () => {
+    expect(tlsAmbiguityIssue('postgresql://u@h/db?sslmode=require')).toBeNull();
+    expect(tlsAmbiguityIssue('postgresql://u@h/db?sslmode=require&sslmode=disable')).toMatch(
+      /exactly once/,
+    );
+    expect(tlsAmbiguityIssue('postgresql://u@h/db?sslmode=require&ssl=false')).toMatch(
+      /ssl parameter/,
+    );
+    expect(tlsAmbiguityIssue('postgresql://u@h/db?ssl=true')).toMatch(/ssl parameter/);
+  });
+
+  it('the plan script and the migrate loader both use the same check', () => {
+    expect(planScript).toContain('tlsAmbiguityIssue(url)');
+    expect(migrateSource).toContain('tlsAmbiguityIssue(url)');
   });
 });

@@ -42,29 +42,35 @@ is now **part of** `db/production-bootstrap.sql` (its step 2). The file runs
 GRANT vproject_migrator TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 ```
 
-You do not run it by hand. The file's final assert then checks the result with exactly this query, which
-must hold for the owner and must find no inheriting membership anywhere on the migrator:
+You do not run it by hand. The file's final assert then checks the result with exactly this query. The migrator
+must have **exactly one** membership row (no other member, from any grantor), and it must be the owner's, granted
+by the owner, `SET` only, with no `INHERIT` and no `ADMIN OPTION`:
 
 ```sql
-SELECT EXISTS (SELECT 1 FROM pg_auth_members m
-                WHERE m.roleid = (SELECT oid FROM pg_roles WHERE rolname = 'vproject_migrator')
-                  AND m.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-                  AND m.set_option AND NOT m.inherit_option AND NOT m.admin_option)
-   AND NOT EXISTS (SELECT 1 FROM pg_auth_members m
-                    WHERE m.roleid = (SELECT oid FROM pg_roles WHERE rolname = 'vproject_migrator')
-                      AND m.inherit_option);
+SELECT count(*) FILTER (WHERE (a.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                               AND a.grantor = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                               AND a.set_option AND NOT a.inherit_option AND NOT a.admin_option)) = 1
+       AND bool_and((a.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                     AND a.grantor = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                     AND a.set_option AND NOT a.inherit_option AND NOT a.admin_option)
+                    OR (a.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                        AND g.rolsuper AND NOT a.set_option AND NOT a.inherit_option AND a.admin_option))
+    FROM pg_auth_members a
+  JOIN pg_roles g ON g.oid = a.grantor
+ WHERE a.roleid = (SELECT oid FROM pg_roles WHERE rolname = 'vproject_migrator');
 ```
 
-If the assert reports `membership:`, a plain grant from another grantor is present (for example a `GRANT`
-without the form above, or a grant by a different role). Remove that row and re-run the file:
+The assert accepts exactly two kinds of row on the migrator: the owner's own SET-only row (granted by the owner),
+and the ADMIN-only row PostgreSQL records for the role that created the migrator (granted by a superuser). Any
+other member, any INHERIT or SET on the ADMIN row, or any row granted by another role is reported as `membership:`.
+The bootstrap also sets `createrole_self_grant` to empty for its session, so it adds no self-grant of its own. To remove a row, run this **as the grantor** (or as a superuser), naming the grantor exactly:
 
 ```sql
 REVOKE vproject_migrator FROM <member> GRANTED BY <grantor>;
 ```
 
 Then run the file again. Do not GRANT the migrator by hand. A plain `GRANT` gives `INHERIT`, which would let the
-owner read migrator-owned tables without `SET ROLE`. PostgreSQL also records an `admin_option = t` row for the
-role that created the migrator. That row is expected, and the assert does not look at it.
+owner read migrator-owned tables without `SET ROLE`. The file itself is the only grant the owner makes.
 
 - Never grant `vproject_migrator`, `vproject_app`, `vproject_worker` or `vproject_identity` with a plain `GRANT`.
 - Grant **nothing** to the migrator or the runtime roles beyond Step 0 and what the bootstrap does itself.
@@ -78,8 +84,8 @@ Connect as the Neon **owner** (a non-superuser with CREATEROLE) and run the file
 psql "<owner url>" -v ON_ERROR_STOP=1 -1 -f db/production-bootstrap.sql
 ```
 
-`db/production-bootstrap.sql` starts with `\set ON_ERROR_STOP on`. `-1` runs the file in one transaction. Its last
-statement is an assert that raises unless every role's attributes, owners, USAGE grants and database privileges
+`db/production-bootstrap.sql` starts with `\set ON_ERROR_STOP on`. The file has its own `BEGIN` and `COMMIT`, so it is atomic with or without `-1`. With `-1`, psql prints a harmless WARNING that a transaction is already in progress. Its last
+statement before `COMMIT` is an assert that raises unless every role's attributes, owners, USAGE grants and database privileges
 are exactly as intended, and unless Step 0's membership check holds. A failure commits nothing. The file is
 idempotent: run it again after every change. The owner keeps its own access (the file revokes only from PUBLIC
 and the four roles). Confirm that first with `SELECT 1` as the owner.
@@ -152,8 +158,9 @@ Provision `vproject_plan` as the database OWNER (the Neon owner is not a superus
    ```
 
    Set the password without it entering SQL or your shell history: in `psql`, run `\password vproject_plan`
-   and type it at the prompt; or, in the Neon console, reset the role's password. Copy the resulting URL into
-   the `production-plan` environment secret.
+   and type it at the prompt; or, in the Neon console, reset the role's password. Keep the password out of the
+   URL: store it in a PGPASSFILE (`~/.pgpass-vproject`, mode 600) and put only the user, host and `sslmode` in
+   `MIGRATION_PLAN_DATABASE_URL`. Never paste a URL that contains a password into a file, a log or a secret value.
 
 2. After the first `db:migrate`, the `drizzle` schema and its bookkeeping table exist. The migrator owns them.
    The owner runs the grants through the membership from Step 0, with `SET ROLE`:
@@ -188,7 +195,7 @@ Locally, with the read-only role:
 
 ```bash
 cd backend
-MIGRATION_PLAN_DATABASE_URL='postgresql://vproject_plan:…@…/db?sslmode=require' \
+PGPASSFILE=~/.pgpass-vproject MIGRATION_PLAN_DATABASE_URL='postgresql://vproject_plan@…/db?sslmode=require' \
   NODE_ENV=production pnpm db:plan
 ```
 

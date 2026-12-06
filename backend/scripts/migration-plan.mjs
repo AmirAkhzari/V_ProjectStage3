@@ -8,7 +8,11 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
-import { assertNoSessionEnv, assertPlanPreflight } from '../src/platform/db/migrate.ts';
+import {
+  assertNoSessionEnv,
+  assertPlanPreflight,
+  tlsAmbiguityIssue,
+} from '../src/platform/db/migrate.ts';
 import {
   assertNoSessionOptions,
   assertPlanIdentity,
@@ -118,6 +122,9 @@ if (
 ) {
   fail('production plan database URL must require TLS (sslmode=require|verify-ca|verify-full)');
 }
+// C3-6: a duplicate sslmode or an ssl parameter is refused in production (see tlsAmbiguityIssue).
+const tlsProblem = tlsAmbiguityIssue(url);
+if (process.env.NODE_ENV === 'production' && tlsProblem) fail(tlsProblem);
 
 /** The journal, validated, with each entry's sha256 from its file. A missing or malformed file fails. */
 function loadEntries() {
