@@ -42,32 +42,42 @@ is now **part of** `db/production-bootstrap.sql` (its step 2). The file runs
 GRANT vproject_migrator TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 ```
 
-You do not run it by hand. The file's final assert then checks the result with exactly this query. The migrator
-must have **exactly one** membership row (no other member, from any grantor), and it must be the owner's, granted
-by the owner, `SET` only, with no `INHERIT` and no `ADMIN OPTION`:
+You do not run it by hand. The file's final assert then checks the result with exactly this query (the same text
+the MR-1 preflight runs, `MEMBERSHIP_ALLOWED_SQL` in `src/platform/db/migrate.ts`). The check runs in **both
+directions**: any row that grants a `vproject_*` role to someone, or grants anyone a `vproject_*` role, is refused
+unless it matches the allowlist. It covers all five roles, `vproject_migrator`, `vproject_app`, `vproject_worker`,
+`vproject_identity` and `vproject_plan`:
 
 ```sql
-SELECT count(*) FILTER (WHERE (a.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-                               AND a.grantor = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-                               AND a.set_option AND NOT a.inherit_option AND NOT a.admin_option)) = 1
-       AND bool_and((a.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-                     AND a.grantor = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-                     AND a.set_option AND NOT a.inherit_option AND NOT a.admin_option)
-                    OR (a.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-                        AND g.rolsuper AND NOT a.set_option AND NOT a.inherit_option AND a.admin_option))
-    FROM pg_auth_members a
-  JOIN pg_roles g ON g.oid = a.grantor
- WHERE a.roleid = (SELECT oid FROM pg_roles WHERE rolname = 'vproject_migrator');
+SELECT NOT EXISTS (SELECT 1 FROM pg_auth_members a
+                       JOIN pg_roles r ON r.oid = a.roleid
+                       JOIN pg_roles m ON m.oid = a.member
+                       JOIN pg_roles g ON g.oid = a.grantor
+                      WHERE (r.rolname = ANY(ARRAY['vproject_migrator', 'vproject_app', 'vproject_worker', 'vproject_identity', 'vproject_plan']) OR m.rolname = ANY(ARRAY['vproject_migrator', 'vproject_app', 'vproject_worker', 'vproject_identity', 'vproject_plan']))
+                        AND NOT ((a.admin_option AND NOT a.inherit_option AND NOT a.set_option AND g.rolsuper AND r.rolname = ANY(ARRAY['vproject_migrator', 'vproject_app', 'vproject_worker', 'vproject_identity', 'vproject_plan']) AND NOT m.rolname = ANY(ARRAY['vproject_migrator', 'vproject_app', 'vproject_worker', 'vproject_identity', 'vproject_plan']) AND a.member = (SELECT datdba FROM pg_database WHERE datname = current_database())) OR (r.rolname = 'vproject_migrator' AND a.set_option AND NOT a.inherit_option AND NOT a.admin_option AND a.grantor = a.member AND NOT m.rolname = ANY(ARRAY['vproject_migrator', 'vproject_app', 'vproject_worker', 'vproject_identity', 'vproject_plan']) AND a.member = (SELECT datdba FROM pg_database WHERE datname = current_database()))))
+         AND (SELECT count(*) FROM pg_auth_members a JOIN pg_roles r ON r.oid = a.roleid
+               WHERE r.rolname = 'vproject_migrator'
+                 AND a.member = (SELECT datdba FROM pg_database WHERE datname = current_database())
+                 AND a.grantor = a.member AND a.set_option AND NOT a.inherit_option AND NOT a.admin_option) = 1;
 ```
 
-The assert accepts exactly two kinds of row on the migrator: the owner's own SET-only row (granted by the owner),
-and the ADMIN-only row PostgreSQL records for the role that created the migrator (granted by a superuser). Any
-other member, any INHERIT or SET on the ADMIN row, or any row granted by another role is reported as `membership:`.
-The bootstrap also sets `createrole_self_grant` to empty for its session, so it adds no self-grant of its own. To remove a row, run this **as the grantor** (or as a superuser), naming the grantor exactly:
+The allowlist accepts exactly two kinds of row. The owner's own SET-only row on `vproject_migrator`, granted by the
+owner, with no INHERIT and no ADMIN OPTION (exactly one such row must exist). And the ADMIN-only row PostgreSQL records
+for the role that created a `vproject_*` role, granted by a superuser, with no INHERIT and no SET. Any other member,
+any INHERIT or SET on the ADMIN row, any row granted by another role, and any membership granted to a runtime role
+is reported as `membership:`. The bootstrap also sets `createrole_self_grant` to empty for its session, so it adds no
+self-grant of its own.
+
+To remove a row, run this **as the grantor** (or as a superuser), naming the grantor exactly:
 
 ```sql
 REVOKE vproject_migrator FROM <member> GRANTED BY <grantor>;
 ```
+
+**Warning (N-38-3): never use `GRANTED BY <superuser>` for the owner's row.** The creator's ADMIN-only row on
+`vproject_migrator` is granted by a superuser. A superuser that revokes it (`REVOKE ... GRANTED BY <superuser>`)
+also removes the owner's ADMIN OPTION on the migrator, so the owner can no longer alter the roles, and the next
+bootstrap run fails. Revoke each row as its own grantor, then run the Step 0 query again to check the result.
 
 Then run the file again. Do not GRANT the migrator by hand. A plain `GRANT` gives `INHERIT`, which would let the
 owner read migrator-owned tables without `SET ROLE`. The file itself is the only grant the owner makes.
@@ -81,12 +91,17 @@ owner read migrator-owned tables without `SET ROLE`. The file itself is the only
 Connect as the Neon **owner** (a non-superuser with CREATEROLE) and run the file as one transaction:
 
 ```bash
-psql "<owner url>" -v ON_ERROR_STOP=1 -1 -f db/production-bootstrap.sql
+psql "<owner url>" -X -v ON_ERROR_STOP=1 -1 -f db/production-bootstrap.sql
 ```
 
-`db/production-bootstrap.sql` starts with `\set ON_ERROR_STOP on`. The file has its own `BEGIN` and `COMMIT`, so it is atomic with or without `-1`. With `-1`, psql prints a harmless WARNING that a transaction is already in progress. Its last
-statement before `COMMIT` is an assert that raises unless every role's attributes, owners, USAGE grants and database privileges
-are exactly as intended, and unless Step 0's membership check holds. A failure commits nothing. The file is
+`-X` ignores your `.psqlrc`, so no local setting can change the run. Record the exit code of every run (`echo $?`).
+
+`db/production-bootstrap.sql` starts with `\set ON_ERROR_STOP on`. The file has its own `BEGIN` and `COMMIT`, so it is atomic with or without `-1`. Run it with `-1` or without: it is atomic either way, and the outcome is the same. With `-1`, psql prints two
+harmless WARNINGs, `there is already a transaction in progress` (at the file's BEGIN) and `there is no transaction in
+progress` (at its COMMIT). Its last statement before `COMMIT` is an assert that raises unless every role's attributes,
+owners, USAGE grants (schema-wide, and PUBLIC on `public`), VALID UNTIL dates and database privileges are exactly as
+intended, and unless Step 0's membership check holds. A failure exits non-zero with
+`production bootstrap assert failed; nothing was committed: ...`, and commits nothing. The file is
 idempotent: run it again after every change. The owner keeps its own access (the file revokes only from PUBLIC
 and the four roles). Confirm that first with `SELECT 1` as the owner.
 
@@ -102,6 +117,8 @@ psql "<owner url>"
 \password vproject_migrator
 ```
 
+The CI and production environment secrets (`MIGRATION_DATABASE_URL`, `MIGRATION_PLAN_DATABASE_URL`) hold the full
+connection URL, password included, as GitHub stores secrets. PGPASSFILE is for local runs only (Step 1c).
 Generate each password with `openssl rand -hex 32`, and use a different value for every role, never the owner's.
 
 The file transfers `public` to `vproject_migrator`. _Verified:_ without that, `0001` fails with
@@ -110,7 +127,10 @@ The file transfers `public` to `vproject_migrator`. _Verified:_ without that, `0
 
 **Runtime timeouts (PB-6).** The file sets `statement_timeout` 15s (app and identity), 60s (worker), 15min
 (migrator), with `lock_timeout` and `idle_in_transaction_session_timeout` as listed in
-`RUNTIME_ROLE_SETTINGS`. The MR-1 preflight refuses a runtime role that lacks any of them. The runtime
+`RUNTIME_ROLE_SETTINGS`. The MR-1 preflight refuses a runtime role that lacks any of them. It also refuses any `pg_db_role_setting` row
+with `setdatabase <> 0` on a runtime role (a per-database override the file cannot see), and any setting key outside
+those three. Remove such a row as the owner or a superuser with `ALTER ROLE ... IN DATABASE ... RESET <key>`, then
+re-run the file. The runtime
 `statement_timeout` must stay **below** the Vercel function `maxDuration` for the API, so that the database
 times out first and the request returns an error rather than being killed. The repo sets no `maxDuration`.
 Check the value in the Vercel project before you deploy.
@@ -120,7 +140,7 @@ Check the value in the Vercel project before you deploy.
 Before production, rehearse on a Neon **throwaway branch**, connected as the real owner role:
 
 1. Create a branch of production (no real credentials are copied; the owner logs in as usual).
-2. Run `psql "<owner url>" -v ON_ERROR_STOP=1 -1 -f db/production-bootstrap.sql`. It must exit 0.
+2. Run `psql "<owner url>" -X -v ON_ERROR_STOP=1 -1 -f db/production-bootstrap.sql`. It must exit 0.
 3. Run the plan (`pnpm db:plan`) with the read-only plan role. It must report the role preflight as passed.
 4. Run the bootstrap a second time. It must exit 0 again (idempotent).
 5. Record the result in the log below, then delete the branch.
@@ -129,11 +149,43 @@ Negative check, once on the branch: give the owner a plain `GRANT vproject_migra
 grantor (a separate admin role), run the file, and confirm it fails with `membership:` and that a marker you set
 beforehand is unchanged (nothing committed). Then apply the `REVOKE ... GRANTED BY` remedy and re-run.
 
-**Dry-run log.** Fill in one row per rehearsal. Put no passwords, connection strings or branch secrets here:
+**Dry-run log.** Fill in one row per rehearsal. Put no passwords, connection strings or branch secrets here.
+Capture the membership and setting facts on the branch, as the owner, after the bootstrap run:
 
-| Date (UTC) | Neon branch id | Owner role | Bootstrap run 1 | Bootstrap run 2 | Plan | Negative check | Notes |
-| ---------- | -------------- | ---------- | --------------- | --------------- | ---- | -------------- | ----- |
-|            |                |            |                 |                 |      |                |       |
+```sql
+SELECT (SELECT datdba::regrole::text FROM pg_database WHERE datname = current_database()) AS datdba,
+       m.rolname AS member, g.rolname AS grantor, g.rolsuper AS grantor_rolsuper,
+       a.set_option, a.inherit_option, a.admin_option
+  FROM pg_auth_members a
+  JOIN pg_roles r ON r.oid = a.roleid
+  JOIN pg_roles m ON m.oid = a.member
+  JOIN pg_roles g ON g.oid = a.grantor
+ WHERE r.rolname = 'vproject_migrator';
+SHOW createrole_self_grant;
+```
+
+The psql command for each run is `psql "<owner url>" -X -v ON_ERROR_STOP=1 -1 -f db/production-bootstrap.sql`, and
+the log records its exit code (`echo $?`) for run 1 and run 2. Put one line per migrator membership row in the
+`Migrator rows` column as `member / grantor / grantor rolsuper`, and record `datdba` and `createrole_self_grant` in
+their own columns.
+
+| Date (UTC) | Neon branch id | Owner role | datdba | Migrator rows (member / grantor / grantor rolsuper) | createrole_self_grant | psql command and exit (run 1 / run 2) | Plan | Negative check | Notes |
+| ---------- | -------------- | ---------- | ------ | --------------------------------------------------- | --------------------- | ------------------------------------- | ---- | -------------- | ----- |
+|            |                |            |        |                                                     |                       |                                       |      |                |       |
+
+## Step 1c — connection strings (C3-6, N-37-9)
+
+The plan and migrate entrypoints read their URL from `MIGRATION_PLAN_DATABASE_URL` and `MIGRATION_DATABASE_URL`
+and refuse any URL that leaves TLS ambiguous. The error names the variable that failed:
+
+- `sslmode` must appear **exactly once**. A duplicate, in any letter case or percent-encoded, is refused.
+- `ssl=` is refused: it is a second TLS switch that can disagree with `sslmode`.
+- `sslrootcert`, `sslcert`, `sslkey` and `uselibpqcompat` are refused in any letter case and percent-encoded. Each
+  one changes which certificates or protocol rules apply, so the URL is not the place to set them.
+
+The CI and production environment secret holds the full connection URL. PGPASSFILE is for local runs only: a local
+run keeps the password in a PGPASSFILE (mode 600) and passes a URL that carries only the user, host, database and
+`sslmode`.
 
 ## Step 2 — migrate
 
@@ -158,9 +210,9 @@ Provision `vproject_plan` as the database OWNER (the Neon owner is not a superus
    ```
 
    Set the password without it entering SQL or your shell history: in `psql`, run `\password vproject_plan`
-   and type it at the prompt; or, in the Neon console, reset the role's password. Keep the password out of the
-   URL: store it in a PGPASSFILE (`~/.pgpass-vproject`, mode 600) and put only the user, host and `sslmode` in
-   `MIGRATION_PLAN_DATABASE_URL`. Never paste a URL that contains a password into a file, a log or a secret value.
+   and type it at the prompt; or, in the Neon console, reset the role's password. For a local run, keep the
+   password out of the URL: store it in a PGPASSFILE (`~/.pgpass-vproject`, mode 600) and put only the user, host
+   and `sslmode` in the local `MIGRATION_PLAN_DATABASE_URL`. The CI environment secret holds the full URL instead. Never paste a URL that contains a password into a file, a log or a secret value.
 
 2. After the first `db:migrate`, the `drizzle` schema and its bookkeeping table exist. The migrator owns them.
    The owner runs the grants through the membership from Step 0, with `SET ROLE`:

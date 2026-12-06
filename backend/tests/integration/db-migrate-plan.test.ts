@@ -34,6 +34,19 @@ const withUser = (url: string, user: string, password?: string, db?: string): st
   return u.toString();
 };
 
+/** N-38-2: provision a fresh database like the bootstrap: no PUBLIC USAGE on schema public (per database). */
+async function revokePublicSchema(ownerUrl: string, db: string): Promise<void> {
+  const c = new pg.Client({
+    connectionString: withUser(ownerUrl, new URL(ownerUrl).username, undefined, db),
+  });
+  await c.connect();
+  try {
+    await c.query('REVOKE ALL ON SCHEMA public FROM PUBLIC');
+  } finally {
+    await c.end();
+  }
+}
+
 /** Runs the plan script and resolves with its exit code and output, never throws. */
 const plan = (url: string, args: string[] = []) =>
   run(process.execPath, ['--import', 'tsx', 'scripts/migration-plan.mjs', ...args], {
@@ -409,7 +422,10 @@ describe('PC: db-migrate plan preflight and post-apply golden check', () => {
     try {
       const r = await plan(roUrl);
       expect(r.code).not.toBe(0);
-      expect(r.out).toContain('must NOT have USAGE on schema identity');
+      // N-38-2: the shared USAGE rule (ROLE_MEMBERSHIP_SQL) can report this first; either message is the refusal.
+      expect(r.out).toMatch(
+        /must NOT have USAGE on schema identity|USAGE_NOT_ALLOWED:vproject_app:identity/,
+      );
     } finally {
       await owner.query('REVOKE USAGE ON SCHEMA identity FROM vproject_app');
     }
@@ -445,6 +461,7 @@ describe('PC: db-migrate plan preflight and post-apply golden check', () => {
     await owner.query(`CREATE DATABASE ${db}`);
     // PB-5: provision like the bootstrap (no PUBLIC CONNECT); roles already exist cluster-wide here.
     await owner.query(`REVOKE ALL ON DATABASE ${db} FROM PUBLIC`);
+    await revokePublicSchema(deps.ownerUrl, db);
     await owner.query(`GRANT CONNECT ON DATABASE ${db} TO ${ro}`);
     try {
       const r = await plan(withUser(deps.ownerUrl, ro, PW, db));
@@ -463,6 +480,7 @@ describe('PC: db-migrate plan preflight and post-apply golden check', () => {
     await owner.query(`CREATE DATABASE ${db}`);
     // PB-5: provision like the bootstrap (no PUBLIC CONNECT); roles already exist cluster-wide here.
     await owner.query(`REVOKE ALL ON DATABASE ${db} FROM PUBLIC`);
+    await revokePublicSchema(deps.ownerUrl, db);
     await owner.query(`GRANT CONNECT ON DATABASE ${db} TO ${ro}`);
     const dbOwner = new pg.Client({
       connectionString: withUser(deps.ownerUrl, new URL(deps.ownerUrl).username, undefined, db),
