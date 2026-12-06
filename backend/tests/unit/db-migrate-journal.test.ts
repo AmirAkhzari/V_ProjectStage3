@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { assertPlanRoleName, checkApplied, readJournal } from '../../scripts/journal-check.mjs';
+import {
+  assertNoSessionOptions,
+  assertPlanIdentity,
+  checkApplied,
+  readJournal,
+} from '../../scripts/journal-check.mjs';
 
 /** C2: the plan's fail-closed journal rules, driven case by case without a database. */
 const hash = (n: number): string => n.toString(16).padStart(64, '0');
@@ -89,15 +94,123 @@ describe('C2: checkApplied is fail closed', () => {
   });
 });
 
-describe('C2: assertPlanRoleName in production', () => {
-  it('refuses any other role in production', () => {
-    expect(() => assertPlanRoleName('postgres', 'production')).toThrow(
-      'must connect as vproject_plan',
+describe('C2: readJournal requires when to strictly increase (A-36-1)', () => {
+  const shipped = (): { entries: Array<Record<string, unknown>> } =>
+    JSON.parse(
+      readFileSync(join(import.meta.dirname, '../../db/migrations/meta/_journal.json'), 'utf8'),
+    );
+  it('refuses a when that goes backwards: 0030.when < 0029.when (drizzle would skip 0030)', () => {
+    const journal = shipped();
+    const at = (tag: string) => {
+      const e = journal.entries.find((x) => x['tag'] === tag);
+      if (!e) throw new Error(`no ${tag} in the shipped journal`);
+      return e;
+    };
+    const m29 = at(
+      journal.entries.find((x) => String(x['tag']).startsWith('0029_'))!['tag'] as string,
+    );
+    const m30 = at(
+      journal.entries.find((x) => String(x['tag']).startsWith('0030_'))!['tag'] as string,
+    );
+    expect(m30['idx']).toBe(30);
+    m30['when'] = (m29['when'] as number) - 1;
+    expect(() => readJournal(journal)).toThrow(/entry 30 \(0030_.*is not after/);
+  });
+  it('refuses a when equal to the previous one', () => {
+    expect(() =>
+      readJournal({
+        entries: [
+          { idx: 0, tag: '0000_a', when: 5 },
+          { idx: 1, tag: '0001_b', when: 5 },
+        ],
+      }),
+    ).toThrow('is not after');
+  });
+  it('accepts strictly increasing whens', () => {
+    expect(
+      readJournal({
+        entries: [
+          { idx: 0, tag: '0000_a', when: 5 },
+          { idx: 1, tag: '0001_b', when: 6 },
+        ],
+      }),
+    ).toHaveLength(2);
+  });
+});
+
+describe('C2-7: readJournal on an empty journal', () => {
+  it('refuses a journal with an empty entries array (nothing to compare, so not a valid checkout)', () => {
+    expect(() => readJournal({ entries: [] })).toThrow('malformed journal: no entries');
+  });
+});
+
+describe('C2: assertPlanIdentity in production (A-36-4 / C2-3)', () => {
+  const ok = {
+    nodeEnv: 'production',
+    urlUser: 'vproject_plan',
+    sessionUser: 'vproject_plan',
+    currentUser: 'vproject_plan',
+  };
+  it('accepts vproject_plan on all three names', () => {
+    expect(() => assertPlanIdentity(ok)).not.toThrow();
+  });
+  it('refuses a login whose session_user is not the plan role (options -c role=vproject_plan case)', () => {
+    expect(() =>
+      assertPlanIdentity({
+        ...ok,
+        urlUser: 'reader',
+        sessionUser: 'reader',
+        currentUser: 'vproject_plan',
+      }),
+    ).toThrow(/session_user is reader/);
+  });
+  it('refuses a current_user that is not the plan role', () => {
+    expect(() => assertPlanIdentity({ ...ok, currentUser: 'postgres' })).toThrow(
+      /current_user is postgres/,
     );
   });
-  it('accepts vproject_plan in production, and any role outside production', () => {
-    expect(() => assertPlanRoleName('vproject_plan', 'production')).not.toThrow();
-    expect(() => assertPlanRoleName('postgres', 'test')).not.toThrow();
-    expect(() => assertPlanRoleName('postgres', undefined)).not.toThrow();
+  it('refuses a URL user that is not the plan role', () => {
+    expect(() => assertPlanIdentity({ ...ok, urlUser: 'reader' })).toThrow(/URL user is reader/);
+  });
+  it('checks every name, so a mismatch is reported with all the differing names', () => {
+    expect(() =>
+      assertPlanIdentity({
+        nodeEnv: 'production',
+        urlUser: 'a',
+        sessionUser: 'b',
+        currentUser: 'c',
+      }),
+    ).toThrow(/URL user is a, session_user is b, current_user is c/);
+  });
+  it('does not apply outside production', () => {
+    expect(() =>
+      assertPlanIdentity({
+        nodeEnv: 'test',
+        urlUser: 'postgres',
+        sessionUser: 'postgres',
+        currentUser: 'postgres',
+      }),
+    ).not.toThrow();
+    expect(() =>
+      assertPlanIdentity({ nodeEnv: undefined, urlUser: 'x', sessionUser: 'x', currentUser: 'x' }),
+    ).not.toThrow();
+  });
+});
+
+describe('C2: assertNoSessionOptions refuses the options parameter (A-36-4 / C2-3)', () => {
+  it('refuses options=-c role=vproject_plan, in any letter case', () => {
+    expect(() =>
+      assertNoSessionOptions(
+        new URL('postgres://reader:x@h/db?sslmode=require&options=-c%20role%3Dvproject_plan'),
+      ),
+    ).toThrow('must not carry an options parameter');
+    expect(() => assertNoSessionOptions(new URL('postgres://r@h/db?OPTIONS=x'))).toThrow(
+      'options parameter',
+    );
+  });
+  it('accepts a URL without options', () => {
+    expect(() =>
+      assertNoSessionOptions(new URL('postgres://r@h/db?sslmode=require')),
+    ).not.toThrow();
   });
 });

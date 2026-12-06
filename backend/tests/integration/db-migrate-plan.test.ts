@@ -169,6 +169,105 @@ describe('PC: db-migrate plan preflight and post-apply golden check', () => {
     }
   }, 120_000);
 
+  it('refuses a URL options parameter before connecting; the same login without it reaches the data-read check', async () => {
+    const reader = `plan_reader_${id()}`;
+    const db = new URL(deps.ownerUrl).pathname.slice(1);
+    await owner.query(`CREATE ROLE ${reader} LOGIN PASSWORD '${PW}'`);
+    try {
+      await owner.query(`GRANT pg_read_all_data TO ${reader}`);
+      await owner.query(`GRANT CONNECT ON DATABASE "${db}" TO ${reader}`);
+      // Control: without options, this login connects and is refused for reading data, not for the URL.
+      const control = await plan(withUser(deps.ownerUrl, reader, PW));
+      expect(control.code).not.toBe(0);
+      expect(control.out).toContain('plan role must be read-only');
+      // The reviewer's bypass: options=-c role=vproject_plan must be refused before any connection.
+      const u = new URL(withUser(deps.ownerUrl, reader, PW));
+      u.searchParams.set('options', '-c role=vproject_plan');
+      const r = await plan(u.toString());
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain('must not carry an options parameter');
+      expect(r.out).not.toContain('connected as');
+    } finally {
+      await owner.query(`DROP OWNED BY ${reader}`).catch(() => {});
+      await owner.query(`DROP ROLE IF EXISTS ${reader}`).catch(() => {});
+    }
+  }, 120_000);
+
+  it('refuses EXECUTE on a SECURITY DEFINER function in an app schema, and any privilege on a sequence there', async () => {
+    const fn = `plan_definer_${id()}`;
+    const seq = `plan_seq_${id()}`;
+    await owner.query(
+      `CREATE FUNCTION platform.${fn}() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'`,
+    );
+    try {
+      await owner.query(`REVOKE EXECUTE ON FUNCTION platform.${fn}() FROM PUBLIC`);
+      await owner.query(`GRANT EXECUTE ON FUNCTION platform.${fn}() TO ${ro}`);
+      const fnCase = await plan(roUrl);
+      expect(fnCase.code).not.toBe(0);
+      expect(fnCase.out).toContain('EXECUTE on a SECURITY DEFINER function in an app schema');
+      await owner.query(`REVOKE EXECUTE ON FUNCTION platform.${fn}() FROM ${ro}`);
+      expect((await plan(roUrl)).code).toBe(0);
+    } finally {
+      await owner.query(`DROP FUNCTION IF EXISTS platform.${fn}()`);
+    }
+    await owner.query(`CREATE SEQUENCE platform.${seq}`);
+    try {
+      await owner.query(`GRANT USAGE ON SEQUENCE platform.${seq} TO ${ro}`);
+      const seqCase = await plan(roUrl);
+      expect(seqCase.code).not.toBe(0);
+      expect(seqCase.out).toContain('a privilege on a sequence in an app schema');
+      await owner.query(`REVOKE USAGE ON SEQUENCE platform.${seq} FROM ${ro}`);
+      expect((await plan(roUrl)).code).toBe(0);
+    } finally {
+      await owner.query(`DROP SEQUENCE IF EXISTS platform.${seq}`);
+    }
+  }, 180_000);
+
+  it('migrate --preflight-only applies nothing (journal rows unchanged, pending included) and throws on a violation', async () => {
+    const migrateCli = (args: string[]) =>
+      run(process.execPath, ['--import', 'tsx', 'src/platform/db/migrate.ts', ...args], {
+        cwd: BACKEND,
+        env: { ...process.env, NODE_ENV: 'test', MIGRATION_DATABASE_URL: deps.ownerUrl },
+      }).then(
+        (r) => ({ code: 0, out: r.stdout + r.stderr }),
+        (e: { code?: number; stdout?: string; stderr?: string }) => ({
+          code: e.code ?? 1,
+          out: (e.stdout ?? '') + (e.stderr ?? ''),
+        }),
+      );
+    const saved = await journalRows();
+    const last = saved[saved.length - 1];
+    if (!last) throw new Error('no journal rows');
+    // Make one migration pending: a real apply would re-run it, the preflight must not.
+    await owner.query('DELETE FROM drizzle.__drizzle_migrations WHERE id = $1', [last.id]);
+    try {
+      const before = await journalRows();
+      expect(before).toHaveLength(saved.length - 1);
+      const ok = await migrateCli(['--preflight-only']);
+      expect(ok.code).toBe(0);
+      expect(ok.out).toContain('MR-1 preflight passed; nothing applied');
+      expect(ok.out).not.toContain('migrations applied');
+      expect(await journalRows()).toEqual(before);
+    } finally {
+      await restoreJournal(saved);
+    }
+    const probe = `plan_probe_${id()}`;
+    await owner.query(`CREATE ROLE ${probe} NOLOGIN`);
+    try {
+      await owner.query(`GRANT pg_read_all_data TO ${probe}`);
+      await owner.query(`GRANT ${probe} TO vproject_app`);
+      const before = await journalRows();
+      const bad = await migrateCli(['--preflight-only']);
+      expect(bad.code).not.toBe(0);
+      expect(bad.out).toContain('MEMBER_OF_pg_read_all_data');
+      expect(bad.out).not.toContain('nothing applied');
+      expect(await journalRows()).toEqual(before);
+    } finally {
+      await owner.query(`REVOKE ${probe} FROM vproject_app`).catch(() => {});
+      await owner.query(`DROP ROLE IF EXISTS ${probe}`).catch(() => {});
+    }
+  }, 300_000);
+
   it('fails on a membership violation: a runtime role reaches pg_read_all_data', async () => {
     const probe = `plan_probe_${id()}`;
     await owner.query(`CREATE ROLE ${probe} NOLOGIN`);

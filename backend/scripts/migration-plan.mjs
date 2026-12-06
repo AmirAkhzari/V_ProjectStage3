@@ -9,7 +9,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
 import { assertPlanPreflight } from '../src/platform/db/migrate.ts';
-import { assertPlanRoleName, checkApplied, readJournal } from './journal-check.mjs';
+import {
+  assertNoSessionOptions,
+  assertPlanIdentity,
+  checkApplied,
+  readJournal,
+} from './journal-check.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
 const MIGRATIONS = join(ROOT, 'db/migrations');
@@ -32,6 +37,10 @@ const APP_SCHEMAS = [
   'reporting',
   'platform',
 ];
+
+// C2: schemas whose functions and sequences the plan role may not touch. identity holds the auth tables.
+const PRIVILEGE_SCHEMAS = [...APP_SCHEMAS, 'identity'];
+const PRIVILEGE_SCHEMA_ARRAY = `ARRAY[${PRIVILEGE_SCHEMAS.map((s) => `'${s}'`).join(', ')}]::text[]`;
 
 /** Any true here means the connected role can write, read data, or hold another role: not a plan role. */
 const WRITE_CAPABILITY_SQL = `
@@ -58,7 +67,19 @@ SELECT r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolbypassrls AS privi
             AND NOT (n.nspname = 'drizzle' AND c.relname = '__drizzle_migrations')
             AND has_any_column_privilege(current_user, c.oid, 'SELECT')
        ) AS table_read,
-       EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid) AS member_of_any
+       EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid) AS member_of_any,
+       EXISTS (
+         SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE p.prosecdef AND n.nspname = ANY(${PRIVILEGE_SCHEMA_ARRAY})
+            AND has_function_privilege(current_user, p.oid, 'EXECUTE')
+       ) AS definer_execute,
+       EXISTS (
+         SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE c.relkind = 'S' AND n.nspname = ANY(${PRIVILEGE_SCHEMA_ARRAY})
+            AND (has_sequence_privilege(current_user, c.oid, 'USAGE')
+              OR has_sequence_privilege(current_user, c.oid, 'SELECT')
+              OR has_sequence_privilege(current_user, c.oid, 'UPDATE'))
+       ) AS sequence_priv
   FROM pg_roles r
  WHERE r.rolname = current_user`;
 
@@ -79,6 +100,11 @@ try {
 }
 if (!/^postgres(ql)?:$/.test(parsed.protocol))
   fail('the plan database URL must be a postgres:// URL');
+try {
+  assertNoSessionOptions(parsed);
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error));
+}
 if (FORBIDDEN_USERS.has(decodeURIComponent(parsed.username))) {
   fail(
     'the plan database URL must be the read-only plan role (not app, worker, identity, or migrator)',
@@ -114,9 +140,19 @@ try {
   const ro = await client.query('SHOW transaction_read_only');
   if (ro.rows[0].transaction_read_only !== 'on') fail('session is not read-only; refusing to plan');
 
-  const who = await client.query('SELECT current_user AS u, current_database() AS d');
-  assertPlanRoleName(who.rows[0].u, process.env.NODE_ENV);
-  process.stdout.write(`database: ${who.rows[0].d}\nconnected as: ${who.rows[0].u}\n`);
+  const who = await client.query(
+    'SELECT current_user AS u, session_user AS s, current_database() AS d',
+  );
+  const identity = who.rows[0];
+  assertPlanIdentity({
+    nodeEnv: process.env.NODE_ENV,
+    urlUser: decodeURIComponent(parsed.username),
+    sessionUser: identity.s,
+    currentUser: identity.u,
+  });
+  process.stdout.write(
+    `database: ${identity.d}\nconnected as: ${identity.u} (session ${identity.s})\n`,
+  );
 
   const c = (await client.query(WRITE_CAPABILITY_SQL)).rows[0];
   const violations = [];
@@ -127,6 +163,8 @@ try {
   if (c.table_read) violations.push('SELECT on a data table (column grants count)');
   if (c.member_of_any)
     violations.push('member of another role (NOINHERIT and SET ROLE do not hide it)');
+  if (c.definer_execute) violations.push('EXECUTE on a SECURITY DEFINER function in an app schema');
+  if (c.sequence_priv) violations.push('a privilege on a sequence in an app schema');
   if (violations.length > 0) {
     fail(`plan role must be read-only and read no data but has: ${violations.join(', ')}`);
   }

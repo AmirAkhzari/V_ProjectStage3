@@ -220,7 +220,11 @@ jobs:
         env:
           MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
           NODE_ENV: production
-        run: set -o pipefail; pnpm db:migrate --preflight-only 2>&1 | tee "$RUNNER_TEMP/preflight.txt"
+        run: |
+          set -o pipefail
+          pnpm db:migrate --preflight-only 2>&1 | tee "$RUNNER_TEMP/preflight.txt"
+          # The marker proves the preflight passed and nothing was applied. Without it, this step fails.
+          grep -qxF 'MR-1 preflight passed; nothing applied' "$RUNNER_TEMP/preflight.txt" || { echo "::error::MR-1 preflight did not report success; refusing to continue."; exit 1; }
 
       # The migrator URL is unpooled and TLS-only; migrate.ts refuses other roles in production and
       # sets lock_timeout (5s) for the migrate session.
@@ -229,7 +233,11 @@ jobs:
         env:
           MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
           NODE_ENV: production
-        run: pnpm db:migrate
+        run: |
+          set -o pipefail
+          pnpm db:migrate 2>&1 | tee "$RUNNER_TEMP/apply.txt"
+          # Without the marker, the step fails: a silent exit 0 is not a success.
+          grep -qxF 'migrations applied' "$RUNNER_TEMP/apply.txt" || { echo "::error::migrate did not report 'migrations applied'; not reporting success."; exit 1; }
 
       - name: Step summary (always)
         if: always()

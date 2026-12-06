@@ -33,6 +33,40 @@ ERROR:  permission denied for schema membership
 After the bootstrap grants, the same query succeeds. CI cannot catch this because the test harness
 always applies `local-grants.sql`.
 
+## Step 0 — migrator membership (PB-3, before Step 1)
+
+The owner must be able to `SET ROLE vproject_migrator`: the bootstrap's `ALTER SCHEMA public OWNER TO
+vproject_migrator` needs it. Run this once, as the owner, before Step 1:
+
+```sql
+GRANT vproject_migrator TO <owner role> WITH INHERIT FALSE, SET TRUE;
+```
+
+Check it. The query must return `t`:
+
+```sql
+SELECT EXISTS (
+  SELECT 1 FROM pg_auth_members m
+   WHERE m.member = '<owner role>'::regrole AND m.roleid = 'vproject_migrator'::regrole
+     AND m.inherit_option = false AND m.set_option = true
+) AS membership_ok;
+```
+
+PostgreSQL also adds a membership row for the role that created `vproject_migrator`, with `admin_option = t`
+and `set_option = f`. That row is expected. Only the row above lets the owner `SET ROLE`.
+
+Keep the membership; do not revoke it afterwards. Do not add `WITH ADMIN OPTION`. The owner can grant the role
+because the bootstrap block creates it as the owner, which gives the owner ADMIN OPTION on it.
+
+- `vproject_migrator` must exist before this grant. On a new database, the `DO $roles$` block at the top of
+  `db/production-bootstrap.sql` creates it. Run that block first, then this grant, then the rest of Step 1.
+  The grant cannot come before role creation.
+- **Never grant `vproject_migrator`, `vproject_app`, `vproject_worker` or `vproject_identity` with a plain
+  `GRANT`.** A plain GRANT gives `INHERIT`, so the owner would inherit the migrator's privileges and could
+  read migrator-owned tables without `SET ROLE`. Use the form above.
+- Before production, do a dry run on a Neon branch as the real owner (Steps 0 to 2). The repo tests use a
+  superuser stand-in, so they do not prove the owner-side grants.
+
 ## Step 1 — owner bootstrap (before migrating)
 
 Connect as the Neon **owner** and run `db/production-bootstrap.sql`. It is idempotent and contains
@@ -77,12 +111,10 @@ Provision `vproject_plan` as the database OWNER (the Neon owner is not a superus
    and type it at the prompt; or, in the Neon console, reset the role's password. Copy the resulting URL into
    the `production-plan` environment secret.
 
-2. After the first `db:migrate`, the `drizzle` schema and its bookkeeping table exist. The migrator owns them,
-   and a non-superuser Neon owner can only grant on them through that role. So run the grants with `SET ROLE`.
-   This needs the PB-3 membership first: the owner grants `vproject_migrator` to itself (run once, as the owner):
+2. After the first `db:migrate`, the `drizzle` schema and its bookkeeping table exist. The migrator owns them.
+   The owner runs the grants through the membership from Step 0, with `SET ROLE`:
 
    ```sql
-   GRANT vproject_migrator TO <owner role>;
    SET ROLE vproject_migrator;
    GRANT USAGE ON SCHEMA drizzle TO vproject_plan;
    GRANT SELECT ON drizzle.__drizzle_migrations TO vproject_plan;
@@ -95,7 +127,8 @@ Provision `vproject_plan` as the database OWNER (the Neon owner is not a superus
 The workflow is `.github/workflows/db-migrate.yml`. `backend/docs/db-migrate.workflow.yml` is a
 byte-identical copy; a unit test fails the backend run if they differ. Run it manually, from `main`:
 
-- `mode=plan`: the `plan` job only. Read-only. Lists pending migrations, refuses any role that can write, read
+- `mode=plan`: the `plan` job only. Read-only. Production requires the URL user, `session_user` and `current_user`
+  to all be `vproject_plan`, and refuses any URL with an `options` parameter (it can set role and other session state). Lists pending migrations, refuses any role that can write, read
   data or hold another role, and runs the MR-1 preflight (role invariants, transitive membership, bypass refusal).
   It fails closed on the journal: an unknown or malformed applied hash, a gap (a migration skipped while a later one
   is applied, the 0015 case), or an applied set that is not a prefix of the repo journal.

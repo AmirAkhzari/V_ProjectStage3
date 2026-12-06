@@ -10,4 +10,10 @@ export interface AppliedRow {
 }
 export function readJournal(journal: unknown): JournalEntry[];
 export function checkApplied(entries: JournalEntry[], rows: AppliedRow[]): JournalEntry[];
-export function assertPlanRoleName(currentUser: string, nodeEnv: string | undefined): void;
+export function assertNoSessionOptions(url: URL): void;
+export function assertPlanIdentity(identity: {
+  nodeEnv: string | undefined;
+  urlUser: string;
+  sessionUser: string;
+  currentUser: string;
+}): void;

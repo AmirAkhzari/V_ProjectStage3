@@ -26,6 +26,11 @@ export function readJournal(journal) {
         `malformed journal entry ${i} (${entry.tag}): when is not a positive integer`,
       );
     }
+    if (i > 0 && entry.when <= journal.entries[i - 1].when) {
+      throw new Error(
+        `malformed journal entry ${i} (${entry.tag}): when ${entry.when} is not after ${journal.entries[i - 1].when} (drizzle would skip it)`,
+      );
+    }
     return { idx: i, tag: entry.tag, when: entry.when };
   });
   if (new Set(entries.map((e) => e.tag)).size !== entries.length) {
@@ -72,9 +77,35 @@ export function checkApplied(entries, rows) {
   return entries.slice(applied.size);
 }
 
-/** Production plans must connect as the read-only plan role, not as any other role that happens to pass. */
-export function assertPlanRoleName(currentUser, nodeEnv) {
-  if (nodeEnv === 'production' && currentUser !== PLAN_ROLE) {
-    throw new Error(`production plan must connect as ${PLAN_ROLE} (connected as ${currentUser})`);
+/**
+ * A URL `options` parameter sets session state (for example `-c role=...`) before the script sees the
+ * connection. Refused in every environment: the plan has no use for it.
+ */
+export function assertNoSessionOptions(url) {
+  for (const key of url.searchParams.keys()) {
+    if (key.toLowerCase() === 'options') {
+      throw new Error(
+        'the plan database URL must not carry an options parameter (it can set role and other session state)',
+      );
+    }
+  }
+}
+
+/**
+ * Production plans must connect as the read-only plan role, by every name that could differ: the URL user,
+ * the session user (who logged in) and the current user (who the statements run as). Outside production
+ * only the current user is checked against the plan role's rules elsewhere.
+ */
+export function assertPlanIdentity({ nodeEnv, urlUser, sessionUser, currentUser }) {
+  if (nodeEnv !== 'production') return;
+  const wrong = [
+    ['URL user', urlUser],
+    ['session_user', sessionUser],
+    ['current_user', currentUser],
+  ].filter(([, name]) => name !== PLAN_ROLE);
+  if (wrong.length > 0) {
+    throw new Error(
+      `production plan must connect as ${PLAN_ROLE} (${wrong.map(([label, name]) => `${label} is ${name}`).join(', ')})`,
+    );
   }
 }

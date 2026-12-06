@@ -175,3 +175,88 @@ describe('PC: db-migrate workflow structure', () => {
     expect(existsSync(join(ROOT, 'backend/db/APPLY_ENABLED'))).toBe(false);
   });
 });
+
+/**
+ * A-36-3: the gate and apply checks are pinned by their exact `run:` text, in the workflow and in the mirror.
+ * A change to a comparison, an exit code or an appended `|| true` changes the text and fails here.
+ */
+const mirrorSource = readFileSync(join(ROOT, 'backend/docs/db-migrate.workflow.yml'), 'utf8');
+const COPIES: Array<[string, string]> = [
+  ['workflow', source],
+  ['mirror', mirrorSource],
+];
+const stepRun = (text: string, jobName: string, match: (s: Step) => boolean): string => {
+  const doc = parse(text) as { jobs: Record<string, Job> };
+  const step = doc.jobs[jobName]?.steps.find(match);
+  if (!step || step.run === undefined) throw new Error(`no run step in ${jobName}`);
+  return step.run;
+};
+const byName = (prefix: string) => (s: Step) => s.name?.startsWith(prefix) === true;
+const byId = (id: string) => (s: Step) => s.id === id;
+
+const PINNED: Array<{ label: string; job: string; match: (s: Step) => boolean; run: string }> = [
+  {
+    label: 'gate: APPLY_ENABLED file must exist (exit 1 when absent)',
+    job: 'gate',
+    match: byName('APPLY_ENABLED gate'),
+    run: [
+      'if [ ! -f backend/db/APPLY_ENABLED ]; then',
+      '  echo "::error::Refusing to apply: backend/db/APPLY_ENABLED is not committed in this sha."',
+      '  exit 1',
+      'fi',
+      '',
+    ].join('\n'),
+  },
+  {
+    label: 'gate: MR1_CLOSED must equal true (exit 1 otherwise)',
+    job: 'gate',
+    match: byName('MR-1 gate ('),
+    run: [
+      'if [ "$MR1_CLOSED" != "true" ]; then',
+      '  echo "::error::Refusing to apply: MR-1 is not closed (repo variable MR1_CLOSED must be \'true\')."',
+      '  exit 1',
+      'fi',
+      '',
+    ].join('\n'),
+  },
+  {
+    label: 'apply: MR1_CLOSED re-check, before any secret is read',
+    job: 'apply',
+    match: byName('MR-1 gate at apply time'),
+    run: `test "$MR1_CLOSED" = "true" || { echo "::error::MR1_CLOSED is not 'true'."; exit 1; }`,
+  },
+  {
+    label: 'apply: preflight must print the marker, or the step fails',
+    job: 'apply',
+    match: byId('preflight'),
+    run: [
+      'set -o pipefail',
+      'pnpm db:migrate --preflight-only 2>&1 | tee "$RUNNER_TEMP/preflight.txt"',
+      '# The marker proves the preflight passed and nothing was applied. Without it, this step fails.',
+      `grep -qxF 'MR-1 preflight passed; nothing applied' "$RUNNER_TEMP/preflight.txt" || { echo "::error::MR-1 preflight did not report success; refusing to continue."; exit 1; }`,
+      '',
+    ].join('\n'),
+  },
+  {
+    label: 'apply: migrate must print the marker, or the step fails',
+    job: 'apply',
+    match: byId('apply'),
+    run: [
+      'set -o pipefail',
+      'pnpm db:migrate 2>&1 | tee "$RUNNER_TEMP/apply.txt"',
+      '# Without the marker, the step fails: a silent exit 0 is not a success.',
+      `grep -qxF 'migrations applied' "$RUNNER_TEMP/apply.txt" || { echo "::error::migrate did not report 'migrations applied'; not reporting success."; exit 1; }`,
+      '',
+    ].join('\n'),
+  },
+];
+
+describe('A-36-3: gate and apply checks are pinned by exact run text, in both copies', () => {
+  for (const [copy, text] of COPIES) {
+    for (const pin of PINNED) {
+      it(`${copy}: ${pin.label}`, () => {
+        expect(stepRun(text, pin.job, pin.match)).toBe(pin.run);
+      });
+    }
+  }
+});
