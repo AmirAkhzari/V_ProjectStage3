@@ -53,32 +53,50 @@ with `permission denied for schema public` when run as the migrator.
 
 ## Step 2 — migrate
 
-Secrets (GitHub Actions, both **unpooled** hosts, `sslmode=require`):
+GitHub configuration. Create it yourself; the agent creates no environments or secrets.
 
-- `MIGRATION_PLAN_DATABASE_URL` — the read-only `vproject_plan` role (repo secret).
-- `MIGRATION_DATABASE_URL` — the `vproject_migrator` role (`production` environment secret).
-- Repo variable `MR1_CLOSED` — must be `true` before `apply` runs (MR-1 hard gate; `plan` does not need it).
+- Environment **`production-plan`**: deployment branch policy `main` only. Environment secret
+  `MIGRATION_PLAN_DATABASE_URL` (the read-only `vproject_plan` role, unpooled, `sslmode=require`). It is
+  not a repo secret. Used by `plan` and `verify`.
+- Environment **`production`**: required reviewers. Environment secret `MIGRATION_DATABASE_URL` (the
+  `vproject_migrator` role). Used by `apply` only.
+- Repo variable `MR1_CLOSED`: must be `true` before `apply` runs (MR-1 hard gate; `plan` does not need it).
+- Committed file `backend/db/APPLY_ENABLED`: `apply` fails unless it exists in the checked-out commit. This
+  change does not add it. Only the PR that closes the last C2/C3 item adds it.
 
-Provision `vproject_plan` once, as the database OWNER. Set its password from your secret manager; no
-password lives in the repo. It gets nothing else: no identity, customer or order data, no writes.
+Provision `vproject_plan` as the database OWNER (the Neon owner is not a superuser; it has CREATEROLE). Order matters:
 
-```sql
-CREATE ROLE vproject_plan LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT;
-ALTER ROLE vproject_plan PASSWORD '<from secret manager>';
-GRANT CONNECT ON DATABASE <db> TO vproject_plan;
-GRANT USAGE ON SCHEMA drizzle TO vproject_plan;
-GRANT SELECT ON drizzle.__drizzle_migrations TO vproject_plan;
-```
+1. Before the first migration, create the role and its connect right. No password in SQL:
+
+   ```sql
+   CREATE ROLE vproject_plan LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
+   GRANT CONNECT ON DATABASE <db> TO vproject_plan;
+   ```
+
+   Set the password without it entering SQL or your shell history: in `psql`, run `\password vproject_plan`
+   and type it at the prompt; or, in the Neon console, reset the role's password. Copy the resulting URL into
+   the `production-plan` environment secret.
+
+2. After the first `db:migrate`, the `drizzle` schema and its bookkeeping table exist. Grant the read:
+
+   ```sql
+   GRANT USAGE ON SCHEMA drizzle TO vproject_plan;
+   GRANT SELECT ON drizzle.__drizzle_migrations TO vproject_plan;
+   ```
+
+   This is the only grant the security golden allows beyond the fixture. The plan role reads no other data, and
+   has no BYPASSRLS. `plan` refuses it otherwise.
 
 The workflow is `.github/workflows/db-migrate.yml`. `backend/docs/db-migrate.workflow.yml` is a
 byte-identical copy; a unit test fails the backend run if they differ. Run it manually, from `main`:
 
-- `mode=plan` — read-only. Lists pending migrations, refuses any role that can write, and runs the MR-1
-  preflight (role invariants, transitive membership, bypass refusal). Exits non-zero on a missing role.
-- `mode=apply`, `confirm=apply-production`, `backup_ref=<Neon branch or snapshot id>` — plan, then
-  `pnpm db:migrate`, then plan again, then the security golden check (policies, grants, triggers and the
-  guard function must match `tests/fixtures/security-golden-0024.json`; drift fails the run). The
-  `production` environment's required reviewers gate it. `db:migrate` sets `lock_timeout` to 5 seconds.
+- `mode=plan`: the `plan` job only. Read-only. Lists pending migrations, refuses any role that can write or
+  read data, and runs the MR-1 preflight (role invariants, transitive membership, bypass refusal).
+- `mode=apply`, `confirm=apply-production`, `backup_ref=<Neon branch or snapshot id>`: `plan`, then `apply`
+  (`db:migrate`, after the `APPLY_ENABLED` and `MR1_CLOSED` gates), then `verify`. `verify` runs the plan with
+  `--fail-if-pending` (any migration still pending fails it) and the security golden check (policies, grants,
+  triggers and the guard function must match `tests/fixtures/security-golden-0024.json`; drift fails the run).
+  `db:migrate` sets `lock_timeout` to 5 seconds.
 
 Locally, with the read-only role:
 

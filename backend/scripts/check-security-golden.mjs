@@ -46,6 +46,9 @@ const QUERIES = {
     WHERE n.nspname = 'customers' AND p.proname = 'shopkeepers_guard_self_write'`,
 };
 
+/** The one grant the golden allows beyond the fixture: the plan role reads the migration bookkeeping table. */
+const PLAN_GRANT = 'drizzle|__drizzle_migrations|vproject_plan|SELECT';
+
 /** One pipe-joined line per row, in SELECT column order (the test's line() order). */
 export async function collectSnapshot(client) {
   const snapshot = {};
@@ -57,6 +60,7 @@ export async function collectSnapshot(client) {
         .join('|'),
     );
   }
+  snapshot.tableGrants = snapshot.tableGrants.filter((line) => line !== PLAN_GRANT);
   return snapshot;
 }
 
@@ -73,9 +77,11 @@ export function diffSnapshot(golden, live) {
 }
 
 async function main() {
-  const url = process.env.MIGRATION_PLAN_DATABASE_URL ?? process.env.MIGRATION_DATABASE_URL;
+  const url = process.env.MIGRATION_PLAN_DATABASE_URL;
   if (!url) {
-    process.stderr.write('check-security-golden: MIGRATION_PLAN_DATABASE_URL is required\n');
+    process.stderr.write(
+      'check-security-golden: MIGRATION_PLAN_DATABASE_URL is required (no fallback)\n',
+    );
     process.exit(1);
   }
   const golden = JSON.parse(readFileSync(GOLDEN_PATH, 'utf8'));

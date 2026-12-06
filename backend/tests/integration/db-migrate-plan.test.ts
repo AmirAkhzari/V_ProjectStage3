@@ -29,8 +29,8 @@ const withUser = (url: string, user: string, password?: string, db?: string): st
 };
 
 /** Runs the plan script and resolves with its exit code and output, never throws. */
-const plan = (url: string) =>
-  run(process.execPath, ['--import', 'tsx', 'scripts/migration-plan.mjs'], {
+const plan = (url: string, args: string[] = []) =>
+  run(process.execPath, ['--import', 'tsx', 'scripts/migration-plan.mjs', ...args], {
     cwd: BACKEND,
     env: { ...process.env, NODE_ENV: 'test', MIGRATION_PLAN_DATABASE_URL: url },
   }).then(
@@ -58,7 +58,8 @@ describe('PC: db-migrate plan preflight and post-apply golden check', () => {
   let deps: StartedPostgresRoles;
   let owner: pg.Client;
   let roUrl: string;
-  const ro = `plan_ro_${id()}`;
+  // The production name: the golden check's one allowed grant is keyed on it.
+  const ro = 'vproject_plan';
 
   beforeAll(async () => {
     deps = await startPostgresWithRoles();
@@ -84,8 +85,71 @@ describe('PC: db-migrate plan preflight and post-apply golden check', () => {
     await expect(preflight(deps.ownerUrl)).resolves.toBeUndefined();
     const r = await plan(roUrl);
     expect(r.code).toBe(0);
-    expect(r.out).toContain('write capability: none (read-only role)');
+    expect(r.out).toContain('write/read capability: none (read-only role, no data access)');
     expect(r.out).toContain('plan complete (read-only; nothing was applied)');
+  }, 120_000);
+
+  it('has no fallback: a missing MIGRATION_PLAN_DATABASE_URL fails even when MIGRATION_DATABASE_URL is set', async () => {
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      NODE_ENV: 'test',
+      MIGRATION_DATABASE_URL: deps.ownerUrl,
+    };
+    delete env['MIGRATION_PLAN_DATABASE_URL'];
+    const r = await run(process.execPath, ['--import', 'tsx', 'scripts/migration-plan.mjs'], {
+      cwd: BACKEND,
+      env,
+    }).then(
+      () => 0,
+      (e: { code?: number; stderr?: string }) => {
+        expect(e.stderr).toContain('MIGRATION_PLAN_DATABASE_URL is required');
+        return e.code ?? 1;
+      },
+    );
+    expect(r).not.toBe(0);
+  }, 120_000);
+
+  it('refuses a plan role that reads data or bypasses RLS', async () => {
+    const probe = `plan_probe_${id()}`;
+    await owner.query(`CREATE TABLE public.${probe} (id int)`);
+    try {
+      await owner.query(`GRANT SELECT ON public.${probe} TO ${ro}`);
+      const read = await plan(roUrl);
+      expect(read.code).not.toBe(0);
+      expect(read.out).toContain('SELECT on a data table');
+      await owner.query(`REVOKE SELECT ON public.${probe} FROM ${ro}`);
+      await owner.query(`ALTER ROLE ${ro} BYPASSRLS`);
+      try {
+        const bypass = await plan(roUrl);
+        expect(bypass.code).not.toBe(0);
+        expect(bypass.out).toContain('BYPASSRLS');
+      } finally {
+        await owner.query(`ALTER ROLE ${ro} NOBYPASSRLS`);
+      }
+    } finally {
+      await owner.query(`DROP TABLE IF EXISTS public.${probe}`);
+    }
+  }, 120_000);
+
+  it('--fail-if-pending exits non-zero while a migration is pending, and zero once none is', async () => {
+    const ok = await plan(roUrl, ['--fail-if-pending']);
+    expect(ok.code).toBe(0);
+    const { rows } = await owner.query<{ hash: string; created_at: string }>(
+      'SELECT hash, created_at FROM drizzle.__drizzle_migrations ORDER BY created_at DESC LIMIT 1',
+    );
+    const last = rows[0];
+    if (!last) throw new Error('no applied migration to un-apply');
+    await owner.query('DELETE FROM drizzle.__drizzle_migrations WHERE hash = $1', [last.hash]);
+    try {
+      const pending = await plan(roUrl, ['--fail-if-pending']);
+      expect(pending.code).not.toBe(0);
+      expect(pending.out).toContain('still pending after apply');
+    } finally {
+      await owner.query(
+        'INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ($1, $2)',
+        [last.hash, last.created_at],
+      );
+    }
   }, 120_000);
 
   it('refuses the owner, the migrator and runtime roles as plan roles', async () => {
@@ -145,27 +209,26 @@ describe('PC: db-migrate plan preflight and post-apply golden check', () => {
     }
   }, 300_000);
 
-  it('reproduces the committed golden exactly, and reports drift when a policy, RLS table or grant appears', async () => {
+  it('reproduces the committed golden exactly with the plan role grant in place, and reports drift when a policy, RLS table or grant appears', async () => {
     const golden = JSON.parse(readFileSync(GOLDEN_PATH, 'utf8'));
-    // The plan role's grant is test scaffolding, not production state: take it out while comparing.
-    await owner.query(`REVOKE SELECT ON drizzle.__drizzle_migrations FROM ${ro}`);
+    // The one allowed extra grant (vproject_plan reads the migration bookkeeping table) stays in place.
+    const { rows } = await owner.query<{ ok: boolean }>(
+      `SELECT has_table_privilege('${ro}', 'drizzle.__drizzle_migrations', 'SELECT') AS ok`,
+    );
+    expect(rows[0]?.ok).toBe(true);
+    expect(await collectSnapshot(owner)).toEqual(golden);
+    const probe = `drift_probe_${id()}`;
+    await owner.query(`CREATE TABLE public.${probe} (id int)`);
     try {
-      expect(await collectSnapshot(owner)).toEqual(golden);
-      const probe = `drift_probe_${id()}`;
-      await owner.query(`CREATE TABLE public.${probe} (id int)`);
-      try {
-        await owner.query(`ALTER TABLE public.${probe} ENABLE ROW LEVEL SECURITY`);
-        await owner.query(`CREATE POLICY open_all ON public.${probe} USING (true)`);
-        await owner.query(`GRANT SELECT ON public.${probe} TO vproject_app`);
-        const drift = diffSnapshot(golden, await collectSnapshot(owner));
-        expect(drift.some((d) => d.startsWith('policies: UNEXPECTED'))).toBe(true);
-        expect(drift.some((d) => d.startsWith('rls: UNEXPECTED'))).toBe(true);
-        expect(drift.some((d) => d.startsWith('tableGrants: UNEXPECTED'))).toBe(true);
-      } finally {
-        await owner.query(`DROP TABLE IF EXISTS public.${probe}`);
-      }
+      await owner.query(`ALTER TABLE public.${probe} ENABLE ROW LEVEL SECURITY`);
+      await owner.query(`CREATE POLICY open_all ON public.${probe} USING (true)`);
+      await owner.query(`GRANT SELECT ON public.${probe} TO vproject_app`);
+      const drift = diffSnapshot(golden, await collectSnapshot(owner));
+      expect(drift.some((d) => d.startsWith('policies: UNEXPECTED'))).toBe(true);
+      expect(drift.some((d) => d.startsWith('rls: UNEXPECTED'))).toBe(true);
+      expect(drift.some((d) => d.startsWith('tableGrants: UNEXPECTED'))).toBe(true);
     } finally {
-      await owner.query(`GRANT SELECT ON drizzle.__drizzle_migrations TO ${ro}`);
+      await owner.query(`DROP TABLE IF EXISTS public.${probe}`);
     }
   }, 120_000);
 

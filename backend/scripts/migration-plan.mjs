@@ -33,11 +33,11 @@ const APP_SCHEMAS = [
 
 /** Any true here means the connected role can write, so the plan is not read-only by construction. */
 const WRITE_CAPABILITY_SQL = `
-SELECT r.rolsuper OR r.rolcreaterole OR r.rolcreatedb AS privileged_attr,
+SELECT r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolbypassrls AS privileged_attr,
        has_database_privilege(current_database(), 'CREATE') AS db_create,
        EXISTS (
          SELECT 1 FROM pg_namespace n
-          WHERE n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema'
+          WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
             AND has_schema_privilege(current_user, n.oid, 'CREATE')
        ) AS schema_create,
        EXISTS (
@@ -45,9 +45,17 @@ SELECT r.rolsuper OR r.rolcreaterole OR r.rolcreatedb AS privileged_attr,
            JOIN pg_namespace n ON n.oid = c.relnamespace
            CROSS JOIN unnest(ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) AS p(priv)
           WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
-            AND n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema'
+            AND left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
             AND has_table_privilege(current_user, c.oid, p.priv)
        ) AS table_write,
+       EXISTS (
+         SELECT 1 FROM pg_class c
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
+            AND left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
+            AND NOT (n.nspname = 'drizzle' AND c.relname = '__drizzle_migrations')
+            AND has_table_privilege(current_user, c.oid, 'SELECT')
+       ) AS table_read,
        COALESCE((SELECT bool_or(pg_has_role(current_user, m.oid, 'MEMBER'))
                    FROM pg_roles m WHERE m.rolname = 'vproject_migrator'), false) AS migrator_member
   FROM pg_roles r
@@ -58,8 +66,9 @@ function fail(message) {
   process.exit(1);
 }
 
-const url = process.env.MIGRATION_PLAN_DATABASE_URL ?? process.env.MIGRATION_DATABASE_URL;
-if (!url) fail('MIGRATION_PLAN_DATABASE_URL is required');
+const url = process.env.MIGRATION_PLAN_DATABASE_URL;
+if (!url) fail('MIGRATION_PLAN_DATABASE_URL is required (no fallback to other URLs)');
+const FAIL_IF_PENDING = process.argv.includes('--fail-if-pending');
 
 let parsed;
 try {
@@ -103,16 +112,17 @@ try {
 
   const caps = await client.query(WRITE_CAPABILITY_SQL);
   const c = caps.rows[0];
-  const writes = [];
-  if (c.privileged_attr) writes.push('SUPERUSER/CREATEROLE/CREATEDB');
-  if (c.db_create) writes.push('CREATE on database');
-  if (c.schema_create) writes.push('CREATE on a schema');
-  if (c.table_write) writes.push('INSERT/UPDATE/DELETE/TRUNCATE on a table');
-  if (c.migrator_member) writes.push('member of vproject_migrator');
-  if (writes.length > 0) {
-    fail(`plan role must be read-only but has: ${writes.join(', ')}`);
+  const violations = [];
+  if (c.privileged_attr) violations.push('SUPERUSER/CREATEROLE/CREATEDB/BYPASSRLS');
+  if (c.db_create) violations.push('CREATE on database');
+  if (c.schema_create) violations.push('CREATE on a schema');
+  if (c.table_write) violations.push('INSERT/UPDATE/DELETE/TRUNCATE on a table');
+  if (c.table_read) violations.push('SELECT on a data table');
+  if (c.migrator_member) violations.push('member of vproject_migrator');
+  if (violations.length > 0) {
+    fail(`plan role must be read-only and read no data but has: ${violations.join(', ')}`);
   }
-  process.stdout.write('write capability: none (read-only role)\n');
+  process.stdout.write('write/read capability: none (read-only role, no data access)\n');
 
   // MR-1: the same preflight migrate.ts runs (bypass refusal, role invariants, transitive membership).
   // Any MISSING ROLE or violation throws here, which exits non-zero before anything is reported as OK.
@@ -135,6 +145,9 @@ try {
     `\nmigrations: ${entries.length} in journal, ${applied.size} applied, ${pending.length} pending\n`,
   );
   for (const entry of pending) process.stdout.write(`  PENDING ${entry.tag}\n`);
+  if (FAIL_IF_PENDING && pending.length > 0) {
+    fail(`${pending.length} migration(s) still pending after apply`);
+  }
   // A hash we cannot account for means an applied migration no longer matches the repo.
   const known = new Set(entries.map((e) => e.hash));
   const unknown = [...applied].filter((h) => !known.has(h));

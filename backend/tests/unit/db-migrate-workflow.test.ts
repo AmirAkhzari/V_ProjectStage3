@@ -37,9 +37,11 @@ const runs = (name: string): string =>
   steps(name)
     .map((s) => s.run ?? '')
     .join('\n');
-const JOBS = Object.keys(wf.jobs);
+const JOBS = ['plan', 'apply', 'verify'];
 const apply = steps('apply');
-const index = (name: string): number => apply.findIndex((s) => s.name?.startsWith(name));
+const at = (list: Step[], name: string): number => list.findIndex((s) => s.name?.startsWith(name));
+const secretSteps = (list: Step[]): number =>
+  list.findIndex((s) => JSON.stringify(s).includes('secrets.'));
 
 describe('C-3: the docs mirror is byte-identical to the workflow', () => {
   it('backend/docs/db-migrate.workflow.yml equals .github/workflows/db-migrate.yml', () => {
@@ -58,47 +60,61 @@ describe('PC: db-migrate workflow structure', () => {
     for (const name of JOBS) {
       expect(job(name).if).toContain("github.ref == 'refs/heads/main'");
       expect(job(name)['timeout-minutes']).toBe(15);
-      expect(steps(name)[0]?.run).toContain('refs/heads/main');
     }
+    expect(steps('plan')[0]?.run).toContain('refs/heads/main');
+    expect(steps('verify')[0]?.run).toContain('refs/heads/main');
+    expect(steps('apply')[0]?.run).toContain('refs/heads/main');
   });
 
-  it('puts the production environment on apply only, and gates apply on plan and confirmation', () => {
-    expect(job('plan').environment).toBeUndefined();
+  it('splits the environments: plan and verify use production-plan, apply uses production', () => {
+    expect(job('plan').environment).toBe('production-plan');
+    expect(job('verify').environment).toBe('production-plan');
     expect(job('apply').environment).toBe('production');
     expect(job('apply').needs).toBe('plan');
+    expect(job('verify').needs).toBe('apply');
     expect(job('apply').if).toContain(
       "inputs.mode == 'apply' && inputs.confirm == 'apply-production'",
     );
     expect(steps('apply')[0]?.run).toContain('apply-production');
   });
 
-  it('keeps secrets out of job-level env, inputs out of run:, and each secret in its own job', () => {
+  it('keeps the plan URL in its environment only; apply never sees it', () => {
+    const plan = 'MIGRATION_PLAN_DATABASE_URL';
+    expect(JSON.stringify(steps('apply'))).not.toContain(plan);
+    expect(JSON.stringify(job('apply').env ?? {})).not.toContain('secrets.');
     for (const name of JOBS) {
       expect(JSON.stringify(job(name).env ?? {})).not.toContain('secrets.');
       expect(runs(name)).not.toContain('${{');
     }
-    expect(JSON.stringify(steps('plan'))).not.toContain('secrets.MIGRATION_DATABASE_URL');
     expect(apply.find((s) => s.name === 'Apply migrations')?.env?.['MIGRATION_DATABASE_URL']).toBe(
       '${{ secrets.MIGRATION_DATABASE_URL }}',
     );
   });
 
-  it('runs the MR-1 gate and backup validation before any step that touches a secret', () => {
-    const firstSecret = apply.findIndex((s) => JSON.stringify(s).includes('secrets.'));
-    expect(index('MR-1 gate')).toBeGreaterThan(-1);
-    expect(index('MR-1 gate')).toBeLessThan(firstSecret);
-    expect(index('Validate backup reference')).toBeLessThan(firstSecret);
-    expect(apply[index('MR-1 gate')]?.env?.['MR1_CLOSED']).toBe('${{ vars.MR1_CLOSED }}');
+  it('gates apply before any secret: confirmation, checkout, APPLY_ENABLED, MR-1 gate, backup ref', () => {
+    const first = secretSteps(apply);
+    expect(at(apply, 'Ref and confirmation guard')).toBe(0);
+    expect(at(apply, 'APPLY_ENABLED gate')).toBeGreaterThan(at(apply, 'Checked-out commit'));
+    expect(at(apply, 'APPLY_ENABLED gate')).toBeLessThan(first);
+    expect(at(apply, 'MR-1 gate')).toBeLessThan(first);
+    expect(at(apply, 'Validate backup reference')).toBeLessThan(first);
+    expect(apply[at(apply, 'MR-1 gate')]?.env?.['MR1_CLOSED']).toBe('${{ vars.MR1_CLOSED }}');
+    expect(runs('apply')).toContain('db/APPLY_ENABLED');
     expect(runs('apply')).toContain('"$BACKUP_REF" =~ ^[a-z0-9]');
   });
 
-  it('pins actions to full SHAs, checks out main without credentials, and requires Node 24 from .nvmrc', () => {
+  it('checks out the exact sha in every job and fails unless HEAD is GITHUB_SHA', () => {
+    for (const name of JOBS) {
+      const checkout = steps(name).find((s) => s.uses?.startsWith('actions/checkout@'));
+      expect(checkout?.with).toEqual({ ref: '${{ github.sha }}', 'persist-credentials': false });
+      expect(runs(name)).toContain('git rev-parse HEAD)" = "$GITHUB_SHA"');
+    }
+  });
+
+  it('pins actions to full SHAs, requires Node 24 from .nvmrc, installs with --ignore-scripts', () => {
     for (const name of JOBS) {
       for (const s of steps(name)) {
         if (s.uses) expect(s.uses).toMatch(/@[0-9a-f]{40}$/);
-        if (s.uses?.startsWith('actions/checkout@')) {
-          expect(s.with).toEqual({ ref: 'main', 'persist-credentials': false });
-        }
         if (s.uses?.startsWith('actions/setup-node@')) {
           expect(s.with?.['node-version-file']).toBe('backend/.nvmrc');
         }
@@ -108,11 +124,27 @@ describe('PC: db-migrate workflow structure', () => {
     }
   });
 
-  it('runs the PM-2 drift check after apply', () => {
-    const names = apply.map((s) => s.name);
-    expect(names.indexOf('Apply migrations')).toBeLessThan(
-      names.indexOf('Post-apply security golden check (drift fails the run)'),
+  it('keeps the pnpm cache out of apply and verify', () => {
+    for (const name of ['apply', 'verify']) {
+      const setup = steps(name).find((s) => s.uses?.startsWith('actions/setup-node@'));
+      expect(JSON.stringify(setup?.with ?? {})).not.toContain('cache');
+    }
+  });
+
+  it('masks host, user, password and database name of both URLs before use', () => {
+    for (const name of JOBS) {
+      expect(runs(name)).toContain('d(u.password)');
+      expect(runs(name)).toContain('d(u.pathname.slice(1))');
+      expect(runs(name)).toContain('::add-mask::');
+    }
+  });
+
+  it('runs the plan without --fail-if-pending before apply, and the verify plan with it, then the golden check', () => {
+    expect(runs('plan')).not.toContain('--fail-if-pending');
+    expect(runs('verify')).toContain('pnpm db:plan --fail-if-pending');
+    expect(runs('verify')).toContain('pnpm db:golden');
+    expect(runs('verify').indexOf('pnpm db:plan --fail-if-pending')).toBeLessThan(
+      runs('verify').indexOf('pnpm db:golden'),
     );
-    expect(runs('apply')).toContain('pnpm db:golden');
   });
 });
