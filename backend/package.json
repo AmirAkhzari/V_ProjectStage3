@@ -28,6 +28,8 @@
     "test:integration": "vitest run --project integration",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/platform/db/migrate.ts",
+    "db:plan": "node --import tsx scripts/migration-plan.mjs",
+    "db:golden": "node scripts/check-security-golden.mjs",
     "db:drift": "node scripts/check-drift.mjs",
     "db:seed": "tsx scripts/seed.ts",
     "db:check": "drizzle-kit check",

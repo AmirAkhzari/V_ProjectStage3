@@ -53,32 +53,72 @@ with `permission denied for schema public` when run as the migrator.
 
 ## Step 2 — migrate
 
-Add `MIGRATION_DATABASE_URL` as a GitHub Actions secret (repo or `production` environment):
-the **`vproject_migrator`** URL, **unpooled** (`DATABASE_URL_UNPOOLED` host, not the `-pooler`
-host), with `sslmode=require`.
+GitHub configuration. Create it yourself; the agent creates no environments or secrets.
 
-**Install the workflow first.** It is committed as a template at
-`backend/docs/db-migrate.workflow.yml`, not at `.github/workflows/`, because the automation that
-produced this change is not permitted to write workflow files. Copy it to
-`.github/workflows/db-migrate.yml` yourself (GitHub UI → Add file, or a push from your own
-credentials) and commit it. The contents are ready to use as-is.
+- Environment **`production-plan`**: deployment branch policy `main` only. Environment secret
+  `MIGRATION_PLAN_DATABASE_URL` (the read-only `vproject_plan` role, unpooled, `sslmode=require`). It is
+  not a repo secret. Used by `plan` and `verify`.
+- Environment **`production`**: required reviewers. Environment secret `MIGRATION_DATABASE_URL` (the
+  `vproject_migrator` role). Used by `apply` only.
+- Repo variable `MR1_CLOSED`: must be `true` before `apply` runs (MR-1 hard gate; `plan` does not need it).
+- Committed file `backend/db/APPLY_ENABLED`: `apply` fails unless it exists in the checked-out commit. This
+  change does not add it. Only the PR that closes the last C2/C3 item adds it.
 
-Then run the **db-migrate** workflow, manually:
+Provision `vproject_plan` as the database OWNER (the Neon owner is not a superuser; it has CREATEROLE). Order matters:
 
-- `mode=plan` — read-only pre-flight. Lists pending migrations, the connected role, and whether the
-  bootstrap grants are present. Runs in a `READ ONLY` transaction; safe any time.
-- `mode=apply` + `confirm=apply-production` — runs `pnpm db:migrate`, then re-plans.
+1. Before the first migration, create the role and its connect right. No password in SQL:
 
-The workflow never passes `--apply-roles` (see correction 1). Put required reviewers on the
-`production` environment to gate `apply`.
+   ```sql
+   CREATE ROLE vproject_plan LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
+   GRANT CONNECT ON DATABASE <db> TO vproject_plan;
+   ```
 
-Locally, against a database you own:
+   Set the password without it entering SQL or your shell history: in `psql`, run `\password vproject_plan`
+   and type it at the prompt; or, in the Neon console, reset the role's password. Copy the resulting URL into
+   the `production-plan` environment secret.
+
+2. After the first `db:migrate`, the `drizzle` schema and its bookkeeping table exist. Grant the read:
+
+   ```sql
+   GRANT USAGE ON SCHEMA drizzle TO vproject_plan;
+   GRANT SELECT ON drizzle.__drizzle_migrations TO vproject_plan;
+   ```
+
+   This is the only grant the security golden allows beyond the fixture. The plan role reads no other data, and
+   has no BYPASSRLS. `plan` refuses it otherwise.
+
+The workflow is `.github/workflows/db-migrate.yml`. `backend/docs/db-migrate.workflow.yml` is a
+byte-identical copy; a unit test fails the backend run if they differ. Run it manually, from `main`:
+
+- `mode=plan`: the `plan` job only. Read-only. Lists pending migrations, refuses any role that can write or
+  read data, and runs the MR-1 preflight (role invariants, transitive membership, bypass refusal).
+- `mode=apply`, `confirm=apply-production`, `backup_ref=<Neon branch or snapshot id>`: `plan`, then `apply`
+  (`db:migrate`, after the `APPLY_ENABLED` and `MR1_CLOSED` gates), then `verify`. `verify` runs the plan with
+  `--fail-if-pending` (any migration still pending fails it) and the security golden check (policies, grants,
+  triggers and the guard function must match `tests/fixtures/security-golden-0024.json`; drift fails the run).
+  `db:migrate` sets `lock_timeout` to 5 seconds.
+
+Locally, with the read-only role:
 
 ```bash
 cd backend
-MIGRATION_DATABASE_URL='postgresql://vproject_migrator:…@…/db?sslmode=require' \
-  NODE_ENV=production node scripts/migration-plan.mjs   # read-only
+MIGRATION_PLAN_DATABASE_URL='postgresql://vproject_plan:…@…/db?sslmode=require' \
+  NODE_ENV=production pnpm db:plan
 ```
+
+## db-migrate rollback
+
+Migrations are forward-only (no down migrations), so the rollback point is the backup.
+
+1. **Stop.** Do not re-run `apply`. Check that no db-migrate run is still in progress.
+2. **Find the backup.** Read `backup_ref` from the failed run's step summary.
+3. **Decide.** Restoring discards every write made after `backup_ref`, including orders and deliveries.
+   That is an incident decision: record who approved it.
+4. **Restore.** In the Neon console, restore the production branch from `backup_ref`, or branch from it
+   and repoint the migration and runtime URLs at the new host.
+5. **Verify.** Run `mode=plan`. The rolled-back migrations must show as `PENDING`. Run `pnpm db:golden`
+   with the plan URL; it must report no drift.
+6. **Re-check.** `GET /health` and `GET /ready` return 200. Record the incident and `backup_ref`.
 
 ## Step 3 — re-run the bootstrap (after migrating)
 
@@ -115,7 +155,7 @@ SMS_LIVE_SEND / SMS_BUDGET_HOUR / SMS_BUDGET_DAY / SMS_PROVIDER
 | Add                 | `SMS_PROVIDER`                                      | `kavenegar`                                               |
 | Add                 | `KAVENEGAR_API_KEY`                                 | your live key (not a placeholder)                         |
 | Add                 | `KAVENEGAR_TEMPLATE`                                | e.g. `vproject-otp`                                       |
-| Add                 | `SMS_LIVE_SEND`                                     | `true`                                                    |
+| Add                 | `SMS_LIVE_SEND`                                     | `false` — **keep OFF**; live send stays disabled (PM-8)   |
 | Add                 | `SMS_BUDGET_HOUR`, `SMS_BUDGET_DAY`                 | integers; no unlimited default                            |
 | Keep                | `REDIS_URL`                                         | already correct; must be `rediss://` in production        |
 | Add                 | `JWT_ISS`, `JWT_EDDSA_ACTIVE_KID`, `JWT_EDDSA_JWKS` | see below                                                 |
@@ -144,7 +184,8 @@ the rotation stop verifying. Rotate deliberately, not routinely.
 Still missing, and the reason the API cannot boot yet: `DATABASE_URL_APP`, `DATABASE_URL_IDENTITY`,
 the SMS set (`SMS_PROVIDER`, `KAVENEGAR_API_KEY`, `KAVENEGAR_TEMPLATE`, `SMS_LIVE_SEND`,
 `SMS_BUDGET_HOUR`, `SMS_BUDGET_DAY`), and the `JWT_*` trio. The SMS budgets are a spend decision and
-`KAVENEGAR_API_KEY` is yours, so neither was set automatically.
+`KAVENEGAR_API_KEY` is yours, so neither was set automatically. **`SMS_LIVE_SEND` stays `false`**: live
+SMS is off until Amir decides otherwise (PM-8). Do not set it to `true` as part of a deploy.
 
 ### Removing `DATABASE_URL` must be done at the integration
 
