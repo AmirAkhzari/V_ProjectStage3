@@ -1,7 +1,8 @@
 name: db-migrate
 
-# Manual, from main only. plan (environment production-plan, read-only role) -> apply (environment
-# production, needs plan, MR1_CLOSED, APPLY_ENABLED, backup_ref) -> verify (production-plan, post-apply).
+# Manual, from main only. plan (environment production-plan, read-only role) and gate (no environment, no secrets)
+# run first. apply (environment production, needs plan + gate) runs only after the gate passes, so the production
+# approval prompt appears only then. verify (production-plan, needs apply) checks the result.
 on:
   workflow_dispatch:
     inputs:
@@ -64,8 +65,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: backend/.nvmrc
-          cache: pnpm
-          cache-dependency-path: backend/pnpm-lock.yaml
 
       # No secrets on install; --ignore-scripts still builds (tsx and tsc need no install scripts).
       - name: Require Node 24, then install (no secrets, no install scripts)
@@ -84,7 +83,8 @@ jobs:
           for (const v of [u.hostname, d(u.username), d(u.password), d(u.pathname.slice(1))]) if (v) console.log("::add-mask::" + v);
           '
 
-      # Read-only: refuses any role that can write or read data, runs the MR-1 preflight, lists pending migrations.
+      # Read-only: refuses any role that can write, read data or hold another role; runs the MR-1 preflight;
+      # checks the journal; lists pending migrations.
       - name: Pre-flight plan (read-only)
         env:
           MIGRATION_PLAN_DATABASE_URL: ${{ secrets.MIGRATION_PLAN_DATABASE_URL }}
@@ -100,16 +100,12 @@ jobs:
           echo "## db-migrate plan (read-only): actor $ACTOR, sha $SHA, mode $MODE, backup_ref n/a" >> "$GITHUB_STEP_SUMMARY"
           grep '^  PENDING' "$RUNNER_TEMP/plan.txt" >> "$GITHUB_STEP_SUMMARY" || echo "No pending migrations." >> "$GITHUB_STEP_SUMMARY"
 
-  apply:
-    name: db-migrate apply (production)
-    needs: plan
+  # No environment and no secrets: the gate can fail without a production approval prompt.
+  gate:
+    name: db-migrate gate (no secrets, no environment)
     if: github.ref == 'refs/heads/main' && inputs.mode == 'apply' && inputs.confirm == 'apply-production'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: production
-    defaults:
-      run:
-        working-directory: backend
     steps:
       - name: Ref and confirmation guard
         env:
@@ -133,7 +129,7 @@ jobs:
       # A-35-2: apply stays closed until this file is committed in the checked-out sha.
       - name: APPLY_ENABLED gate (committed file in this sha)
         run: |
-          if [ ! -f db/APPLY_ENABLED ]; then
+          if [ ! -f backend/db/APPLY_ENABLED ]; then
             echo "::error::Refusing to apply: backend/db/APPLY_ENABLED is not committed in this sha."
             exit 1
           fi
@@ -157,6 +153,42 @@ jobs:
             echo "::error::backup_ref must be a Neon branch or snapshot id (lowercase, digits, hyphens; 6-80 chars). See DEPLOY_ENV.md."
             exit 1
           fi
+
+  apply:
+    name: db-migrate apply (production)
+    needs: [plan, gate]
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'apply' && inputs.confirm == 'apply-production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Ref and confirmation guard
+        env:
+          MODE: ${{ inputs.mode }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then echo "::error::apply runs from main only."; exit 1; fi
+          if [ "$MODE" != "apply" ] || [ "$CONFIRM" != "apply-production" ]; then
+            echo "::error::Refusing to apply. Set mode=apply and confirm=apply-production."
+            exit 1
+          fi
+
+      # First, before any secret is read: MR1_CLOSED must be 'true' for this run (logged in the summary).
+      - name: MR-1 gate at apply time (MR1_CLOSED must be 'true')
+        env:
+          MR1_CLOSED: ${{ vars.MR1_CLOSED }}
+        run: test "$MR1_CLOSED" = "true" || { echo "::error::MR1_CLOSED is not 'true'."; exit 1; }
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Checked-out commit must be GITHUB_SHA
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA" || { echo "::error::checkout is not GITHUB_SHA"; exit 1; }
 
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         with:
@@ -182,13 +214,48 @@ jobs:
           for (const v of [u.hostname, d(u.username), d(u.password), d(u.pathname.slice(1))]) if (v) console.log("::add-mask::" + v);
           '
 
-      # The migrator URL is unpooled and TLS-only; migrate.ts refuses other roles in production and
-      # sets lock_timeout (5s) for the migrate session.
-      - name: Apply migrations
+      # Fail-closed MR-1 preflight with the migrator role; nothing is applied in this mode. Logged below.
+      - name: MR-1 preflight (fail closed, nothing applied)
+        id: preflight
         env:
           MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
           NODE_ENV: production
-        run: pnpm db:migrate
+        run: |
+          set -o pipefail
+          pnpm db:migrate --preflight-only 2>&1 | tee "$RUNNER_TEMP/preflight.txt"
+          # The marker proves the preflight passed and nothing was applied. Without it, this step fails.
+          grep -qxF 'MR-1 preflight passed; nothing applied' "$RUNNER_TEMP/preflight.txt" || { echo "::error::MR-1 preflight did not report success; refusing to continue."; exit 1; }
+
+      # The migrator URL is unpooled and TLS-only; migrate.ts refuses other roles in production and
+      # sets lock_timeout (5s) for the migrate session.
+      - name: Apply migrations
+        id: apply
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+          NODE_ENV: production
+        run: |
+          set -o pipefail
+          pnpm db:migrate 2>&1 | tee "$RUNNER_TEMP/apply.txt"
+          # Without the marker, the step fails: a silent exit 0 is not a success.
+          grep -qxF 'migrations applied' "$RUNNER_TEMP/apply.txt" || { echo "::error::migrate did not report 'migrations applied'; not reporting success."; exit 1; }
+
+      - name: Step summary (always)
+        if: always()
+        env:
+          ACTOR: ${{ github.actor }}
+          SHA: ${{ github.sha }}
+          MODE: ${{ inputs.mode }}
+          BACKUP_REF: ${{ inputs.backup_ref }}
+          MR1_CLOSED: ${{ vars.MR1_CLOSED }}
+          PREFLIGHT: ${{ steps.preflight.outcome }}
+          APPLY: ${{ steps.apply.outcome }}
+        run: |
+          {
+            echo "## db-migrate apply (production): actor $ACTOR, sha $SHA, mode $MODE, backup_ref $BACKUP_REF"
+            echo "MR1_CLOSED: $MR1_CLOSED"
+            echo "MR-1 preflight: $PREFLIGHT"
+            echo "migrate: $APPLY"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   verify:
     name: db-migrate verify (post-apply, read-only)
@@ -262,7 +329,7 @@ jobs:
           BACKUP_REF: ${{ inputs.backup_ref }}
         run: |
           {
-            echo "## db-migrate apply (production): actor $ACTOR, sha $SHA, mode $MODE, backup_ref $BACKUP_REF"
+            echo "## db-migrate verify (production-plan): actor $ACTOR, sha $SHA, mode $MODE, backup_ref $BACKUP_REF"
             echo "Post-apply: no migrations pending; security golden matches."
             echo "Rollback: backend/docs/DEPLOY_ENV.md, 'db-migrate rollback'."
           } >> "$GITHUB_STEP_SUMMARY"
