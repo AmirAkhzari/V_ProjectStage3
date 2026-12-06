@@ -51,3 +51,15 @@ ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES FOR ROLE vproject_migrator REVOKE ALL ON TABLES FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES FOR ROLE vproject_migrator REVOKE ALL ON SEQUENCES FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES FOR ROLE vproject_migrator REVOKE ALL ON FUNCTIONS FROM PUBLIC;
+
+-- PB-6: the same runtime timeouts production-bootstrap.sql sets. Local clusters need them too, because the MR-1
+-- preflight fails closed when a runtime role lacks one (src/platform/db/migrate.ts, RUNTIME_ROLE_SETTINGS).
+ALTER ROLE vproject_app      SET statement_timeout = '15s';
+ALTER ROLE vproject_app      SET lock_timeout = '5s';
+ALTER ROLE vproject_app      SET idle_in_transaction_session_timeout = '30s';
+ALTER ROLE vproject_identity SET statement_timeout = '15s';
+ALTER ROLE vproject_identity SET lock_timeout = '5s';
+ALTER ROLE vproject_identity SET idle_in_transaction_session_timeout = '30s';
+ALTER ROLE vproject_worker   SET statement_timeout = '60s';
+ALTER ROLE vproject_worker   SET lock_timeout = '5s';
+ALTER ROLE vproject_worker   SET idle_in_transaction_session_timeout = '30s';

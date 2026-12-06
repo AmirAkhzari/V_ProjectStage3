@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
-import { ROLE_MEMBERSHIP_SQL } from '../../src/platform/db/migrate.js';
+import { ROLE_MEMBERSHIP_SQL, RUNTIME_ROLE_SETTINGS } from '../../src/platform/db/migrate.js';
 
 /**
  * MR-1 behavioural proof on real PG16, no skips, in the required typecheck-lint-test check.
@@ -51,13 +51,22 @@ const admin = (sql: string): Promise<void> => apply(sql);
 /** A SQL array literal, for passing role name lists into dynamic DDL. */
 const literal = (xs: string[]): string => `ARRAY[${xs.map((x) => `'${x}'`).join(', ')}]`;
 
-/** Create the four roles with the attributes production-bootstrap.sql gives them. */
+/**
+ * Create the four roles with the attributes production-bootstrap.sql gives them, plus the PB-6 timeouts and the
+ * PB-5 PUBLIC revoke. Without them the preflight (correctly) reports a half-provisioned database.
+ */
 async function createRoles(): Promise<void> {
   for (const role of ROLES) {
     await admin(
       `CREATE ROLE ${renamed(role)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`,
     );
   }
+  for (const [role, values] of Object.entries(RUNTIME_ROLE_SETTINGS)) {
+    for (const [key, value] of Object.entries(values)) {
+      await admin(`ALTER ROLE ${renamed(role)} SET ${key} = '${value}'`);
+    }
+  }
+  await admin(`REVOKE ALL ON DATABASE ${database} FROM PUBLIC`);
 }
 
 async function dropRoles(): Promise<void> {
@@ -451,7 +460,8 @@ describe('MR1-1: the unconditional membership preflight', () => {
   describe('MR1-1: a persisted allow_missing_roles is refused', () => {
     // `database` is only assigned in beforeAll, so build this at call time, not collection time.
     const reset = () =>
-      `ALTER ROLE ${renamed('vproject_app')} RESET ALL; ALTER DATABASE ${database} RESET ALL`;
+      // Reset only the bypass GUC: `RESET ALL` would also drop the PB-6 timeouts the preflight requires.
+      `ALTER ROLE ${renamed('vproject_app')} RESET ${GUC}; ALTER DATABASE ${database} RESET ALL`;
     afterEach(async () => {
       await mustRun(reset());
     });

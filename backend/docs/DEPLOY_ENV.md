@@ -33,57 +33,107 @@ ERROR:  permission denied for schema membership
 After the bootstrap grants, the same query succeeds. CI cannot catch this because the test harness
 always applies `local-grants.sql`.
 
-## Step 0 — migrator membership (PB-3, before Step 1)
+## Step 0 — membership of the owner in the migrator (C2R-2, PB-1)
 
-The owner must be able to `SET ROLE vproject_migrator`: the bootstrap's `ALTER SCHEMA public OWNER TO
-vproject_migrator` needs it. Run this once, as the owner, before Step 1:
-
-```sql
-GRANT vproject_migrator TO <owner role> WITH INHERIT FALSE, SET TRUE;
-```
-
-Check it. The query must return `t`:
+The owner must be able to `SET ROLE vproject_migrator` for the bootstrap's migrator-owned statements. Step 0
+is now **part of** `db/production-bootstrap.sql` (its step 2). The file runs
 
 ```sql
-SELECT EXISTS (
-  SELECT 1 FROM pg_auth_members m
-   WHERE m.member = '<owner role>'::regrole AND m.roleid = 'vproject_migrator'::regrole
-     AND m.inherit_option = false AND m.set_option = true
-) AS membership_ok;
+GRANT vproject_migrator TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 ```
 
-PostgreSQL also adds a membership row for the role that created `vproject_migrator`, with `admin_option = t`
-and `set_option = f`. That row is expected. Only the row above lets the owner `SET ROLE`.
+You do not run it by hand. The file's final assert then checks the result with exactly this query. The migrator
+must have **exactly one** membership row (no other member, from any grantor), and it must be the owner's, granted
+by the owner, `SET` only, with no `INHERIT` and no `ADMIN OPTION`:
 
-Keep the membership; do not revoke it afterwards. Do not add `WITH ADMIN OPTION`. The owner can grant the role
-because the bootstrap block creates it as the owner, which gives the owner ADMIN OPTION on it.
+```sql
+SELECT count(*) FILTER (WHERE (a.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                               AND a.grantor = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                               AND a.set_option AND NOT a.inherit_option AND NOT a.admin_option)) = 1
+       AND bool_and((a.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                     AND a.grantor = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                     AND a.set_option AND NOT a.inherit_option AND NOT a.admin_option)
+                    OR (a.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                        AND g.rolsuper AND NOT a.set_option AND NOT a.inherit_option AND a.admin_option))
+    FROM pg_auth_members a
+  JOIN pg_roles g ON g.oid = a.grantor
+ WHERE a.roleid = (SELECT oid FROM pg_roles WHERE rolname = 'vproject_migrator');
+```
 
-- `vproject_migrator` must exist before this grant. On a new database, the `DO $roles$` block at the top of
-  `db/production-bootstrap.sql` creates it. Run that block first, then this grant, then the rest of Step 1.
-  The grant cannot come before role creation.
-- **Never grant `vproject_migrator`, `vproject_app`, `vproject_worker` or `vproject_identity` with a plain
-  `GRANT`.** A plain GRANT gives `INHERIT`, so the owner would inherit the migrator's privileges and could
-  read migrator-owned tables without `SET ROLE`. Use the form above.
-- Before production, do a dry run on a Neon branch as the real owner (Steps 0 to 2). The repo tests use a
-  superuser stand-in, so they do not prove the owner-side grants.
+The assert accepts exactly two kinds of row on the migrator: the owner's own SET-only row (granted by the owner),
+and the ADMIN-only row PostgreSQL records for the role that created the migrator (granted by a superuser). Any
+other member, any INHERIT or SET on the ADMIN row, or any row granted by another role is reported as `membership:`.
+The bootstrap also sets `createrole_self_grant` to empty for its session, so it adds no self-grant of its own. To remove a row, run this **as the grantor** (or as a superuser), naming the grantor exactly:
+
+```sql
+REVOKE vproject_migrator FROM <member> GRANTED BY <grantor>;
+```
+
+Then run the file again. Do not GRANT the migrator by hand. A plain `GRANT` gives `INHERIT`, which would let the
+owner read migrator-owned tables without `SET ROLE`. The file itself is the only grant the owner makes.
+
+- Never grant `vproject_migrator`, `vproject_app`, `vproject_worker` or `vproject_identity` with a plain `GRANT`.
+- Grant **nothing** to the migrator or the runtime roles beyond Step 0 and what the bootstrap does itself.
+  Any other grant is a finding. Remove it, and record it in the dry-run log below.
 
 ## Step 1 — owner bootstrap (before migrating)
 
-Connect as the Neon **owner** and run `db/production-bootstrap.sql`. It is idempotent and contains
-no passwords. Then set one password per role from your secret manager:
+Connect as the Neon **owner** (a non-superuser with CREATEROLE) and run the file as one transaction:
 
-```sql
-ALTER ROLE vproject_app      LOGIN PASSWORD '<secret>';
-ALTER ROLE vproject_identity LOGIN PASSWORD '<secret>';
-ALTER ROLE vproject_worker   LOGIN PASSWORD '<secret>';
-ALTER ROLE vproject_migrator LOGIN PASSWORD '<secret>';
+```bash
+psql "<owner url>" -v ON_ERROR_STOP=1 -1 -f db/production-bootstrap.sql
 ```
 
-Use a different password for each role, never the owner's. Generate them with
-`openssl rand -base64 48`.
+`db/production-bootstrap.sql` starts with `\set ON_ERROR_STOP on`. The file has its own `BEGIN` and `COMMIT`, so it is atomic with or without `-1`. With `-1`, psql prints a harmless WARNING that a transaction is already in progress. Its last
+statement before `COMMIT` is an assert that raises unless every role's attributes, owners, USAGE grants and database privileges
+are exactly as intended, and unless Step 0's membership check holds. A failure commits nothing. The file is
+idempotent: run it again after every change. The owner keeps its own access (the file revokes only from PUBLIC
+and the four roles). Confirm that first with `SELECT 1` as the owner.
 
-The script also transfers `public` to `vproject_migrator`. _Verified:_ without that, `0001` fails
-with `permission denied for schema public` when run as the migrator.
+The file contains no passwords. Set one password per role **after** the bootstrap, with `\password` in psql, or
+in the Neon console or API. Never type a password into a SQL statement, a shell command or a file, because it
+ends up in shell history and in logs:
+
+```text
+psql "<owner url>"
+\password vproject_app
+\password vproject_identity
+\password vproject_worker
+\password vproject_migrator
+```
+
+Generate each password with `openssl rand -hex 32`, and use a different value for every role, never the owner's.
+
+The file transfers `public` to `vproject_migrator`. _Verified:_ without that, `0001` fails with
+`permission denied for schema public` when run as the migrator. Migrator-owned statements run under
+`SET ROLE vproject_migrator`, so the owner never needs privileges it no longer has.
+
+**Runtime timeouts (PB-6).** The file sets `statement_timeout` 15s (app and identity), 60s (worker), 15min
+(migrator), with `lock_timeout` and `idle_in_transaction_session_timeout` as listed in
+`RUNTIME_ROLE_SETTINGS`. The MR-1 preflight refuses a runtime role that lacks any of them. The runtime
+`statement_timeout` must stay **below** the Vercel function `maxDuration` for the API, so that the database
+times out first and the request returns an error rather than being killed. The repo sets no `maxDuration`.
+Check the value in the Vercel project before you deploy.
+
+## Step 1b — Neon throwaway-branch dry run (PB-3)
+
+Before production, rehearse on a Neon **throwaway branch**, connected as the real owner role:
+
+1. Create a branch of production (no real credentials are copied; the owner logs in as usual).
+2. Run `psql "<owner url>" -v ON_ERROR_STOP=1 -1 -f db/production-bootstrap.sql`. It must exit 0.
+3. Run the plan (`pnpm db:plan`) with the read-only plan role. It must report the role preflight as passed.
+4. Run the bootstrap a second time. It must exit 0 again (idempotent).
+5. Record the result in the log below, then delete the branch.
+
+Negative check, once on the branch: give the owner a plain `GRANT vproject_migrator TO <owner>` from another
+grantor (a separate admin role), run the file, and confirm it fails with `membership:` and that a marker you set
+beforehand is unchanged (nothing committed). Then apply the `REVOKE ... GRANTED BY` remedy and re-run.
+
+**Dry-run log.** Fill in one row per rehearsal. Put no passwords, connection strings or branch secrets here:
+
+| Date (UTC) | Neon branch id | Owner role | Bootstrap run 1 | Bootstrap run 2 | Plan | Negative check | Notes |
+| ---------- | -------------- | ---------- | --------------- | --------------- | ---- | -------------- | ----- |
+|            |                |            |                 |                 |      |                |       |
 
 ## Step 2 — migrate
 
@@ -108,8 +158,9 @@ Provision `vproject_plan` as the database OWNER (the Neon owner is not a superus
    ```
 
    Set the password without it entering SQL or your shell history: in `psql`, run `\password vproject_plan`
-   and type it at the prompt; or, in the Neon console, reset the role's password. Copy the resulting URL into
-   the `production-plan` environment secret.
+   and type it at the prompt; or, in the Neon console, reset the role's password. Keep the password out of the
+   URL: store it in a PGPASSFILE (`~/.pgpass-vproject`, mode 600) and put only the user, host and `sslmode` in
+   `MIGRATION_PLAN_DATABASE_URL`. Never paste a URL that contains a password into a file, a log or a secret value.
 
 2. After the first `db:migrate`, the `drizzle` schema and its bookkeeping table exist. The migrator owns them.
    The owner runs the grants through the membership from Step 0, with `SET ROLE`:
@@ -144,7 +195,7 @@ Locally, with the read-only role:
 
 ```bash
 cd backend
-MIGRATION_PLAN_DATABASE_URL='postgresql://vproject_plan:…@…/db?sslmode=require' \
+PGPASSFILE=~/.pgpass-vproject MIGRATION_PLAN_DATABASE_URL='postgresql://vproject_plan@…/db?sslmode=require' \
   NODE_ENV=production pnpm db:plan
 ```
 
@@ -164,7 +215,7 @@ Migrations are forward-only (no down migrations), so the rollback point is the b
 
 ## Step 3 — re-run the bootstrap (after migrating)
 
-Run `db/production-bootstrap.sql` again as the owner. The schemas now exist, so the `USAGE` and
+Run `db/production-bootstrap.sql` again as the owner (the same `psql -1` command as Step 1). The schemas now exist, so the `USAGE` and
 ownership grants apply. This is what closes correction 3. `identity` is deliberately granted only
 to `vproject_identity` — _verified_ the app role still has no `USAGE` on it afterwards.
 

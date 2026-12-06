@@ -260,3 +260,59 @@ describe('A-36-3: gate and apply checks are pinned by exact run text, in both co
     }
   }
 });
+
+/**
+ * N-36-6 / item 7: the gate steps are never advisory. Matched by name in every job, so either copy is caught.
+ * Returns the problems found, and how many gate steps were seen.
+ */
+type Doc = { jobs: Record<string, { steps: (Step & { 'continue-on-error'?: unknown })[] }> };
+const GATE_STEP = /^(APPLY_ENABLED gate|MR-1 gate|MR-1 preflight)/;
+function gateCheck(doc: Doc): { problems: string[]; seen: number } {
+  const problems: string[] = [];
+  let seen = 0;
+  for (const [jobName, job] of Object.entries(doc.jobs)) {
+    for (const step of job.steps) {
+      if (!step.name || !GATE_STEP.test(step.name)) continue;
+      seen += 1;
+      if ('continue-on-error' in step) problems.push(`${jobName}/${step.name}: continue-on-error`);
+      if (step.if !== undefined) problems.push(`${jobName}/${step.name}: if=${step.if}`);
+    }
+  }
+  return { problems, seen };
+}
+/** A copy of the workflow with `mutate` applied to every gate step. */
+const mutateGates = (mutate: (step: Step & { 'continue-on-error'?: unknown }) => void): Doc => {
+  const doc = structuredClone(wf) as unknown as Doc;
+  for (const job of Object.values(doc.jobs)) {
+    for (const step of job.steps) if (step.name && GATE_STEP.test(step.name)) mutate(step);
+  }
+  return doc;
+};
+
+describe('db-migrate gate steps are never advisory (N-36-6, item 7)', () => {
+  it('the committed workflow has the gate steps, with no continue-on-error and no if:', () => {
+    const { problems, seen } = gateCheck(wf as unknown as Doc);
+    expect(seen).toBeGreaterThanOrEqual(4);
+    expect(problems).toEqual([]);
+  });
+
+  it('fails when continue-on-error: true is set on every gate step (both copies)', () => {
+    const { problems } = gateCheck(mutateGates((step) => (step['continue-on-error'] = true)));
+    expect(problems.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('fails when if: false is set on every gate step (both copies)', () => {
+    const { problems } = gateCheck(mutateGates((step) => (step.if = 'false')));
+    expect(problems.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('fails when only the apply-time MR-1 copy is made advisory', () => {
+    const doc = structuredClone(wf) as unknown as Doc;
+    const apply = Object.values(doc.jobs)
+      .flatMap((j) => j.steps)
+      .find((s) => s.name?.startsWith('MR-1 gate at apply time'));
+    expect(apply).toBeDefined();
+    apply!['continue-on-error'] = true;
+    expect(gateCheck(doc).problems).toEqual([expect.stringContaining('continue-on-error')]);
+  });
+});
