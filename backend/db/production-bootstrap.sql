@@ -209,8 +209,8 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- USAGE: app and worker on every existing application schema; identity on identity only; the app and worker
-  -- roles never on identity.
+  -- USAGE: app and worker on every existing application schema; identity on identity and platform only (A-38-1:
+  -- frozen 0002:232 and 0011:13 grant platform); the app and worker roles never on identity.
   FOREACH s IN ARRAY app_schemas LOOP
     IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = s) THEN
       IF NOT has_schema_privilege('vproject_app', s, 'USAGE') OR NOT has_schema_privilege('vproject_worker', s, 'USAGE') THEN
@@ -228,12 +228,12 @@ BEGIN
   END IF;
 
   -- N-37-2: app and worker hold USAGE on the intended application schemas and nothing else (public included);
-  -- identity holds USAGE on identity only. A schema added by hand, for example drizzle, is refused.
+  -- identity holds USAGE on identity and platform only. A schema added by hand, for example drizzle, is refused.
   FOR rec IN SELECT r.rolname, n.nspname FROM pg_roles r CROSS JOIN pg_namespace n
               WHERE r.rolname = ANY(ARRAY['vproject_app', 'vproject_worker', 'vproject_identity'])
                 AND left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
                 AND has_schema_privilege(r.rolname, n.nspname, 'USAGE')
-                AND NOT n.nspname = ANY(CASE WHEN r.rolname = 'vproject_identity' THEN ARRAY['identity'] ELSE app_schemas END)
+                AND NOT n.nspname = ANY(CASE WHEN r.rolname = 'vproject_identity' THEN ARRAY['identity', 'platform'] ELSE app_schemas END)
   LOOP
     problems := array_append(problems, format('usage: %s has USAGE on %s, which is not an intended schema', rec.rolname, rec.nspname));
   END LOOP;

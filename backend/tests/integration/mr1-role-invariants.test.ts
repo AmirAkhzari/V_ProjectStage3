@@ -67,6 +67,14 @@ async function createRoles(): Promise<void> {
     }
   }
   await admin(`REVOKE ALL ON DATABASE ${database} FROM PUBLIC`);
+  // N-38-2: provision like the bootstrap: no PUBLIC USAGE on schema public (it is per database, so run it there).
+  const onDb = new pg.Client({ connectionString: ownerUrl });
+  await onDb.connect();
+  try {
+    await onDb.query('REVOKE ALL ON SCHEMA public FROM PUBLIC');
+  } finally {
+    await onDb.end();
+  }
 }
 
 async function dropRoles(): Promise<void> {

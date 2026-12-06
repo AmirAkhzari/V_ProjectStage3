@@ -6,6 +6,8 @@ import {
   FORBIDDEN_SESSION_ENV,
   ROLE_MEMBERSHIP_SQL,
   RUNTIME_ROLE_SETTINGS,
+  APP_SCHEMAS,
+  IDENTITY_USAGE_SCHEMAS,
   MEMBERSHIP_ALLOWED_SQL,
   MEMBERSHIP_ROLES,
   RUNTIME_ROLES,
@@ -238,6 +240,16 @@ describe('production-bootstrap.sql transaction, guards and allowlists (A-37-1, A
     expect(bootstrap).not.toMatch(
       /pg_current_xact_id\(\)::text IS DISTINCT FROM pg_current_xact_id/,
     );
+  });
+
+  it('A-38-1: the bootstrap and the preflight share one USAGE allowlist (app schemas; identity gets platform)', () => {
+    const appList = bootstrap.match(/app_schemas text\[\] := ARRAY\[([^\]]*)\]/);
+    expect(appList).not.toBeNull();
+    const fromBootstrap = [...appList![1]!.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+    expect(fromBootstrap).toEqual([...APP_SCHEMAS]);
+    expect(bootstrap).toContain("THEN ARRAY['identity', 'platform'] ELSE app_schemas END");
+    expect(IDENTITY_USAGE_SCHEMAS).toEqual(['identity', 'platform']);
+    expect(ROLE_MEMBERSHIP_SQL).toContain("THEN ARRAY['identity', 'platform'] ELSE");
   });
 
   it('the final assert carries the N-37-2 checks: schema USAGE, PUBLIC on public, past VALID UNTIL', () => {

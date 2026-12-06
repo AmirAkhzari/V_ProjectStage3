@@ -269,6 +269,29 @@ const BOOTSTRAP_ROLES_SQL = `ARRAY[${Object.keys(RUNTIME_ROLE_SETTINGS)
 const SETTING_KEYS_SQL = `ARRAY[${RUNTIME_SETTING_KEYS.map((k) => `'${k}'`).join(', ')}]`;
 
 /**
+ * A-38-1 / N-38-2: the schemas each runtime role may hold USAGE on, and nothing else. APP_SCHEMAS is the app and
+ * worker list (the bootstrap's app_schemas). vproject_identity holds identity plus platform, because frozen
+ * 0002:232 and 0011:13 grant it USAGE on platform (audit log, outbox, idempotency). The bootstrap and the preflight
+ * both read these constants, and a unit test pins the bootstrap text to them.
+ */
+export const APP_SCHEMAS = [
+  'tenancy',
+  'customers',
+  'catalog',
+  'ordering',
+  'delivery',
+  'payment',
+  'membership',
+  'marketing',
+  'notification',
+  'reporting',
+  'platform',
+] as const;
+export const IDENTITY_USAGE_SCHEMAS = ['identity', 'platform'] as const;
+const APP_SCHEMAS_SQL = `ARRAY[${APP_SCHEMAS.map((s) => `'${s}'`).join(', ')}]`;
+const IDENTITY_USAGE_SQL = `ARRAY[${IDENTITY_USAGE_SCHEMAS.map((s) => `'${s}'`).join(', ')}]`;
+
+/**
  * N-37-6: the one allowlist predicate for pg_auth_members rows that touch a vproject role. Aliases: a = the
  * membership row, r = roleid's role, m = member's role, g = grantor's role. Allowed are (1) the creator's
  * ADMIN-only row on a vproject role, granted by a superuser (PostgreSQL records it when the owner creates the
@@ -334,6 +357,27 @@ BEGIN
        AND NOT EXISTS (
          SELECT 1 FROM pg_db_role_setting s JOIN pg_roles p ON p.oid = s.setrole
           WHERE s.setdatabase = 0 AND p.rolname = e.role_name AND e.setting = ANY(s.setconfig))
+    UNION ALL
+    -- N-38-2: the same USAGE rule the bootstrap's final assert enforces (A-38-1 for identity/platform).
+    SELECT 'USAGE_NOT_ALLOWED:' || r.rolname || ':' || n.nspname
+      FROM pg_roles r CROSS JOIN pg_namespace n
+     WHERE r.rolname = ANY(${RUNTIME_ARRAY_SQL})
+       AND left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
+       AND has_schema_privilege(r.rolname, n.nspname, 'USAGE')
+       AND NOT n.nspname = ANY(CASE WHEN r.rolname = 'vproject_identity'
+                                    THEN ${IDENTITY_USAGE_SQL} ELSE ${APP_SCHEMAS_SQL} END)
+    UNION ALL
+    -- N-38-2: PUBLIC must have no USAGE on schema public (an inherited USAGE would reach it too).
+    SELECT 'PUBLIC_USAGE:public'
+      FROM (SELECT 1) one
+     WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ANY(${RUNTIME_ARRAY_SQL}))
+       AND EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'public')
+       AND has_schema_privilege('public', 'public', 'USAGE')
+    UNION ALL
+    -- N-38-2: a password validity date in the past makes a bootstrap role unusable without anyone noticing.
+    SELECT 'VALID_UNTIL_PAST:' || rolname
+      FROM pg_roles
+     WHERE rolname = ANY(${BOOTSTRAP_ROLES_SQL}) AND rolvaliduntil < now()
     UNION ALL
     SELECT rolname || ':' || a.attr FROM pg_roles r
       CROSS JOIN LATERAL (VALUES ('SUPERUSER', r.rolsuper), ('BYPASSRLS', r.rolbypassrls),

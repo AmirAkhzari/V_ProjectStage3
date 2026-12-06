@@ -24,9 +24,15 @@ function findPsql(): string | undefined {
   return probe.status === 0 ? 'psql' : undefined;
 }
 const PSQL = findPsql();
+// N-38-1 / C4-1: fail closed in CI. A CI run with no psql must fail, never report green with the suite skipped.
+if (PSQL === undefined && process.env['CI']) {
+  throw new Error(
+    'pb-bootstrap-psql: psql is not on PATH and CI is set; the real-psql suite cannot be skipped in CI',
+  );
+}
 if (PSQL === undefined) {
   console.warn(
-    'pb-bootstrap-psql: psql is not on PATH; the real-psql tests are SKIPPED in this environment.',
+    'pb-bootstrap-psql: psql is not on PATH; the real-psql tests are SKIPPED outside CI.',
   );
 }
 

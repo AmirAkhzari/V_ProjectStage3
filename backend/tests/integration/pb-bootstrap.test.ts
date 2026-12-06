@@ -445,3 +445,63 @@ describe('membership in both directions, preflight settings, schema and validity
     expect(await runBootstrap()).toBeNull();
   }, 120_000);
 });
+
+describe('C4-4 and N-38-2: plan role, non-owner ADMIN row, missing owner row, and preflight parity (PG16)', () => {
+  it('(e) a third role granted the plan role fails both the bootstrap and the preflight', async () => {
+    const third = ROLE('third_plan');
+    await asAdmin(`CREATE ROLE ${third} NOLOGIN`);
+    try {
+      await asAdmin(`GRANT ${PLAN} TO ${third}`);
+      expect(await runBootstrap()).toMatch(/membership:/);
+      expect(await preflight()).toMatch(new RegExp(`MEMBERSHIP_NOT_ALLOWED:${third}:${PLAN}`));
+      await asAdmin(`REVOKE ${PLAN} FROM ${third}`);
+    } finally {
+      await asAdmin(`DROP ROLE IF EXISTS ${third}`);
+    }
+    expect(await runBootstrap()).toBeNull();
+    expect(await preflight()).toBeNull();
+  }, 120_000);
+
+  it('(f) a non-owner holding the ADMIN-only row (granted by a superuser) fails both the bootstrap and the preflight', async () => {
+    const third = ROLE('third_admin');
+    await asAdmin(`CREATE ROLE ${third} NOLOGIN`);
+    try {
+      await asAdmin(`GRANT ${ROLE('app')} TO ${third} WITH ADMIN OPTION`);
+      expect(await runBootstrap()).toMatch(/membership:/);
+      expect(await preflight()).toMatch(
+        new RegExp(`MEMBERSHIP_NOT_ALLOWED:${third}:${ROLE('app')}`),
+      );
+      await asAdmin(`REVOKE ${ROLE('app')} FROM ${third}`);
+    } finally {
+      await asAdmin(`DROP ROLE IF EXISTS ${third}`);
+    }
+    expect(await runBootstrap()).toBeNull();
+    expect(await preflight()).toBeNull();
+  }, 120_000);
+
+  it('(g) a missing owner row fails the final assert (run alone: a full run would re-grant the row first)', async () => {
+    await asAdmin(`REVOKE ${ROLE('migrator')} FROM ${OWNER} GRANTED BY ${OWNER}`);
+    expect(await runAssertOnly()).toMatch(/membership:/);
+    expect(await runBootstrap()).toBeNull();
+  }, 120_000);
+
+  it('N-38-2: the preflight refuses a VALID UNTIL in the past, PUBLIC USAGE on public, and a hand-added app schema', async () => {
+    await asAdmin(`ALTER ROLE ${ROLE('worker')} VALID UNTIL '2001-01-01'`);
+    expect(await preflight()).toMatch(new RegExp(`VALID_UNTIL_PAST:${ROLE('worker')}`));
+    await asAdmin(`ALTER ROLE ${ROLE('worker')} VALID UNTIL 'infinity'`);
+    expect(await preflight()).toBeNull();
+
+    await onDatabase('GRANT USAGE ON SCHEMA public TO PUBLIC');
+    expect(await preflight()).toMatch(/PUBLIC_USAGE:public/);
+    await onDatabase('REVOKE USAGE ON SCHEMA public FROM PUBLIC');
+    expect(await preflight()).toBeNull();
+
+    await onDatabase('CREATE SCHEMA drizzle');
+    await onDatabase(`GRANT USAGE ON SCHEMA drizzle TO ${ROLE('app')}`);
+    expect(await preflight()).toMatch(new RegExp(`USAGE_NOT_ALLOWED:${ROLE('app')}:drizzle`));
+    await onDatabase(`REVOKE USAGE ON SCHEMA drizzle FROM ${ROLE('app')}`);
+    await onDatabase('DROP SCHEMA drizzle');
+    expect(await preflight()).toBeNull();
+    expect(await runBootstrap()).toBeNull();
+  }, 180_000);
+});
