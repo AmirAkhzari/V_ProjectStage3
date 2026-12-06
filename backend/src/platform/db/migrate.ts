@@ -29,17 +29,27 @@ export async function applyRoles(
 const FORBIDDEN_MIGRATE_USERS = new Set(['vproject_app', 'vproject_worker', 'vproject_identity']);
 
 /**
- * C3-6: TLS must be stated exactly once, by sslmode. `postgresRequiresTls` reads the first sslmode, but a driver may
- * use the last one, so a duplicate is refused. The libpq/pg `ssl` parameter can override sslmode, so it is refused.
- * Returns the problem, or null when the URL is unambiguous.
+ * C3-6 / R1-4: TLS must be stated exactly once, by sslmode. `postgresRequiresTls` reads one sslmode, but a driver
+ * may use another, so a duplicate is refused. Keys are compared decoded and lower-cased (`SSLMODE`, `%73slmode`).
+ * Parameters that can change which server or certificate is trusted are refused outright. Returns the problem,
+ * or null when the URL is unambiguous. `field` names the variable in the message (plan and migrate differ).
  */
-export function tlsAmbiguityIssue(url: string): string | null {
+export const REFUSED_TLS_PARAMS = [
+  'ssl',
+  'sslrootcert',
+  'sslcert',
+  'sslkey',
+  'uselibpqcompat',
+] as const;
+export function tlsAmbiguityIssue(url: string, field = 'MIGRATION_DATABASE_URL'): string | null {
   const parsed = new URL(url);
-  if (parsed.searchParams.getAll('sslmode').length > 1) {
-    return 'production MIGRATION_DATABASE_URL must state sslmode exactly once';
+  const keys = [...parsed.searchParams.keys()].map((k) => k.trim().toLowerCase());
+  if (keys.filter((k) => k === 'sslmode').length > 1) {
+    return `production ${field} must state sslmode exactly once`;
   }
-  if (parsed.searchParams.has('ssl')) {
-    return 'production MIGRATION_DATABASE_URL must not use the ssl parameter; use sslmode=require|verify-ca|verify-full';
+  const refused = keys.find((k) => (REFUSED_TLS_PARAMS as readonly string[]).includes(k));
+  if (refused !== undefined) {
+    return `production ${field} must not use the ${refused} parameter; use sslmode=require|verify-ca|verify-full`;
   }
   return null;
 }
@@ -71,7 +81,7 @@ export function loadMigrateDatabaseUrl(env: NodeJS.ProcessEnv = process.env): st
       },
     ]);
   }
-  const tlsProblem = tlsAmbiguityIssue(url);
+  const tlsProblem = tlsAmbiguityIssue(url, 'MIGRATION_DATABASE_URL');
   if (env['NODE_ENV'] === 'production' && tlsProblem) {
     throw new ConfigError([{ field: 'MIGRATION_DATABASE_URL', message: tlsProblem }]);
   }
@@ -190,7 +200,20 @@ export const RUNTIME_ROLE_SETTINGS: Readonly<Record<string, Readonly<Record<stri
 export const RUNTIME_ROLES = ['vproject_app', 'vproject_identity', 'vproject_worker'] as const;
 
 /** PB-5 / C2R-4: session env that would silently retarget a plan or migrate away from the URL it was given. */
-export const FORBIDDEN_SESSION_ENV = ['PGOPTIONS', 'PGUSER', 'PGHOST', 'PGHOSTADDR'] as const;
+export const FORBIDDEN_SESSION_ENV = [
+  'PGOPTIONS',
+  'PGUSER',
+  'PGHOST',
+  'PGHOSTADDR',
+  'PGPORT',
+  'PGDATABASE',
+  'PGSERVICE',
+  'PGSERVICEFILE',
+  'PGSSLMODE',
+  'PGSSLROOTCERT',
+  'PGSSLCERT',
+  'PGSSLKEY',
+] as const;
 
 /** C2R-4: refuse before any connection is opened. Throws so both the plan and migrate entrypoints fail closed. */
 export function assertNoSessionEnv(env: NodeJS.ProcessEnv = process.env): void {
@@ -225,6 +248,36 @@ const RUNTIME_SETTINGS_VALUES_SQL = Object.entries(RUNTIME_ROLE_SETTINGS)
   )
   .join(', ');
 
+/** R1-2 / N-37-6: every vproject role whose memberships are checked, in BOTH directions (granted to it, or to it). */
+export const MEMBERSHIP_ROLES = [
+  'vproject_migrator',
+  'vproject_app',
+  'vproject_worker',
+  'vproject_identity',
+  'vproject_plan',
+] as const;
+/** R1-3: the only role settings allowed on the four bootstrap roles (the PB-6 keys). */
+export const RUNTIME_SETTING_KEYS = [
+  'statement_timeout',
+  'lock_timeout',
+  'idle_in_transaction_session_timeout',
+] as const;
+const MEMBERSHIP_ROLES_SQL = `ARRAY[${MEMBERSHIP_ROLES.map((r) => `'${r}'`).join(', ')}]`;
+const BOOTSTRAP_ROLES_SQL = `ARRAY[${Object.keys(RUNTIME_ROLE_SETTINGS)
+  .map((r) => `'${r}'`)
+  .join(', ')}]`;
+const SETTING_KEYS_SQL = `ARRAY[${RUNTIME_SETTING_KEYS.map((k) => `'${k}'`).join(', ')}]`;
+
+/**
+ * N-37-6: the one allowlist predicate for pg_auth_members rows that touch a vproject role. Aliases: a = the
+ * membership row, r = roleid's role, m = member's role, g = grantor's role. Allowed are (1) the creator's
+ * ADMIN-only row on a vproject role, granted by a superuser (PostgreSQL records it when the owner creates the
+ * role), and (2) the owner's SET-only row on vproject_migrator, granted by the owner. "The owner" is the database
+ * owner (pg_database.datdba), which both this preflight and the bootstrap can read. The bootstrap file carries
+ * this exact text; a unit test pins the two together.
+ */
+export const MEMBERSHIP_ALLOWED_SQL = `((a.admin_option AND NOT a.inherit_option AND NOT a.set_option AND g.rolsuper AND r.rolname = ANY(${MEMBERSHIP_ROLES_SQL}) AND NOT m.rolname = ANY(${MEMBERSHIP_ROLES_SQL}) AND a.member = (SELECT datdba FROM pg_database WHERE datname = current_database())) OR (r.rolname = 'vproject_migrator' AND a.set_option AND NOT a.inherit_option AND NOT a.admin_option AND a.grantor = a.member AND NOT m.rolname = ANY(${MEMBERSHIP_ROLES_SQL}) AND a.member = (SELECT datdba FROM pg_database WHERE datname = current_database())))`;
+
 export const ROLE_MEMBERSHIP_SQL = `
 DO $mr1mem$
 DECLARE
@@ -252,6 +305,22 @@ BEGIN
     SELECT rm.rolname || ':RUNTIME_GRANTED_TO_' || rr.rolname
       FROM pg_auth_members m JOIN pg_roles rm ON rm.oid = m.member JOIN pg_roles rr ON rr.oid = m.roleid
      WHERE rm.rolname = ANY(${RUNTIME_ARRAY_SQL}) AND rr.rolname = ANY(${RUNTIME_ARRAY_SQL})
+    UNION ALL
+    SELECT 'MEMBERSHIP_NOT_ALLOWED:' || m.rolname || ':' || r.rolname
+      FROM pg_auth_members a
+      JOIN pg_roles r ON r.oid = a.roleid JOIN pg_roles m ON m.oid = a.member JOIN pg_roles g ON g.oid = a.grantor
+     WHERE (r.rolname = ANY(${MEMBERSHIP_ROLES_SQL}) OR m.rolname = ANY(${MEMBERSHIP_ROLES_SQL}))
+       AND NOT ${MEMBERSHIP_ALLOWED_SQL}
+    UNION ALL
+    SELECT 'SETTING_DATABASE:' || r.rolname || ':' || s.setdatabase
+      FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole
+     WHERE r.rolname = ANY(${BOOTSTRAP_ROLES_SQL}) AND s.setdatabase <> 0
+    UNION ALL
+    SELECT 'SETTING_NOT_ALLOWED:' || r.rolname || ':' || split_part(c, '=', 1)
+      FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole
+           CROSS JOIN LATERAL unnest(COALESCE(s.setconfig, ARRAY[]::text[])) AS c
+     WHERE r.rolname = ANY(${BOOTSTRAP_ROLES_SQL}) AND s.setdatabase = 0
+       AND split_part(c, '=', 1) <> ALL(${SETTING_KEYS_SQL})
     UNION ALL
     SELECT 'PUBLIC_DATABASE_PRIVILEGE:' || current_database()
       FROM (SELECT 1) one

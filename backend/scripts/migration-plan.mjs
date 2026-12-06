@@ -123,7 +123,7 @@ if (
   fail('production plan database URL must require TLS (sslmode=require|verify-ca|verify-full)');
 }
 // C3-6: a duplicate sslmode or an ssl parameter is refused in production (see tlsAmbiguityIssue).
-const tlsProblem = tlsAmbiguityIssue(url);
+const tlsProblem = tlsAmbiguityIssue(url, 'MIGRATION_PLAN_DATABASE_URL');
 if (process.env.NODE_ENV === 'production' && tlsProblem) fail(tlsProblem);
 
 /** The journal, validated, with each entry's sha256 from its file. A missing or malformed file fails. */

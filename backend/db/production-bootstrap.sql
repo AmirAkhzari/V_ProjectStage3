@@ -154,24 +154,24 @@ BEGIN
     problems := array_append(problems, 'transaction: the bootstrap did not run in a single transaction');
   END IF;
 
-  -- A-37-1, strict allowlist (C2R-1). The migrator has exactly two kinds of membership row, and no others:
-  --   (a) the owner's own row, granted by the owner: SET only, no INHERIT, no ADMIN OPTION. Exactly one.
-  --   (b) the ADMIN-only row PostgreSQL records when the owner creates the migrator, granted by a superuser.
-  -- A row for any other member, a row on which INHERIT or SET is on in (b), or a row from another grantor fails.
-  SELECT count(*) FILTER (WHERE (a.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-                                 AND a.grantor = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-                                 AND a.set_option AND NOT a.inherit_option AND NOT a.admin_option)) = 1
-         AND bool_and((a.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-                       AND a.grantor = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-                       AND a.set_option AND NOT a.inherit_option AND NOT a.admin_option)
-                      OR (a.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-                          AND g.rolsuper AND NOT a.set_option AND NOT a.inherit_option AND a.admin_option))
-    INTO membership_ok
-    FROM pg_auth_members a
-    JOIN pg_roles g ON g.oid = a.grantor
-   WHERE a.roleid = (SELECT oid FROM pg_roles WHERE rolname = 'vproject_migrator');
+  -- A-37-1 / N-37-6: the allowlist, in BOTH directions. A row that touches a vproject role (granted to it, or to
+  -- another role) is allowed only if it matches the predicate below, which is MEMBERSHIP_ALLOWED_SQL in
+  -- src/platform/db/migrate.ts (the preflight runs the same text). Allowed: the creator's ADMIN-only row on a
+  -- vproject role, granted by a superuser; and the owner's SET-only row on vproject_migrator, granted by the owner.
+  -- The owner is the database owner. Exactly one owner row must exist.
+  SELECT NOT EXISTS (SELECT 1 FROM pg_auth_members a
+                       JOIN pg_roles r ON r.oid = a.roleid
+                       JOIN pg_roles m ON m.oid = a.member
+                       JOIN pg_roles g ON g.oid = a.grantor
+                      WHERE (r.rolname = ANY(ARRAY['vproject_migrator', 'vproject_app', 'vproject_worker', 'vproject_identity', 'vproject_plan']) OR m.rolname = ANY(ARRAY['vproject_migrator', 'vproject_app', 'vproject_worker', 'vproject_identity', 'vproject_plan']))
+                        AND NOT ((a.admin_option AND NOT a.inherit_option AND NOT a.set_option AND g.rolsuper AND r.rolname = ANY(ARRAY['vproject_migrator', 'vproject_app', 'vproject_worker', 'vproject_identity', 'vproject_plan']) AND NOT m.rolname = ANY(ARRAY['vproject_migrator', 'vproject_app', 'vproject_worker', 'vproject_identity', 'vproject_plan']) AND a.member = (SELECT datdba FROM pg_database WHERE datname = current_database())) OR (r.rolname = 'vproject_migrator' AND a.set_option AND NOT a.inherit_option AND NOT a.admin_option AND a.grantor = a.member AND NOT m.rolname = ANY(ARRAY['vproject_migrator', 'vproject_app', 'vproject_worker', 'vproject_identity', 'vproject_plan']) AND a.member = (SELECT datdba FROM pg_database WHERE datname = current_database()))))
+         AND (SELECT count(*) FROM pg_auth_members a JOIN pg_roles r ON r.oid = a.roleid
+               WHERE r.rolname = 'vproject_migrator'
+                 AND a.member = (SELECT datdba FROM pg_database WHERE datname = current_database())
+                 AND a.grantor = a.member AND a.set_option AND NOT a.inherit_option AND NOT a.admin_option) = 1
+    INTO membership_ok;
   IF NOT membership_ok THEN
-    problems := array_append(problems, 'membership: vproject_migrator may hold only the owner''s SET-only row granted by the owner (exactly one) and the superuser-granted ADMIN row; anything else is refused (DEPLOY_ENV.md Step 0)');
+    problems := array_append(problems, 'membership: a vproject role may hold only the owner''s SET-only row on vproject_migrator and the creator''s ADMIN-only rows granted by a superuser; anything else is refused (DEPLOY_ENV.md Step 0)');
   END IF;
 
   -- Role attributes: all four exist, can log in, and have no superuser/createdb/createrole/replication/bypassrls.
@@ -179,17 +179,22 @@ BEGIN
   IF (SELECT count(*) FROM pg_roles WHERE rolname = ANY(roles)) <> 4 THEN
     problems := array_append(problems, 'roles: one of the four vproject roles is missing');
   END IF;
-  FOR rec IN SELECT rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolinherit
+  FOR rec IN SELECT rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolinherit,
+                    rolvaliduntil
                FROM pg_roles WHERE rolname = ANY(roles)
   LOOP
     IF NOT rec.rolcanlogin OR rec.rolsuper OR rec.rolcreatedb OR rec.rolcreaterole OR rec.rolreplication
        OR rec.rolbypassrls OR rec.rolinherit THEN
       problems := array_append(problems, format('attributes: %s must be LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT', rec.rolname));
     END IF;
+    -- N-37-2: a password validity date in the past makes the role unusable without anyone noticing.
+    IF rec.rolvaliduntil IS NOT NULL AND rec.rolvaliduntil < now() THEN
+      problems := array_append(problems, format('attributes: %s has a VALID UNTIL in the past (%s)', rec.rolname, rec.rolvaliduntil));
+    END IF;
   END LOOP;
 
-  -- PB-2: a runtime role is a member of NO role (direct or transitive, either direction). The migrator's own
-  -- membership is checked above; the runtime roles here.
+  -- PB-2: a runtime role is a member of NO role. The allowlist above also covers this and the reverse direction
+  -- (a role granted to a runtime role); this check keeps the PB-2 message for the common case.
   IF EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles mr ON mr.oid = m.member
               WHERE mr.rolname = ANY(ARRAY['vproject_app', 'vproject_worker', 'vproject_identity'])) THEN
     problems := array_append(problems, 'membership: a runtime role (vproject_app, vproject_worker, vproject_identity) must not be a member of any role');
@@ -220,6 +225,21 @@ BEGIN
     IF has_schema_privilege('vproject_app', 'identity', 'USAGE') OR has_schema_privilege('vproject_worker', 'identity', 'USAGE') THEN
       problems := array_append(problems, 'usage: the app and worker roles must NOT have USAGE on identity');
     END IF;
+  END IF;
+
+  -- N-37-2: app and worker hold USAGE on the intended application schemas and nothing else (public included);
+  -- identity holds USAGE on identity only. A schema added by hand, for example drizzle, is refused.
+  FOR rec IN SELECT r.rolname, n.nspname FROM pg_roles r CROSS JOIN pg_namespace n
+              WHERE r.rolname = ANY(ARRAY['vproject_app', 'vproject_worker', 'vproject_identity'])
+                AND left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
+                AND has_schema_privilege(r.rolname, n.nspname, 'USAGE')
+                AND NOT n.nspname = ANY(CASE WHEN r.rolname = 'vproject_identity' THEN ARRAY['identity'] ELSE app_schemas END)
+  LOOP
+    problems := array_append(problems, format('usage: %s has USAGE on %s, which is not an intended schema', rec.rolname, rec.nspname));
+  END LOOP;
+  -- N-37-2: PUBLIC has no USAGE on schema public (an inherited USAGE would reach it too).
+  IF has_schema_privilege('public', 'public', 'USAGE') THEN
+    problems := array_append(problems, 'usage: PUBLIC must have no USAGE on schema public');
   END IF;
 
   -- Database (PB-5): PUBLIC has no CONNECT and no TEMP; the four roles have CONNECT and no TEMP; the migrator has CREATE.
