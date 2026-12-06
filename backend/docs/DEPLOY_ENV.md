@@ -77,23 +77,32 @@ Provision `vproject_plan` as the database OWNER (the Neon owner is not a superus
    and type it at the prompt; or, in the Neon console, reset the role's password. Copy the resulting URL into
    the `production-plan` environment secret.
 
-2. After the first `db:migrate`, the `drizzle` schema and its bookkeeping table exist. Grant the read:
+2. After the first `db:migrate`, the `drizzle` schema and its bookkeeping table exist. The migrator owns them,
+   and a non-superuser Neon owner can only grant on them through that role. So run the grants with `SET ROLE`.
+   This needs the PB-3 membership first: the owner grants `vproject_migrator` to itself (run once, as the owner):
 
    ```sql
+   GRANT vproject_migrator TO <owner role>;
+   SET ROLE vproject_migrator;
    GRANT USAGE ON SCHEMA drizzle TO vproject_plan;
    GRANT SELECT ON drizzle.__drizzle_migrations TO vproject_plan;
+   RESET ROLE;
    ```
 
    This is the only grant the security golden allows beyond the fixture. The plan role reads no other data, and
-   has no BYPASSRLS. `plan` refuses it otherwise.
+   has no BYPASSRLS. `plan` refuses it otherwise. Run step 2 right after the first `db:migrate`. Between that migrate and this grant, `plan` fails with permission denied on the bookkeeping table: fail closed, not a silent pass.
 
 The workflow is `.github/workflows/db-migrate.yml`. `backend/docs/db-migrate.workflow.yml` is a
 byte-identical copy; a unit test fails the backend run if they differ. Run it manually, from `main`:
 
-- `mode=plan`: the `plan` job only. Read-only. Lists pending migrations, refuses any role that can write or
-  read data, and runs the MR-1 preflight (role invariants, transitive membership, bypass refusal).
-- `mode=apply`, `confirm=apply-production`, `backup_ref=<Neon branch or snapshot id>`: `plan`, then `apply`
-  (`db:migrate`, after the `APPLY_ENABLED` and `MR1_CLOSED` gates), then `verify`. `verify` runs the plan with
+- `mode=plan`: the `plan` job only. Read-only. Lists pending migrations, refuses any role that can write, read
+  data or hold another role, and runs the MR-1 preflight (role invariants, transitive membership, bypass refusal).
+  It fails closed on the journal: an unknown or malformed applied hash, a gap (a migration skipped while a later one
+  is applied, the 0015 case), or an applied set that is not a prefix of the repo journal.
+- `mode=apply`, `confirm=apply-production`, `backup_ref=<Neon branch or snapshot id>`: `plan` and `gate` (no
+  secrets, no environment: `APPLY_ENABLED`, `MR1_CLOSED`, `confirm` and `backup_ref` are checked here, so the
+  production approval prompt appears only after they pass), then `apply` (MR-1 preflight with the migrator role,
+  logged to the step summary with the `MR1_CLOSED` value; then `db:migrate`), then `verify`. `verify` runs the plan with
   `--fail-if-pending` (any migration still pending fails it) and the security golden check (policies, grants,
   triggers and the guard function must match `tests/fixtures/security-golden-0024.json`; drift fails the run).
   `db:migrate` sets `lock_timeout` to 5 seconds.

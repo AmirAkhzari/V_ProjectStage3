@@ -1,13 +1,15 @@
 /**
- * Read-only migration pre-flight. Connects as the read-only plan role (MIGRATION_PLAN_DATABASE_URL),
- * refuses any role that can write, runs the migrate.ts MR-1 preflight, and lists pending migrations.
- * READ ONLY transaction, no DDL/DML. Run with `pnpm db:plan` (it needs `--import tsx`).
+ * Read-only migration pre-flight, fail closed. Connects as the read-only plan role (MIGRATION_PLAN_DATABASE_URL),
+ * refuses any role that can write, read data, or hold another role; runs the migrate.ts MR-1 preflight; checks the
+ * drizzle journal against this checkout; lists pending migrations. One READ ONLY transaction, rolled back.
+ * Usage: pnpm db:plan [--fail-if-pending]
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
 import { assertPlanPreflight } from '../src/platform/db/migrate.ts';
+import { assertPlanRoleName, checkApplied, readJournal } from './journal-check.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
 const MIGRATIONS = join(ROOT, 'db/migrations');
@@ -31,7 +33,7 @@ const APP_SCHEMAS = [
   'platform',
 ];
 
-/** Any true here means the connected role can write, so the plan is not read-only by construction. */
+/** Any true here means the connected role can write, read data, or hold another role: not a plan role. */
 const WRITE_CAPABILITY_SQL = `
 SELECT r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolbypassrls AS privileged_attr,
        has_database_privilege(current_database(), 'CREATE') AS db_create,
@@ -54,10 +56,9 @@ SELECT r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolbypassrls AS privi
           WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
             AND left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
             AND NOT (n.nspname = 'drizzle' AND c.relname = '__drizzle_migrations')
-            AND has_table_privilege(current_user, c.oid, 'SELECT')
+            AND has_any_column_privilege(current_user, c.oid, 'SELECT')
        ) AS table_read,
-       COALESCE((SELECT bool_or(pg_has_role(current_user, m.oid, 'MEMBER'))
-                   FROM pg_roles m WHERE m.rolname = 'vproject_migrator'), false) AS migrator_member
+       EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid) AS member_of_any
   FROM pg_roles r
  WHERE r.rolname = current_user`;
 
@@ -91,16 +92,22 @@ if (
   fail('production plan database URL must require TLS (sslmode=require|verify-ca|verify-full)');
 }
 
-const journal = JSON.parse(readFileSync(join(MIGRATIONS, 'meta/_journal.json'), 'utf8'));
-const entries = journal.entries.map((entry) => ({
-  tag: entry.tag,
-  hash: createHash('sha256')
-    .update(readFileSync(join(MIGRATIONS, `${entry.tag}.sql`), 'utf8'))
-    .digest('hex'),
-}));
+/** The journal, validated, with each entry's sha256 from its file. A missing or malformed file fails. */
+function loadEntries() {
+  const entries = readJournal(
+    JSON.parse(readFileSync(join(MIGRATIONS, 'meta/_journal.json'), 'utf8')),
+  );
+  return entries.map((entry) => ({
+    ...entry,
+    hash: createHash('sha256')
+      .update(readFileSync(join(MIGRATIONS, `${entry.tag}.sql`), 'utf8'))
+      .digest('hex'),
+  }));
+}
 
 const client = new pg.Client({ connectionString: url });
 try {
+  const entries = loadEntries();
   await client.connect();
   await client.query('BEGIN TRANSACTION READ ONLY');
 
@@ -108,17 +115,18 @@ try {
   if (ro.rows[0].transaction_read_only !== 'on') fail('session is not read-only; refusing to plan');
 
   const who = await client.query('SELECT current_user AS u, current_database() AS d');
+  assertPlanRoleName(who.rows[0].u, process.env.NODE_ENV);
   process.stdout.write(`database: ${who.rows[0].d}\nconnected as: ${who.rows[0].u}\n`);
 
-  const caps = await client.query(WRITE_CAPABILITY_SQL);
-  const c = caps.rows[0];
+  const c = (await client.query(WRITE_CAPABILITY_SQL)).rows[0];
   const violations = [];
   if (c.privileged_attr) violations.push('SUPERUSER/CREATEROLE/CREATEDB/BYPASSRLS');
   if (c.db_create) violations.push('CREATE on database');
   if (c.schema_create) violations.push('CREATE on a schema');
   if (c.table_write) violations.push('INSERT/UPDATE/DELETE/TRUNCATE on a table');
-  if (c.table_read) violations.push('SELECT on a data table');
-  if (c.migrator_member) violations.push('member of vproject_migrator');
+  if (c.table_read) violations.push('SELECT on a data table (column grants count)');
+  if (c.member_of_any)
+    violations.push('member of another role (NOINHERIT and SET ROLE do not hide it)');
   if (violations.length > 0) {
     fail(`plan role must be read-only and read no data but has: ${violations.join(', ')}`);
   }
@@ -132,33 +140,38 @@ try {
   const table = await client.query(
     `SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL AS present`,
   );
-  let applied = new Set();
-  if (table.rows[0].present) {
-    const rows = await client.query('SELECT hash FROM drizzle.__drizzle_migrations');
-    applied = new Set(rows.rows.map((r) => r.hash));
-  } else {
-    process.stdout.write('no drizzle bookkeeping table yet (fresh database)\n');
-  }
+  const rows = table.rows[0].present
+    ? (await client.query('SELECT hash, created_at FROM drizzle.__drizzle_migrations')).rows
+    : [];
 
-  const pending = entries.filter((entry) => !applied.has(entry.hash));
+  const existing = new Set(
+    (
+      await client.query('SELECT nspname FROM pg_namespace WHERE nspname = ANY($1::text[])', [
+        APP_SCHEMAS,
+      ])
+    ).rows.map((r) => r.nspname),
+  );
+  const missingSchemas = APP_SCHEMAS.filter((s) => !existing.has(s));
+  // Missing app schemas mean "nothing applied yet" only when the journal is empty too.
+  if (rows.length > 0 && missingSchemas.length > 0) {
+    fail(
+      `${rows.length} migration(s) recorded but app schema(s) missing: ${missingSchemas.join(', ')}`,
+    );
+  }
+  if (rows.length === 0) process.stdout.write('no migrations recorded yet (fresh database)\n');
+
+  // Fail closed on any journal mismatch: unknown hash, malformed row, created_at drift, or any gap.
+  const pending = checkApplied(entries, rows);
   process.stdout.write(
-    `\nmigrations: ${entries.length} in journal, ${applied.size} applied, ${pending.length} pending\n`,
+    `\nmigrations: ${entries.length} in journal, ${rows.length} applied, ${pending.length} pending\n`,
   );
   for (const entry of pending) process.stdout.write(`  PENDING ${entry.tag}\n`);
   if (FAIL_IF_PENDING && pending.length > 0) {
     fail(`${pending.length} migration(s) still pending after apply`);
   }
-  // A hash we cannot account for means an applied migration no longer matches the repo.
-  const known = new Set(entries.map((e) => e.hash));
-  const unknown = [...applied].filter((h) => !known.has(h));
-  if (unknown.length > 0) {
-    process.stdout.write(
-      `\nWARNING: ${unknown.length} applied migration(s) match no file in this checkout\n`,
-    );
-  }
 
   const roles = await client.query(
-    `SELECT rolname FROM pg_roles WHERE rolname LIKE 'vproject\\_%' ORDER BY rolname`,
+    `SELECT rolname FROM pg_roles WHERE left(rolname, 9) = 'vproject_' ORDER BY rolname`,
   );
   const present = roles.rows.map((r) => r.rolname);
   process.stdout.write(
@@ -169,24 +182,31 @@ try {
     const usage = await client.query(
       `SELECT s AS schema, has_schema_privilege('vproject_app', s, 'USAGE') AS ok
          FROM unnest($1::text[]) AS s ORDER BY s`,
-      [APP_SCHEMAS],
+      [APP_SCHEMAS.filter((s) => existing.has(s))],
     );
-    const missing = usage.rows.filter((r) => !r.ok).map((r) => r.schema);
-    if (missing.length > 0) {
+    const lacking = usage.rows.filter((r) => !r.ok).map((r) => r.schema);
+    if (lacking.length > 0) {
       process.stdout.write(
-        `\nWARNING: vproject_app has no USAGE on: ${missing.join(', ')}\n` +
+        `\nWARNING: vproject_app has no USAGE on: ${lacking.join(', ')}\n` +
           '  Run db/production-bootstrap.sql as the owner after migrating, or the API will fail\n' +
           '  with "permission denied for schema ..." even though the migrations succeeded.\n',
       );
     } else {
-      process.stdout.write('\nvproject_app USAGE: all application schemas granted\n');
+      process.stdout.write('\nvproject_app USAGE: all existing application schemas granted\n');
     }
-    const identity = await client.query(
-      `SELECT has_schema_privilege('vproject_app', 'identity', 'USAGE') AS ok`,
+  }
+  // C2: the identity schema is reachable by vproject_identity only. The app and worker roles must not have it.
+  const identityUsage = await client.query(
+    `SELECT r.rolname FROM pg_roles r
+      WHERE r.rolname = ANY($1::text[])
+        AND CASE WHEN EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'identity')
+                 THEN has_schema_privilege(r.rolname, 'identity', 'USAGE') ELSE false END`,
+    [['vproject_app', 'vproject_worker']],
+  );
+  if (identityUsage.rows.length > 0) {
+    fail(
+      `${identityUsage.rows.map((r) => r.rolname).join(', ')} must NOT have USAGE on schema identity`,
     );
-    if (identity.rows[0].ok) {
-      process.stdout.write('WARNING: vproject_app must NOT have USAGE on schema identity\n');
-    }
   }
 
   await client.query('ROLLBACK');

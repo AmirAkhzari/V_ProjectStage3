@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -19,6 +19,12 @@ const BACKEND = join(import.meta.dirname, '../..');
 const run = promisify(execFile);
 const id = () => randomUUID().replaceAll('-', '').slice(0, 8);
 const PW = 'plan-test-only';
+/** sha256 of a shipped migration file, as drizzle records it. */
+const sha = (tag: string): string =>
+  createHash('sha256')
+    .update(readFileSync(join(BACKEND, 'db/migrations', `${tag}.sql`), 'utf8'))
+    .digest('hex');
+type JournalRow = { id: number; hash: string; created_at: string };
 
 const withUser = (url: string, user: string, password?: string, db?: string): string => {
   const u = new URL(url);
@@ -237,4 +243,143 @@ describe('PC: db-migrate plan preflight and post-apply golden check', () => {
     const live = { ...golden, policies: golden.policies.slice(1) };
     expect(diffSnapshot(golden, live)).toEqual([`policies: MISSING ${golden.policies[0]}`]);
   });
+  // C2: the recorded journal must be exactly a prefix of this checkout. Each case edits the rows and restores them.
+  const journalRows = async (): Promise<JournalRow[]> =>
+    (
+      await owner.query<JournalRow>(
+        'SELECT id, hash, created_at FROM drizzle.__drizzle_migrations ORDER BY id',
+      )
+    ).rows;
+  const restoreJournal = async (rows: JournalRow[]): Promise<void> => {
+    await owner.query('DELETE FROM drizzle.__drizzle_migrations');
+    for (const r of rows) {
+      await owner.query(
+        'INSERT INTO drizzle.__drizzle_migrations (id, hash, created_at) VALUES ($1, $2, $3)',
+        [r.id, r.hash, r.created_at],
+      );
+    }
+  };
+  const journalCase = async (mutate: string, expected: string): Promise<void> => {
+    const saved = await journalRows();
+    try {
+      await owner.query(mutate);
+      const r = await plan(roUrl);
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain(expected);
+    } finally {
+      await restoreJournal(saved);
+    }
+  };
+  const del = (tag: string) =>
+    `DELETE FROM drizzle.__drizzle_migrations WHERE hash = '${sha(tag)}'`;
+
+  it('fails on an unknown applied hash', async () => {
+    await journalCase(
+      `INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('${'f'.repeat(64)}', 9999999999999)`,
+      'unknown applied hash',
+    );
+  }, 120_000);
+
+  it('fails on the 0015 gap that drizzle would silently skip', async () => {
+    await journalCase(
+      del('0015_s12_b35_retailer_status'),
+      'gap in applied migrations: 0015_s12_b35_retailer_status',
+    );
+  }, 120_000);
+
+  it('fails when the applied set is not a prefix of the journal (first migration missing)', async () => {
+    await journalCase(del('0000_create_schemas'), 'gap in applied migrations: 0000_create_schemas');
+  }, 120_000);
+
+  it('fails on a malformed applied row (hash is not a sha256)', async () => {
+    await journalCase(
+      `UPDATE drizzle.__drizzle_migrations SET hash = 'not-a-sha256' WHERE hash = '${sha('0030_mr1_role_invariants')}'`,
+      'malformed applied row',
+    );
+  }, 120_000);
+
+  it('fails when an applied row created_at does not match the journal', async () => {
+    await journalCase(
+      `UPDATE drizzle.__drizzle_migrations SET created_at = created_at + 1 WHERE hash = '${sha('0030_mr1_role_invariants')}'`,
+      'has created_at',
+    );
+  }, 120_000);
+
+  it('fails when vproject_app holds USAGE on schema identity', async () => {
+    await owner.query('GRANT USAGE ON SCHEMA identity TO vproject_app');
+    try {
+      const r = await plan(roUrl);
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain('must NOT have USAGE on schema identity');
+    } finally {
+      await owner.query('REVOKE USAGE ON SCHEMA identity FROM vproject_app');
+    }
+  }, 120_000);
+
+  it('refuses a plan role with a column-level SELECT (column grants count)', async () => {
+    const probe = `plan_col_${id()}`;
+    await owner.query(`CREATE TABLE public.${probe} (id int, secret text)`);
+    try {
+      await owner.query(`GRANT SELECT (secret) ON public.${probe} TO ${ro}`);
+      const r = await plan(roUrl);
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain('SELECT on a data table');
+    } finally {
+      await owner.query(`REVOKE SELECT (secret) ON public.${probe} FROM ${ro}`);
+      await owner.query(`DROP TABLE IF EXISTS public.${probe}`);
+    }
+  }, 120_000);
+
+  it('refuses a plan role that is a member of any role (NOINHERIT and SET ROLE do not hide it)', async () => {
+    await owner.query(`GRANT pg_monitor TO ${ro}`);
+    try {
+      const r = await plan(roUrl);
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain('member of another role');
+    } finally {
+      await owner.query(`REVOKE pg_monitor FROM ${ro}`);
+    }
+  }, 120_000);
+
+  it('a fresh database plans as nothing applied, not as "schema does not exist"', async () => {
+    const db = `fresh_${id()}`;
+    await owner.query(`CREATE DATABASE ${db}`);
+    try {
+      const r = await plan(withUser(deps.ownerUrl, ro, PW, db));
+      expect(r.code).toBe(0);
+      expect(r.out).toContain('no migrations recorded yet');
+      expect(r.out).toContain('0 applied,');
+      expect(r.out).toContain('PENDING 0000_create_schemas');
+      expect(r.out).not.toContain('does not exist');
+    } finally {
+      await owner.query(`DROP DATABASE IF EXISTS ${db} WITH (FORCE)`);
+    }
+  }, 120_000);
+
+  it('fails when the journal records migrations but app schemas are missing', async () => {
+    const db = `partial_${id()}`;
+    await owner.query(`CREATE DATABASE ${db}`);
+    const dbOwner = new pg.Client({
+      connectionString: withUser(deps.ownerUrl, new URL(deps.ownerUrl).username, undefined, db),
+    });
+    await dbOwner.connect();
+    try {
+      await dbOwner.query('CREATE SCHEMA drizzle');
+      await dbOwner.query(
+        'CREATE TABLE drizzle.__drizzle_migrations (id serial primary key, hash text not null, created_at bigint)',
+      );
+      await dbOwner.query(
+        'INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ($1, $2)',
+        [sha('0000_create_schemas'), '1760520000000'],
+      );
+      await dbOwner.query(`GRANT USAGE ON SCHEMA drizzle TO ${ro}`);
+      await dbOwner.query(`GRANT SELECT ON drizzle.__drizzle_migrations TO ${ro}`);
+      const r = await plan(withUser(deps.ownerUrl, ro, PW, db));
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain('app schema(s) missing');
+    } finally {
+      await dbOwner.end();
+      await owner.query(`DROP DATABASE IF EXISTS ${db} WITH (FORCE)`);
+    }
+  }, 120_000);
 });

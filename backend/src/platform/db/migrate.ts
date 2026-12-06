@@ -230,7 +230,12 @@ export const MIGRATE_LOCK_TIMEOUT = '5s';
 
 export async function runMigrations(
   databaseUrl: string,
-  options?: { applyRoles?: boolean; nodeEnv?: string; rolePassword?: string },
+  options?: {
+    applyRoles?: boolean;
+    nodeEnv?: string;
+    rolePassword?: string;
+    preflightOnly?: boolean;
+  },
 ): Promise<void> {
   const nodeEnv = options?.nodeEnv ?? process.env['NODE_ENV'];
   const client = new pg.Client({ connectionString: databaseUrl });
@@ -259,6 +264,8 @@ export async function runMigrations(
     // take the same branch 0030 would.
     await assertRoleInvariants(client);
     await assertRoleMembership(client);
+    // C2: apply runs this first and logs the result; nothing is applied in this mode.
+    if (options?.preflightOnly === true) return;
     await migrate(drizzle({ client }), { migrationsFolder: MIGRATIONS_FOLDER });
     // L-32-5: a migration could itself grant a privilege or hand over an RLS table.
     await assertRoleMembership(client);
@@ -274,15 +281,21 @@ const isEntrypoint = process.argv[1] === fileURLToPath(import.meta.url);
 
 if (isEntrypoint) {
   const applyRolesFlag = process.argv.includes('--apply-roles');
+  const preflightOnly = process.argv.includes('--preflight-only');
   try {
     const url = loadMigrateDatabaseUrl();
     const rolePassword = applyRolesFlag ? process.env['LOCAL_ROLE_PASSWORD'] : undefined;
     await runMigrations(url, {
       applyRoles: applyRolesFlag,
+      preflightOnly,
       ...(rolePassword ? { rolePassword } : {}),
     });
     process.stdout.write(
-      applyRolesFlag ? 'migrations + local roles applied\n' : 'migrations applied\n',
+      preflightOnly
+        ? 'MR-1 preflight passed; nothing applied\n'
+        : applyRolesFlag
+          ? 'migrations + local roles applied\n'
+          : 'migrations applied\n',
     );
   } catch (error) {
     if (error instanceof ConfigError) {
