@@ -64,7 +64,8 @@ describe('TEN-TIMEOUT-01 tenant transactions fail closed instead of pinning the 
     );
     // An unset GUC reads back as NULL; either way it must not carry this tenant's id.
     expect(settings.rows[0]?.distributor_id ?? '').toBe('');
-    expect(settings.rows[0]?.timeout ?? '0').toBe('0');
+    // PB-6: the role default is 15s (ALTER ROLE ... SET). A leftover tenant timeout would differ from it.
+    expect(settings.rows[0]?.timeout ?? '15s').toBe('15s');
   });
 
   it('applies the defaults through a real transaction without a custom limit', async () => {

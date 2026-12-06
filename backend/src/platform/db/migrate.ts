@@ -140,7 +140,56 @@ export async function assertRoleInvariants(client: SettingReader): Promise<void>
 }
 
 /**
- * MR1-1: wider than the frozen 0030 and UNCONDITIONAL — there is no bypass branch, so setting the GUC
+ * PB-6: the ALTER ROLE ... SET values production-bootstrap.sql applies. The bootstrap, db/roles.sql and the
+ * preflight all read this one table, and a unit test pins the two SQL files to it.
+ */
+export const RUNTIME_ROLE_SETTINGS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  vproject_app: {
+    statement_timeout: '15s',
+    lock_timeout: '5s',
+    idle_in_transaction_session_timeout: '30s',
+  },
+  vproject_identity: {
+    statement_timeout: '15s',
+    lock_timeout: '5s',
+    idle_in_transaction_session_timeout: '30s',
+  },
+  vproject_worker: {
+    statement_timeout: '60s',
+    lock_timeout: '5s',
+    idle_in_transaction_session_timeout: '30s',
+  },
+  vproject_migrator: {
+    statement_timeout: '15min',
+    lock_timeout: '10s',
+    idle_in_transaction_session_timeout: '60s',
+  },
+};
+
+/** The three runtime roles the preflight checks (PB-6 and PB-2). The migrator is checked by the bootstrap. */
+export const RUNTIME_ROLES = ['vproject_app', 'vproject_identity', 'vproject_worker'] as const;
+
+/** PB-5 / C2R-4: session env that would silently retarget a plan or migrate away from the URL it was given. */
+export const FORBIDDEN_SESSION_ENV = ['PGOPTIONS', 'PGUSER', 'PGHOST', 'PGHOSTADDR'] as const;
+
+/** C2R-4: refuse before any connection is opened. Throws so both the plan and migrate entrypoints fail closed. */
+export function assertNoSessionEnv(env: NodeJS.ProcessEnv = process.env): void {
+  const set = FORBIDDEN_SESSION_ENV.filter((name) => {
+    const value = env[name];
+    return value !== undefined && value !== '';
+  });
+  if (set.length > 0) {
+    throw new ConfigError([
+      {
+        field: set.join(','),
+        message:
+          'must not be set in the process environment (it can retarget or re-role the connection); unset it and pass the full URL',
+      },
+    ]);
+  }
+}
+
+/** MR1-1: wider than the frozen 0030 and UNCONDITIONAL — there is no bypass branch, so setting the GUC
  * cannot switch it off. Absent roles yield no rows, so local test runs still pass. Catalog reads only.
  * Refuses: a runtime role's own SUPERUSER/BYPASSRLS/CREATEROLE/CREATEDB; transitively reachable
  * privileged roles and pg_read_all_data/pg_write_all_data/pg_execute_server_program (UNION dedupes);
@@ -148,6 +197,14 @@ export async function assertRoleInvariants(client: SettingReader): Promise<void>
  * irrelevant because an owner can drop the policy; a SUPERUSER/BYPASSRLS migrator; and any persisted
  * allow_missing_roles, matched with lower() so a quoted uppercase name is caught (F-3).
  */
+const RUNTIME_ARRAY_SQL = `ARRAY[${RUNTIME_ROLES.map((r) => `'${r}'`).join(', ')}]`;
+const RUNTIME_SETTINGS_VALUES_SQL = Object.entries(RUNTIME_ROLE_SETTINGS)
+  .filter(([role]) => (RUNTIME_ROLES as readonly string[]).includes(role))
+  .flatMap(([role, settings]) =>
+    Object.entries(settings).map(([key, value]) => `('${role}', '${key}=${value}')`),
+  )
+  .join(', ');
+
 export const ROLE_MEMBERSHIP_SQL = `
 DO $mr1mem$
 DECLARE
@@ -156,13 +213,13 @@ BEGIN
   WITH RECURSIVE reachable(root, roleid) AS (
     SELECT r.rolname, m.roleid
       FROM pg_roles r JOIN pg_auth_members m ON m.member = r.oid
-     WHERE r.rolname = ANY(ARRAY['vproject_app', 'vproject_identity', 'vproject_worker'])
+     WHERE r.rolname = ANY(${RUNTIME_ARRAY_SQL})
     UNION
     SELECT g.root, m.roleid
       FROM pg_auth_members m JOIN reachable g ON m.member = g.roleid
   ), closure(root, roleid) AS (
     SELECT rolname, oid FROM pg_roles
-     WHERE rolname = ANY(ARRAY['vproject_app', 'vproject_identity', 'vproject_worker'])
+     WHERE rolname = ANY(${RUNTIME_ARRAY_SQL})
     UNION
     SELECT root, roleid FROM reachable
   ), findings AS (
@@ -170,11 +227,29 @@ BEGIN
       FROM reachable g JOIN pg_roles p ON p.oid = g.roleid
      WHERE p.rolsuper OR p.rolbypassrls OR p.rolcreaterole
         OR p.rolname IN ('pg_read_all_data', 'pg_write_all_data', 'pg_execute_server_program')
+        OR p.rolname = ANY(${RUNTIME_ARRAY_SQL})
+    UNION ALL
+    SELECT rm.rolname || ':RUNTIME_GRANTED_TO_' || rr.rolname
+      FROM pg_auth_members m JOIN pg_roles rm ON rm.oid = m.member JOIN pg_roles rr ON rr.oid = m.roleid
+     WHERE rm.rolname = ANY(${RUNTIME_ARRAY_SQL}) AND rr.rolname = ANY(${RUNTIME_ARRAY_SQL})
+    UNION ALL
+    SELECT 'PUBLIC_DATABASE_PRIVILEGE:' || current_database()
+      FROM (SELECT 1) one
+     WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ANY(${RUNTIME_ARRAY_SQL}))
+       AND (has_database_privilege('public', current_database(), 'CONNECT')
+         OR has_database_privilege('public', current_database(), 'TEMP'))
+    UNION ALL
+    SELECT 'SETTING_MISSING:' || e.role_name || ':' || e.setting
+      FROM (VALUES ${RUNTIME_SETTINGS_VALUES_SQL}) AS e(role_name, setting)
+     WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ANY(${RUNTIME_ARRAY_SQL}))
+       AND NOT EXISTS (
+         SELECT 1 FROM pg_db_role_setting s JOIN pg_roles p ON p.oid = s.setrole
+          WHERE s.setdatabase = 0 AND p.rolname = e.role_name AND e.setting = ANY(s.setconfig))
     UNION ALL
     SELECT rolname || ':' || a.attr FROM pg_roles r
       CROSS JOIN LATERAL (VALUES ('SUPERUSER', r.rolsuper), ('BYPASSRLS', r.rolbypassrls),
                                  ('CREATEROLE', r.rolcreaterole), ('CREATEDB', r.rolcreatedb)) AS a(attr, flag)
-     WHERE r.rolname = ANY(ARRAY['vproject_app', 'vproject_identity', 'vproject_worker']) AND a.flag
+     WHERE r.rolname = ANY(${RUNTIME_ARRAY_SQL}) AND a.flag
     UNION ALL
     SELECT DISTINCT cl.root || ':OWNS_RLS_TABLE:' || n.nspname || '.' || t.relname
       FROM closure cl JOIN pg_class t ON t.relowner = cl.roleid
@@ -238,6 +313,7 @@ export async function runMigrations(
   },
 ): Promise<void> {
   const nodeEnv = options?.nodeEnv ?? process.env['NODE_ENV'];
+  assertNoSessionEnv();
   const client = new pg.Client({ connectionString: databaseUrl });
   await client.connect();
   try {
@@ -283,6 +359,7 @@ if (isEntrypoint) {
   const applyRolesFlag = process.argv.includes('--apply-roles');
   const preflightOnly = process.argv.includes('--preflight-only');
   try {
+    assertNoSessionEnv();
     const url = loadMigrateDatabaseUrl();
     const rolePassword = applyRolesFlag ? process.env['LOCAL_ROLE_PASSWORD'] : undefined;
     await runMigrations(url, {

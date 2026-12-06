@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
-import { assertPlanPreflight } from '../src/platform/db/migrate.ts';
+import { assertNoSessionEnv, assertPlanPreflight } from '../src/platform/db/migrate.ts';
 import {
   assertNoSessionOptions,
   assertPlanIdentity,
@@ -38,10 +38,6 @@ const APP_SCHEMAS = [
   'platform',
 ];
 
-// C2: schemas whose functions and sequences the plan role may not touch. identity holds the auth tables.
-const PRIVILEGE_SCHEMAS = [...APP_SCHEMAS, 'identity'];
-const PRIVILEGE_SCHEMA_ARRAY = `ARRAY[${PRIVILEGE_SCHEMAS.map((s) => `'${s}'`).join(', ')}]::text[]`;
-
 /** Any true here means the connected role can write, read data, or hold another role: not a plan role. */
 const WRITE_CAPABILITY_SQL = `
 SELECT r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolbypassrls AS privileged_attr,
@@ -70,12 +66,12 @@ SELECT r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolbypassrls AS privi
        EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid) AS member_of_any,
        EXISTS (
          SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-          WHERE p.prosecdef AND n.nspname = ANY(${PRIVILEGE_SCHEMA_ARRAY})
+          WHERE p.prosecdef AND left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
             AND has_function_privilege(current_user, p.oid, 'EXECUTE')
        ) AS definer_execute,
        EXISTS (
          SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE c.relkind = 'S' AND n.nspname = ANY(${PRIVILEGE_SCHEMA_ARRAY})
+          WHERE c.relkind = 'S' AND left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
             AND (has_sequence_privilege(current_user, c.oid, 'USAGE')
               OR has_sequence_privilege(current_user, c.oid, 'SELECT')
               OR has_sequence_privilege(current_user, c.oid, 'UPDATE'))
@@ -88,6 +84,11 @@ function fail(message) {
   process.exit(1);
 }
 
+try {
+  assertNoSessionEnv();
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error));
+}
 const url = process.env.MIGRATION_PLAN_DATABASE_URL;
 if (!url) fail('MIGRATION_PLAN_DATABASE_URL is required (no fallback to other URLs)');
 const FAIL_IF_PENDING = process.argv.includes('--fail-if-pending');

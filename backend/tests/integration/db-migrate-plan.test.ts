@@ -443,6 +443,9 @@ describe('PC: db-migrate plan preflight and post-apply golden check', () => {
   it('a fresh database plans as nothing applied, not as "schema does not exist"', async () => {
     const db = `fresh_${id()}`;
     await owner.query(`CREATE DATABASE ${db}`);
+    // PB-5: provision like the bootstrap (no PUBLIC CONNECT); roles already exist cluster-wide here.
+    await owner.query(`REVOKE ALL ON DATABASE ${db} FROM PUBLIC`);
+    await owner.query(`GRANT CONNECT ON DATABASE ${db} TO ${ro}`);
     try {
       const r = await plan(withUser(deps.ownerUrl, ro, PW, db));
       expect(r.code).toBe(0);
@@ -458,6 +461,9 @@ describe('PC: db-migrate plan preflight and post-apply golden check', () => {
   it('fails when the journal records migrations but app schemas are missing', async () => {
     const db = `partial_${id()}`;
     await owner.query(`CREATE DATABASE ${db}`);
+    // PB-5: provision like the bootstrap (no PUBLIC CONNECT); roles already exist cluster-wide here.
+    await owner.query(`REVOKE ALL ON DATABASE ${db} FROM PUBLIC`);
+    await owner.query(`GRANT CONNECT ON DATABASE ${db} TO ${ro}`);
     const dbOwner = new pg.Client({
       connectionString: withUser(deps.ownerUrl, new URL(deps.ownerUrl).username, undefined, db),
     });
