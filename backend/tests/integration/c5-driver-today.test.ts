@@ -197,13 +197,23 @@ describe('C5 driver today (real RLS)', () => {
     );
     expect(foreign.rows).toEqual([]);
 
+    // 0031 opens INSERT to vproject_app for admin assignment (B10) behind a RESTRICTIVE
+    // staff/platform policy, so a driver context is blocked at RLS instead of table ACL.
+    await expect(
+      withTenant(
+        appPool,
+        { subjectType: 'driver', driverId: DRIVER_A, distributorId: DIST_A },
+        ({ client }) =>
+          client.query(
+            `INSERT INTO delivery.assignments
+               (id, distributor_id, order_id, driver_id, sequence, status, assigned_at, updated_at)
+             VALUES ('0c000000-0000-4000-8000-0000000000a1', $1, $2, $3, 9, 'assigned', now(), now())`,
+            [DIST_A, ORDER_A1, DRIVER_A],
+          ),
+      ),
+    ).rejects.toThrow(/row-level security policy/i);
+
     const denied: [statement: string, params: unknown[]][] = [
-      [
-        `INSERT INTO delivery.assignments
-           (id, distributor_id, order_id, driver_id, sequence, status, assigned_at, updated_at)
-         VALUES ('0c000000-0000-4000-8000-0000000000a1', $1, $2, $3, 9, 'assigned', now(), now())`,
-        [DIST_A, ORDER_A1, DRIVER_A],
-      ],
       // 0014 grants UPDATE on the verification columns only; the route/ownership columns stay shut.
       [`UPDATE delivery.assignments SET driver_id = driver_id WHERE id = $1`, [ASSIGN_A1]],
       [`DELETE FROM delivery.assignments WHERE id = $1`, [ASSIGN_A1]],

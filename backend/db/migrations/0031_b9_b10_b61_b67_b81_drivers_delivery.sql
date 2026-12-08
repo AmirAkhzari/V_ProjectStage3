@@ -172,7 +172,7 @@ BEGIN
           COALESCE(current_setting('app.is_platform', true), 'off') = 'true'
           OR (
             current_setting('app.distributor_id', true) IS DISTINCT FROM ''
-            AND NOT (current_setting('app.distributor_id', true) IS NOT DISTINCT FROM NULL)
+            AND current_setting('app.distributor_id', true) IS DISTINCT FROM NULL
           )
         )
       )
@@ -185,7 +185,7 @@ BEGIN
           COALESCE(current_setting('app.is_platform', true), 'off') = 'true'
           OR (
             current_setting('app.distributor_id', true) IS DISTINCT FROM ''
-            AND NOT (current_setting('app.distributor_id', true) IS NOT DISTINCT FROM NULL)
+            AND current_setting('app.distributor_id', true) IS DISTINCT FROM NULL
           )
         )
       )$p$;
