@@ -74,10 +74,43 @@ To remove a row, run this **as the grantor** (or as a superuser), naming the gra
 REVOKE vproject_migrator FROM <member> GRANTED BY <grantor>;
 ```
 
-**Warning (N-38-3): never use `GRANTED BY <superuser>` for the owner's row.** The creator's ADMIN-only row on
-`vproject_migrator` is granted by a superuser. A superuser that revokes it (`REVOKE ... GRANTED BY <superuser>`)
-also removes the owner's ADMIN OPTION on the migrator, so the owner can no longer alter the roles, and the next
-bootstrap run fails. Revoke each row as its own grantor, then run the Step 0 query again to check the result.
+**Warning (N-38-3): the creator's ADMIN row is the grantor's own admin option. Do not revoke it.** The row
+`vproject_migrator <- postgres` (ADMIN only) is the owner's admin option on the migrator, granted by a superuser. Revoking
+it is not a cleanup step. A plain `REVOKE ... GRANTED BY postgres` fails with `dependent privileges exist`, because the
+owner's own SET-only row depends on it. With `CASCADE` it removes **both** of the owner's migrator rows. The bootstrap
+then cannot put the owner's SET-only row back: it fails with `membership:`. Verified on PostgreSQL 16.2.
+
+**Restore (N-38-6), exact commands, run as a superuser, in this order.** Then re-run the bootstrap, and the Step 0 query:
+
+```sql
+GRANT vproject_migrator TO <owner> WITH ADMIN OPTION, INHERIT FALSE, SET FALSE;
+GRANT vproject_migrator TO <owner> WITH INHERIT FALSE, SET TRUE GRANTED BY <owner>;
+```
+
+**The grantor must be able to CONNECT (N-38-6).** A grantor runs its own `REVOKE` on a connection to the database. The
+bootstrap revokes PUBLIC CONNECT, so a grantor without CONNECT fails with `permission denied for database`. Before the
+remedy, grant it, and revoke it afterwards:
+
+```sql
+GRANT CONNECT ON DATABASE <db> TO <grantor>;
+-- run the REVOKE as <grantor>
+REVOKE CONNECT ON DATABASE <db> FROM <grantor>;
+```
+
+**Worked example, all five vproject roles (N-38-6, illustrative, not run as a single rehearsal).** Suppose the Step 0
+query finds one stray row per role. Each remedy is run by the grantor named in the row, after that grantor has CONNECT.
+Nothing here is a new grant. Each `REVOKE` removes exactly one row. Check the row on the database before you run it:
+
+| Role                | Stray row (member <- grantor)         | Remedy (run as the grantor)                                                 |
+| ------------------- | ------------------------------------- | --------------------------------------------------------------------------- |
+| `vproject_migrator` | `analytics <- postgres` (SET only)    | `REVOKE vproject_migrator FROM analytics GRANTED BY postgres;` (superuser)  |
+| `vproject_app`      | `reporting <- <owner>` (ADMIN)        | `REVOKE vproject_app FROM reporting GRANTED BY <owner>;` (owner)            |
+| `vproject_worker`   | `ops <- postgres` (INHERIT)           | `REVOKE vproject_worker FROM ops GRANTED BY postgres;` (superuser)          |
+| `vproject_identity` | `legacy_svc <- postgres` (ADMIN only) | `REVOKE vproject_identity FROM legacy_svc GRANTED BY postgres;` (superuser) |
+| `vproject_plan`     | `reporting <- postgres` (SET only)    | `REVOKE vproject_plan FROM reporting GRANTED BY postgres;` (superuser)      |
+
+After the last remedy, run the Step 0 query and the bootstrap. Both must pass. Do not use the restore commands above to
+"fix" a stray row: they only restore the owner's own two rows.
 
 Then run the file again. Do not GRANT the migrator by hand. A plain `GRANT` gives `INHERIT`, which would let the
 owner read migrator-owned tables without `SET ROLE`. The file itself is the only grant the owner makes.
@@ -150,7 +183,9 @@ grantor (a separate admin role), run the file, and confirm it fails with `member
 beforehand is unchanged (nothing committed). Then apply the `REVOKE ... GRANTED BY` remedy and re-run.
 
 **Dry-run log.** Fill in one row per rehearsal. Put no passwords, connection strings or branch secrets here.
-Capture the membership and setting facts on the branch, as the owner, after the bootstrap run:
+Capture these on the branch, as the owner, after the bootstrap run (N-38-7):
+
+1. The membership rows and the setting facts:
 
 ```sql
 SELECT (SELECT datdba::regrole::text FROM pg_database WHERE datname = current_database()) AS datdba,
@@ -164,14 +199,34 @@ SELECT (SELECT datdba::regrole::text FROM pg_database WHERE datname = current_da
 SHOW createrole_self_grant;
 ```
 
-The psql command for each run is `psql "<owner url>" -X -v ON_ERROR_STOP=1 -1 -f db/production-bootstrap.sql`, and
-the log records its exit code (`echo $?`) for run 1 and run 2. Put one line per migrator membership row in the
-`Migrator rows` column as `member / grantor / grantor rolsuper`, and record `datdba` and `createrole_self_grant` in
-their own columns.
+2. The role attributes of the owner and of **every** vproject role, in one query. A role that does not exist yet
+   (for example `vproject_plan` before ops creates it) returns no row, and the log says so:
 
-| Date (UTC) | Neon branch id | Owner role | datdba | Migrator rows (member / grantor / grantor rolsuper) | createrole_self_grant | psql command and exit (run 1 / run 2) | Plan | Negative check | Notes |
-| ---------- | -------------- | ---------- | ------ | --------------------------------------------------- | --------------------- | ------------------------------------- | ---- | -------------- | ----- |
-|            |                |            |        |                                                     |                       |                                       |      |                |       |
+```sql
+SELECT rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolinherit,
+       rolvaliduntil
+  FROM pg_roles
+ WHERE rolname = current_user
+    OR rolname IN ('vproject_migrator', 'vproject_app', 'vproject_worker', 'vproject_identity', 'vproject_plan')
+ ORDER BY rolname;
+```
+
+3. The `\drg` output (role memberships, with grantor and options), pasted as text:
+
+```bash
+psql "<owner url>" -X -c '\drg'
+```
+
+The psql command for each run is `psql "<owner url>" -X -v ON_ERROR_STOP=1 -1 -f db/production-bootstrap.sql`, and
+the log records its exit code (`echo $?`) for run 1 and run 2.
+
+Columns: `datdba`, `createrole_self_grant`, the membership rows (`member / grantor / grantor rolsuper`), the owner and
+role attributes, the `\drg` output, and the psql exit codes. The last column records whether the Neon console still
+works after PUBLIC CONNECT was revoked.
+
+| Date (UTC) | Neon branch id | Owner role | datdba | Migrator rows (member / grantor / grantor rolsuper) | createrole_self_grant | Owner and role attributes (query 2) | \drg output | psql command and exit (run 1 / run 2) | Plan | Negative check | Console still works after PUBLIC CONNECT revoked | Notes |
+| ---------- | -------------- | ---------- | ------ | --------------------------------------------------- | --------------------- | ----------------------------------- | ----------- | ------------------------------------- | ---- | -------------- | ------------------------------------------------ | ----- |
+|            |                |            |        |                                                     |                       |                                     |             |                                       |      |                |                                                  |       |
 
 ## Step 1c — connection strings (C3-6, N-37-9)
 
@@ -212,7 +267,9 @@ Provision `vproject_plan` as the database OWNER (the Neon owner is not a superus
    Set the password without it entering SQL or your shell history: in `psql`, run `\password vproject_plan`
    and type it at the prompt; or, in the Neon console, reset the role's password. For a local run, keep the
    password out of the URL: store it in a PGPASSFILE (`~/.pgpass-vproject`, mode 600) and put only the user, host
-   and `sslmode` in the local `MIGRATION_PLAN_DATABASE_URL`. The CI environment secret holds the full URL instead. Never paste a URL that contains a password into a file, a log or a secret value.
+   and `sslmode` in the local `MIGRATION_PLAN_DATABASE_URL`. The CI environment secret holds the full URL instead.
+   **Never paste a URL that contains a password into a terminal, a log, a chat or a doc.** The full URL goes only into a
+   secret value (the GitHub environment secret). Do not write it into a file in the repository either.
 
 2. After the first `db:migrate`, the `drizzle` schema and its bookkeeping table exist. The migrator owns them.
    The owner runs the grants through the membership from Step 0, with `SET ROLE`:
