@@ -139,6 +139,7 @@ function mapOrder(row: Record<string, unknown>): Order {
     couponCode: row.couponCode as string | undefined,
     events: (Array.isArray(row.events) ? row.events : []) as Order["events"],
     cancelReason: row.cancelReason as string | undefined,
+    delivery: (row.delivery as Order["delivery"]) ?? null,
   };
 }
 
@@ -296,7 +297,8 @@ export const httpApi: AdminApi = {
         `/admin/orders/${id}/transition`,
         {
           method: "POST",
-          json: { status, note },
+          json: { status, ...(note !== undefined ? { note } : {}) },
+          idempotency: true,
         },
       );
       const row = res.data ?? (res as unknown as Record<string, unknown>);
@@ -679,6 +681,7 @@ export const httpApi: AdminApi = {
         await apiFetch<Record<string, unknown>>(`/admin/orders/${orderId}/driver`, {
           method: "PUT",
           json: { driverId },
+          idempotency: true,
         }),
       ),
     );
@@ -691,7 +694,12 @@ export const httpApi: AdminApi = {
   },
 
   async dispatchRoute(driverId) {
-    return guarded(() => apiFetch<{ shipped: number }>(`/admin/drivers/${driverId}/dispatch`, { method: "POST" }));
+    return guarded(() =>
+      apiFetch<{ shipped: number }>(`/admin/drivers/${driverId}/dispatch`, {
+        method: "POST",
+        idempotency: true,
+      }),
+    );
   },
 
   async confirmDelivery(deliveryId) {

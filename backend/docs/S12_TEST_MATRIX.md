@@ -408,3 +408,13 @@ B69/B70 require — the mock backend never checks headers, so the gap was invisi
 would need threading through `api.ts`/the mutation hooks and is left out of this slice.
 
 Coverage: PENDING 94→91, LIVE 40→43.
+
+## Stage3 slice 3l — B9/B10/B61-B67/B81 admin driver & delivery lifecycle
+
+Closes the admin driver management, routing, dispatch, order transitions and active delivery cancellation loop on top of B68–B70: `GET /v1/admin/drivers` (B61), `GET /v1/admin/drivers/{id}` (B62), `POST /v1/admin/drivers` (B63), `PATCH /v1/admin/drivers/{id}` (B64), `POST /v1/admin/drivers/{id}/password` (B65), `PUT /v1/admin/drivers/{id}/route` (B66), `POST /v1/admin/drivers/{id}/dispatch` (B67), `POST /v1/admin/deliveries/{id}/cancel` (B81), `PUT /v1/admin/orders/{id}/driver` (B10), and `POST /v1/admin/orders/{id}/transition` (B9).
+
+Migration `0031` adds `name`/`vehicle_type`/`vehicle_plate`/`password_updated_at` to `identity.driver_credentials` (identity-only), `cancel_reason` to `ordering.orders`, assigner/cancellation columns + `'admin_cancelled'` closed reason + partial unique active-assignment index (`assignments_active_order_unique`) to `delivery.assignments`, the `assignments_guard_staff_write` trigger, `assignments_staff_insert` RESTRICTIVE policy, `vproject_migrator`-owned `SECURITY DEFINER` verification code helpers (`delivery.ensure_verification_code`, `delivery.revoke_verification_code` — keeping direct `verification_code` SELECT/UPDATE out of reach of `vproject_app`), and `idempotency_keys_delivery_ops` (`B9:/B10:/B67:/B81:`).
+
+Tests: `tests/unit/b61-b65-admin-drivers.test.ts`, `tests/unit/b9-b10-b66-b67-b81-deliveries.test.ts`, `tests/unit/roles-sql.test.ts` (+0031 pins), `tests/integration/b9-b10-b61-b67-b81-deliveries.test.ts`, and `Admin-app-Frontend/src/services/deliveryDecisionHeaders.test.ts` (B9/B10/B67 `Idempotency-Key` + `delivery` mapping).
+
+Coverage: PENDING 91→81, LIVE 43→53.

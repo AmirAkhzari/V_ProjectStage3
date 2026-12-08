@@ -73,10 +73,17 @@ const NO_STORE_OPERATION_IDS: ReadonlySet<string> = new Set([
   'C9',
   'C11',
   'B83',
-  // B68/B69/B70 carry the retailer's name and address alongside the driver's label.
+  // B9/B10/B61-B64/B68-B70/B81 carry driver PII or retailer/order details.
+  'B9',
+  'B10',
+  'B61',
+  'B62',
+  'B63',
+  'B64',
   'B68',
   'B69',
   'B70',
+  'B81',
 ]);
 
 /**

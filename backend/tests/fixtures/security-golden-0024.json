@@ -6,6 +6,7 @@
     "customers|shopkeepers|shopkeepers_tenant|PERMISSIVE|public|ALL|((current_setting('app.is_platform'::text, true) = 'true'::text) OR (id = (NULLIF(current_setting('app.shopkeeper_id'::text, true), ''::text))::uuid))|((current_setting('app.is_platform'::text, true) = 'true'::text) OR (id = (NULLIF(current_setting('app.shopkeeper_id'::text, true), ''::text))::uuid))",
     "customers|shops|shops_tenant|PERMISSIVE|public|ALL|((current_setting('app.is_platform'::text, true) = 'true'::text) OR (distributor_id = (NULLIF(current_setting('app.distributor_id'::text, true), ''::text))::uuid))|((current_setting('app.is_platform'::text, true) = 'true'::text) OR (distributor_id = (NULLIF(current_setting('app.distributor_id'::text, true), ''::text))::uuid))",
     "delivery|assignments|assignments_driver_no_decision|RESTRICTIVE|vproject_app|UPDATE|true|((current_setting('app.is_platform'::text, true) = 'true'::text) OR (current_setting('app.subject_type'::text, true) = ANY (ARRAY['staff'::text, 'system'::text])) OR ((current_setting('app.subject_type'::text, true) = 'driver'::text) AND (status <> ALL (ARRAY['confirmed'::text, 'rejected'::text])) AND (confirmed_at IS NULL) AND (rejected_at IS NULL) AND (rejection_reason IS NULL) AND (confirmed_by IS NULL) AND (confirmed_by_name IS NULL) AND (rejected_by IS NULL) AND (rejected_by_name IS NULL)))",
+    "delivery|assignments|assignments_staff_insert|RESTRICTIVE|vproject_app|INSERT||((COALESCE(current_setting('app.is_platform'::text, true), 'off'::text) = 'true'::text) OR (COALESCE(current_setting('app.subject_type'::text, true), 'none'::text) = 'staff'::text))",
     "delivery|assignments|assignments_staff_tenant|PERMISSIVE|public|ALL|((current_setting('app.is_platform'::text, true) = 'true'::text) OR ((current_setting('app.subject_type'::text, true) = 'staff'::text) AND (distributor_id = (NULLIF(current_setting('app.distributor_id'::text, true), ''::text))::uuid)))|((current_setting('app.is_platform'::text, true) = 'true'::text) OR ((current_setting('app.subject_type'::text, true) = 'staff'::text) AND (distributor_id = (NULLIF(current_setting('app.distributor_id'::text, true), ''::text))::uuid)))",
     "delivery|assignments|assignments_tenant|PERMISSIVE|public|ALL|((current_setting('app.is_platform'::text, true) = 'true'::text) OR (driver_id = (NULLIF(current_setting('app.driver_id'::text, true), ''::text))::uuid))|((current_setting('app.is_platform'::text, true) = 'true'::text) OR (driver_id = (NULLIF(current_setting('app.driver_id'::text, true), ''::text))::uuid))",
     "identity|accounts|accounts_identity|PERMISSIVE|public|ALL|true|true",
@@ -27,6 +28,7 @@
     "payment|payments|payments_tenant|PERMISSIVE|public|ALL|((current_setting('app.is_platform'::text, true) = 'true'::text) OR (shopkeeper_id = (NULLIF(current_setting('app.shopkeeper_id'::text, true), ''::text))::uuid))|((current_setting('app.is_platform'::text, true) = 'true'::text) OR (shopkeeper_id = (NULLIF(current_setting('app.shopkeeper_id'::text, true), ''::text))::uuid))",
     "platform|idempotency_keys|idempotency_keys_app|PERMISSIVE|vproject_app|ALL|((scope ~~ 'B27:%'::text) AND (subject_id = NULLIF(current_setting('app.subject_id'::text, true), ''::text)) AND ((current_setting('app.is_platform'::text, true) = 'true'::text) OR (scope = ('B27:'::text || NULLIF(current_setting('app.distributor_id'::text, true), ''::text)))))|((scope ~~ 'B27:%'::text) AND (subject_id = NULLIF(current_setting('app.subject_id'::text, true), ''::text)) AND ((current_setting('app.is_platform'::text, true) = 'true'::text) OR (scope = ('B27:'::text || NULLIF(current_setting('app.distributor_id'::text, true), ''::text)))))",
     "platform|idempotency_keys|idempotency_keys_delivery_admin|PERMISSIVE|vproject_app|ALL|(((scope ~~ 'B69:%'::text) OR (scope ~~ 'B70:%'::text)) AND (subject_id = NULLIF(current_setting('app.subject_id'::text, true), ''::text)) AND (current_setting('app.subject_type'::text, true) = 'staff'::text) AND ((current_setting('app.is_platform'::text, true) = 'true'::text) OR (NULLIF(current_setting('app.distributor_id'::text, true), ''::text) IS NOT NULL)))|(((scope ~~ 'B69:%'::text) OR (scope ~~ 'B70:%'::text)) AND (subject_id = NULLIF(current_setting('app.subject_id'::text, true), ''::text)) AND (current_setting('app.subject_type'::text, true) = 'staff'::text) AND ((current_setting('app.is_platform'::text, true) = 'true'::text) OR (NULLIF(current_setting('app.distributor_id'::text, true), ''::text) IS NOT NULL)))",
+    "platform|idempotency_keys|idempotency_keys_delivery_ops|PERMISSIVE|vproject_app|ALL|(((scope ~~ 'B9:%'::text) OR (scope ~~ 'B10:%'::text) OR (scope ~~ 'B67:%'::text) OR (scope ~~ 'B81:%'::text)) AND (subject_id <> ''::text) AND (NOT (current_setting('app.subject_id'::text, true) IS DISTINCT FROM subject_id)) AND (COALESCE(current_setting('app.subject_type'::text, true), 'none'::text) = 'staff'::text) AND ((COALESCE(current_setting('app.is_platform'::text, true), 'off'::text) = 'true'::text) OR ((current_setting('app.distributor_id'::text, true) IS DISTINCT FROM ''::text) AND (current_setting('app.distributor_id'::text, true) IS NOT NULL))))|(((scope ~~ 'B9:%'::text) OR (scope ~~ 'B10:%'::text) OR (scope ~~ 'B67:%'::text) OR (scope ~~ 'B81:%'::text)) AND (subject_id <> ''::text) AND (NOT (current_setting('app.subject_id'::text, true) IS DISTINCT FROM subject_id)) AND (COALESCE(current_setting('app.subject_type'::text, true), 'none'::text) = 'staff'::text) AND ((COALESCE(current_setting('app.is_platform'::text, true), 'off'::text) = 'true'::text) OR ((current_setting('app.distributor_id'::text, true) IS DISTINCT FROM ''::text) AND (current_setting('app.distributor_id'::text, true) IS NOT NULL))))",
     "platform|idempotency_keys|idempotency_keys_driver|PERMISSIVE|vproject_app|ALL|((scope = ('C8:'::text || NULLIF(current_setting('app.driver_id'::text, true), ''::text))) AND (subject_id = NULLIF(current_setting('app.driver_id'::text, true), ''::text)))|((scope = ('C8:'::text || NULLIF(current_setting('app.driver_id'::text, true), ''::text))) AND (subject_id = NULLIF(current_setting('app.driver_id'::text, true), ''::text)))",
     "platform|idempotency_keys|idempotency_keys_identity|PERMISSIVE|vproject_identity|ALL|((scope ~~ 'B83:%'::text) AND (subject_id = NULLIF(current_setting('app.subject_id'::text, true), ''::text)))|((scope ~~ 'B83:%'::text) AND (subject_id = NULLIF(current_setting('app.subject_id'::text, true), ''::text)))",
     "tenancy|distributors|distributors_otp_lookup|PERMISSIVE|vproject_migrator|SELECT|true|",
@@ -40,7 +42,7 @@
     "customers|addresses|vproject_app|INSERT,SELECT",
     "customers|shopkeepers|vproject_app|INSERT,SELECT",
     "customers|shops|vproject_app|SELECT",
-    "delivery|assignments|vproject_app|SELECT",
+    "delivery|assignments|vproject_app|INSERT,SELECT",
     "identity|accounts|vproject_identity|INSERT,SELECT,UPDATE",
     "identity|driver_credentials|vproject_identity|INSERT,SELECT,UPDATE",
     "identity|otp_challenges|vproject_identity|INSERT,SELECT",
@@ -81,6 +83,13 @@
     "customers|shopkeepers|name|vproject_app|UPDATE",
     "customers|shopkeepers|primary_distributor_id|vproject_app|UPDATE",
     "customers|shopkeepers|status|vproject_app|UPDATE",
+    "delivery|assignments|assigned_by|vproject_app|UPDATE",
+    "delivery|assignments|assigned_by_name|vproject_app|UPDATE",
+    "delivery|assignments|cancel_reason|vproject_app|UPDATE",
+    "delivery|assignments|cancelled_at|vproject_app|UPDATE",
+    "delivery|assignments|cancelled_by|vproject_app|UPDATE",
+    "delivery|assignments|cancelled_by_name|vproject_app|UPDATE",
+    "delivery|assignments|closed_reason|vproject_app|UPDATE",
     "delivery|assignments|confirmed_at|vproject_app|UPDATE",
     "delivery|assignments|confirmed_by|vproject_app|UPDATE",
     "delivery|assignments|confirmed_by_name|vproject_app|UPDATE",
@@ -88,12 +97,14 @@
     "delivery|assignments|rejected_by|vproject_app|UPDATE",
     "delivery|assignments|rejected_by_name|vproject_app|UPDATE",
     "delivery|assignments|rejection_reason|vproject_app|UPDATE",
+    "delivery|assignments|sequence|vproject_app|UPDATE",
     "delivery|assignments|status|vproject_app|UPDATE",
     "delivery|assignments|submitted_at|vproject_app|UPDATE",
     "delivery|assignments|updated_at|vproject_app|UPDATE",
     "delivery|assignments|verification_attempts|vproject_app|UPDATE",
     "delivery|assignments|verification_locked_until|vproject_app|UPDATE",
     "notification|driver_notifications|read_at|vproject_app|UPDATE",
+    "ordering|orders|cancel_reason|vproject_app|UPDATE",
     "ordering|orders|status|vproject_app|UPDATE",
     "payment|payments|authority|vproject_app|UPDATE",
     "payment|payments|redirect_url|vproject_app|UPDATE",
@@ -101,7 +112,8 @@
     "tenancy|distributors|name|vproject_app|UPDATE"
   ],
   "triggers": [
-    "customers|shopkeepers|shopkeepers_guard_self_write|O||shopkeepers_guard_self_write|false|vproject_migrator|search_path=pg_catalog, customers, pg_temp"
+    "customers|shopkeepers|shopkeepers_guard_self_write|O||shopkeepers_guard_self_write|false|vproject_migrator|search_path=pg_catalog, customers, pg_temp",
+    "delivery|assignments|assignments_guard_staff_write|O||assignments_guard_staff_write|false|vproject_migrator|search_path=pg_catalog, delivery, pg_temp"
   ],
   "guardFunction": [
     "customers|shopkeepers_guard_self_write|false|vproject_migrator|search_path=pg_catalog, customers, pg_temp|f|672f894721781825ffba677336af584a|\nDECLARE\n  -- Read once, so every condition below is a non-NULL boolean (Finding B: an unset GUC used to\n  -- make `NOT (NULL AND ...)` NULL, which skipped the check and let a raw app connection write).\n  v_subject text := COALESCE(current_setting('app.subject_type', true), '');\n  v_platform text := COALESCE(current_setting('app.is_platform', true), '');\nBEGIN\n  -- The migrator, the test owner and any other role keep their existing behaviour.\n  IF current_user <> 'vproject_app' THEN\n    RETURN NEW;\n  END IF;\n  -- B35/B36 and the platform scope are the operational writers.\n  IF v_platform = 'true' OR v_subject = 'staff' THEN\n    RETURN NEW;\n  END IF;\n  IF NEW.status IS DISTINCT FROM OLD.status THEN\n    RAISE EXCEPTION 'shopkeeper status is not writable in shop context'\n      USING ERRCODE = '42501';\n  END IF;\n  -- A16 may make the one-time choice from NULL, but may never move a chosen shop. Written\n  -- positively: an unset or empty subject GUC is '' and falls through to the denial (fail closed).\n  IF NEW.primary_distributor_id IS DISTINCT FROM OLD.primary_distributor_id THEN\n    IF v_subject = 'shopkeeper'\n       AND OLD.primary_distributor_id IS NULL\n       AND NEW.primary_distributor_id IS NOT NULL THEN\n      RETURN NEW;\n    END IF;\n    RAISE EXCEPTION 'shopkeeper primary distributor is not writable in shop context'\n      USING ERRCODE = '42501';\n  END IF;\n  RETURN NEW;\nEND;\n"

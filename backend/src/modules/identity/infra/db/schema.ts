@@ -34,6 +34,10 @@ export const driverCredentials = identitySchema.table('driver_credentials', {
   distributorId: uuid('distributor_id').notNull(),
   passwordHash: text('password_hash').notNull(),
   tempExpiresAt: timestamp('temp_expires_at', { withTimezone: true, mode: 'date' }),
+  name: text('name'),
+  vehicleType: text('vehicle_type'),
+  vehiclePlate: text('vehicle_plate'),
+  passwordUpdatedAt: timestamp('password_updated_at', { withTimezone: true, mode: 'date' }),
 });
 
 export const staffMemberships = identitySchema.table('staff_memberships', {

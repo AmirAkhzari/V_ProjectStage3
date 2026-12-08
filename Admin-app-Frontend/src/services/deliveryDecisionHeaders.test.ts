@@ -88,4 +88,51 @@ describe("admin delivery decisions send the contract's required headers", () => 
     const [confirm, reject] = calls;
     expect(confirm!.init.headers.get("Idempotency-Key")).not.toBe(reject!.init.headers.get("Idempotency-Key"));
   });
+
+  it("assignDriver, dispatchRoute, and updateOrderStatus send Idempotency-Key and map delivery", async () => {
+    const orderId = "4f2b8c4e-1d5a-4f6b-9c8d-7e0a1b2c3d4e";
+    const driverId = "5f2b8c4e-1d5a-4f6b-9c8d-7e0a1b2c3d4e";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        calls.push({ url: String(url), init: init as RequestInit & { headers: Headers } });
+        return new Response(
+          JSON.stringify({
+            id: orderId,
+            number: "ORD-1",
+            status: "packing",
+            shipped: 2,
+            delivery: {
+              id: DELIVERY_ID,
+              driverId,
+              driverName: "علی",
+              status: "assigned",
+              sequence: 1,
+              submittedAt: null,
+              confirmedAt: null,
+              rejectionReason: null,
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+
+    const assigned = await httpApi.assignDriver(orderId, driverId);
+    expect(assigned.ok).toBe(true);
+    if (assigned.ok) expect(assigned.data.delivery?.driverId).toBe(driverId);
+
+    const transitioned = await httpApi.updateOrderStatus(orderId, "packing");
+    expect(transitioned.ok).toBe(true);
+
+    const dispatched = await httpApi.dispatchRoute(driverId);
+    expect(dispatched.ok).toBe(true);
+
+    expect(calls).toHaveLength(3);
+    for (const c of calls) {
+      const key = c.init.headers.get("Idempotency-Key") ?? "";
+      expect(key.length).toBeGreaterThanOrEqual(16);
+      expect(key.length).toBeLessThanOrEqual(128);
+    }
+  });
 });
