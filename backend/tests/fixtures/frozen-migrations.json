@@ -32,6 +32,7 @@
     "0027_c8_delivery_verification.sql": "b7ffc1ac5774914abd2983a7f54953a0ca64b2008db6c4cf08f32fc7959f2719",
     "0028_c8_driver_idempotency.sql": "1574791129f59093f5fd6c0ac7cd7102998d9dea2da3b8e8439a15ec71aae8db",
     "0029_b68_b70_admin_delivery_confirmation.sql": "83cae15575d44378c005169ff1c4830406e112cf433f8d08eeeafc58f5fed913",
-    "0030_mr1_role_invariants.sql": "f7904b818a3ca3a6195bec05d905a8aa09c96b5f7e157b9f3e43d7518d46098c"
+    "0030_mr1_role_invariants.sql": "f7904b818a3ca3a6195bec05d905a8aa09c96b5f7e157b9f3e43d7518d46098c",
+    "0031_b9_b10_b61_b67_b81_drivers_delivery.sql": "8498ecf424cd824b0abe951ce05b4e35afa3bc9799317bac5f5820352a07bd9f"
   }
 }

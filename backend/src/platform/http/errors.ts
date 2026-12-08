@@ -24,6 +24,12 @@ export const PLATFORM_ERROR_CODES = [
   // B69/B70: the delivery is not in the one decidable state, or the order left `shipped`.
   'INVALID_TRANSITION',
   'ORDER_NOT_SHIPPED',
+  'ORDER_NOT_CANCELLABLE',
+  'ACTIVE_DELIVERY_EXISTS',
+  'DELIVERY_NOT_ACTIVE',
+  'DELIVERY_AWAITING_CONFIRMATION',
+  'USERNAME_TAKEN',
+  'USERNAME_INVALID',
   'too_many_attempts',
   'invalid_credentials',
   'OTP_INVALID',

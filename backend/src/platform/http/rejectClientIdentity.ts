@@ -23,7 +23,19 @@ export const CLIENT_IDENTITY_KEYS = ['shopkeeperId', 'driverId', 'distributorId'
  * Add an entry only when the frozen contract defines the parameter as a filter.
  */
 const QUERY_FILTER_KEYS_BY_OPERATION: ReadonlyMap<string, readonly string[]> = new Map([
+  ['B61', ['distributorId']],
   ['B68', ['driverId']],
+]);
+
+/**
+ * Operational target keys in request bodies where the frozen contract or admin UI explicitly
+ * names a target resource (`B10` target driver to assign; `B63`/`B64` target tenant for a driver
+ * managed by super_admin or `DriverInput`, still validated against token/RLS scope in the service).
+ */
+const BODY_TARGET_KEYS_BY_OPERATION: ReadonlyMap<string, readonly string[]> = new Map([
+  ['B10', ['driverId']],
+  ['B63', ['distributorId']],
+  ['B64', ['distributorId']],
 ]);
 
 function firstForbiddenKey(value: unknown, exempt: readonly string[] = []): string | undefined {
@@ -34,10 +46,12 @@ function firstForbiddenKey(value: unknown, exempt: readonly string[] = []): stri
 
 export const rejectClientIdentity: onRequestAsyncHookHandler = async (request) => {
   const operationId = routeOperationId(request);
-  const exempt =
+  const queryExempt =
     operationId === undefined ? [] : (QUERY_FILTER_KEYS_BY_OPERATION.get(operationId) ?? []);
-  const fromQuery = firstForbiddenKey(request.query, exempt);
-  const fromBody = firstForbiddenKey(request.body);
+  const bodyExempt =
+    operationId === undefined ? [] : (BODY_TARGET_KEYS_BY_OPERATION.get(operationId) ?? []);
+  const fromQuery = firstForbiddenKey(request.query, queryExempt);
+  const fromBody = firstForbiddenKey(request.body, bodyExempt);
   const key = fromQuery ?? fromBody;
   if (key) {
     throw new AppError(

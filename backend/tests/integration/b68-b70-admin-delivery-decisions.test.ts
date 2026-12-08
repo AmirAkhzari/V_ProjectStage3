@@ -542,9 +542,9 @@ describe('B68/B69/B70 admin delivery decisions (real RLS)', () => {
       distributorId: DIST_A,
       isPlatform: false,
     } as const;
-    // The decision columns are granted; the routing and code columns are not.
+    // The decision and routing columns are granted; immutable assignment and code columns are not.
     for (const statement of [
-      `UPDATE delivery.assignments SET sequence = sequence WHERE id = $1`,
+      `UPDATE delivery.assignments SET assigned_at = assigned_at WHERE id = $1`,
       `UPDATE delivery.assignments SET driver_id = driver_id WHERE id = $1`,
       `UPDATE delivery.assignments SET verification_code = verification_code WHERE id = $1`,
       `UPDATE delivery.assignments SET distributor_id = distributor_id WHERE id = $1`,

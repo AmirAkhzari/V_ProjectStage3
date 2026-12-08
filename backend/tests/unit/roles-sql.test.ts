@@ -402,3 +402,53 @@ describe('0029_b68_b70_admin_delivery_confirmation.sql', () => {
     expect(sql).not.toMatch(/ALTER POLICY idempotency_keys_app/);
   });
 });
+
+describe('0031_b9_b10_b61_b67_b81_drivers_delivery.sql', () => {
+  const sql = readFileSync(
+    join(dbDir, 'migrations/0031_b9_b10_b61_b67_b81_drivers_delivery.sql'),
+    'utf8',
+  );
+
+  it('keeps role-scoped DDL inside pg_roles guards so role-less db:migrate still applies', () => {
+    expect(sql).toMatch(/IF EXISTS \(SELECT 1 FROM pg_roles WHERE rolname = 'vproject_migrator'\)/);
+    expect(sql).toMatch(/IF EXISTS \(SELECT 1 FROM pg_roles WHERE rolname = 'vproject_app'\)/);
+  });
+
+  it('adds driver profile columns, order cancel_reason, admin_cancelled check, and active index', () => {
+    expect(sql).toMatch(/ALTER TABLE "identity"\."driver_credentials" ADD COLUMN "name" text/);
+    expect(sql).toMatch(/ALTER TABLE "ordering"\."orders" ADD COLUMN "cancel_reason" text/);
+    expect(sql).toMatch(/'order_cancelled', 'reassigned', 'unassigned', 'admin_cancelled'/);
+    expect(sql).toMatch(/CREATE UNIQUE INDEX "assignments_active_order_unique"/);
+  });
+
+  it('keeps verification_code ungranted and guards routing/code helpers for staff only', () => {
+    expect(sql).not.toMatch(/GRANT UPDATE \([^)]*\bverification_code\b/);
+    expect(sql).not.toMatch(/GRANT UPDATE \([^)]*\bdriver_id\b/);
+    expect(sql).not.toMatch(/GRANT UPDATE \([^)]*\bdistributor_id\b/);
+    expect(sql).not.toMatch(/GRANT [^;]*\bDELETE\b[^;]*TO vproject_app/);
+    expect(sql).toMatch(/CREATE POLICY assignments_staff_insert ON "delivery"\."assignments"/);
+    expect(sql).toMatch(/AS RESTRICTIVE[\s\S]*FOR INSERT[\s\S]*TO vproject_app/);
+    expect(sql).toMatch(/CREATE TRIGGER assignments_guard_staff_write/);
+    expect(sql).toMatch(
+      /REVOKE ALL ON FUNCTION delivery\.ensure_verification_code\(uuid, text\) FROM PUBLIC/,
+    );
+    expect(sql).toMatch(
+      /REVOKE ALL ON FUNCTION delivery\.revoke_verification_code\(uuid\) FROM PUBLIC/,
+    );
+    expect(sql).toMatch(
+      /GRANT EXECUTE ON FUNCTION delivery\.ensure_verification_code\(uuid, text\) TO vproject_app/,
+    );
+    expect(sql).toMatch(
+      /GRANT EXECUTE ON FUNCTION delivery\.revoke_verification_code\(uuid\) TO vproject_app/,
+    );
+  });
+
+  it('binds B9/B10/B67/B81 idempotency prefixes to the acting staff subject', () => {
+    expect(sql).toMatch(
+      /CREATE POLICY idempotency_keys_delivery_ops ON platform\.idempotency_keys/,
+    );
+    expect(sql).toMatch(
+      /scope LIKE 'B9:%' OR scope LIKE 'B10:%' OR scope LIKE 'B67:%' OR scope LIKE 'B81:%'/,
+    );
+  });
+});

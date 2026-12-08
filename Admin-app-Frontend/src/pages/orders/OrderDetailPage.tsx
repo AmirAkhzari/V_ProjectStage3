@@ -408,10 +408,12 @@ export default function OrderDetailPage() {
           ) : null
         }
         confirmLabel={next ? NEXT_ACTION_LABELS[next] : "تایید"}
+        requireReason={next === "delivered"}
+        reasonLabel={next === "delivered" ? "توضیح تحویل دستی" : undefined}
         loading={mutation.isPending}
-        onConfirm={async () => {
+        onConfirm={async (reason) => {
           if (!next) return;
-          await mutation.mutateAsync({ status: next });
+          await mutation.mutateAsync({ status: next, ...(reason ? { note: reason } : {}) });
           setConfirm(null);
         }}
       />

@@ -46,6 +46,7 @@ export interface AdminDeliveryRow {
   status: string;
   closed_reason: string | null;
   assigned_at: Date;
+  assigned_by_name?: string | null;
   submitted_at: Date | null;
   confirmed_at: Date | null;
   confirmed_by_name: string | null;
@@ -70,7 +71,7 @@ export interface AdminDeliveryRow {
  * secret and the admin panel never displays it.
  */
 export const ADMIN_DELIVERY_COLUMNS = `d.id, d.distributor_id, d.driver_id, d.sequence, d.status,
-              d.closed_reason, d.assigned_at, d.submitted_at, d.confirmed_at, d.confirmed_by_name,
+              d.closed_reason, d.assigned_at, d.assigned_by_name, d.submitted_at, d.confirmed_at, d.confirmed_by_name,
               d.rejected_at, d.rejected_by_name, d.rejection_reason, d.verification_attempts,
               o.id AS order_id, o.number AS order_number, o.status AS order_status,
               o.delivery_date::text AS delivery_date, o.delivery_slot,
@@ -139,8 +140,7 @@ export function toAdminDelivery(
     cartons: row.cartons,
     orderStatus: row.order_status,
     assignedAt: row.assigned_at.toISOString(),
-    // No assigner column until B10; never guess a name from the deciding staff member.
-    assignedByName: '',
+    assignedByName: row.assigned_by_name ?? '',
     submittedAt: row.submitted_at?.toISOString() ?? null,
     confirmedAt: row.confirmed_at?.toISOString() ?? null,
     confirmedByName: row.confirmed_by_name,
