@@ -345,23 +345,23 @@ OTP_HMAC_KEY:          must be set explicitly in production
 SMS_LIVE_SEND / SMS_BUDGET_HOUR / SMS_BUDGET_DAY / SMS_PROVIDER
 ```
 
-| Action              | Variable                                            | Value                                                     |
-| ------------------- | --------------------------------------------------- | --------------------------------------------------------- |
-| **Remove / unlink** | `DATABASE_URL`                                      | `API_FORBIDDEN_URLS` (AppSec N-1) refuses to boot with it |
-| Add                 | `DATABASE_URL_APP`                                  | `vproject_app` URL, `sslmode=require`                     |
-| Add                 | `DATABASE_URL_IDENTITY`                             | `vproject_identity` URL, `sslmode=require`                |
-| Add                 | `TRUST_PROXY_HOPS`                                  | `1` (Vercel is one proxy hop)                             |
+| Action              | Variable                                            | Value                                                                                                                                                                                              |
+| ------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Remove / unlink** | `DATABASE_URL`                                      | `API_FORBIDDEN_URLS` (AppSec N-1) refuses to boot with it                                                                                                                                          |
+| Add                 | `DATABASE_URL_APP`                                  | `vproject_app` URL, `sslmode=require`                                                                                                                                                              |
+| Add                 | `DATABASE_URL_IDENTITY`                             | `vproject_identity` URL, `sslmode=require`                                                                                                                                                         |
+| Add                 | `TRUST_PROXY_HOPS`                                  | `1` (Vercel is one proxy hop)                                                                                                                                                                      |
 | Add                 | `CORS_ALLOWED_ORIGINS`                              | exact origins of the three frontends, comma-separated, e.g. `https://admin.example.ir,https://client.example.ir,https://driver.example.ir`. Unset = browsers are refused. `*` is rejected at boot. |
-| Add                 | `AUDIT_HASH_KEY`                                    | random, ≥ 32 bytes                                        |
-| Add                 | `OTP_HMAC_KEY`                                      | random, ≥ 32 bytes                                        |
-| Add                 | `DEPLOY_ENV`                                        | `production`                                              |
-| Add                 | `SMS_PROVIDER`                                      | `kavenegar`                                               |
-| Add                 | `KAVENEGAR_API_KEY`                                 | your live key (not a placeholder)                         |
-| Add                 | `KAVENEGAR_TEMPLATE`                                | e.g. `vproject-otp`                                       |
-| Add                 | `SMS_LIVE_SEND`                                     | `false` — **keep OFF**; live send stays disabled (PM-8)   |
-| Add                 | `SMS_BUDGET_HOUR`, `SMS_BUDGET_DAY`                 | integers; no unlimited default                            |
-| Keep                | `REDIS_URL`                                         | already correct; must be `rediss://` in production        |
-| Add                 | `JWT_ISS`, `JWT_EDDSA_ACTIVE_KID`, `JWT_EDDSA_JWKS` | see below                                                 |
+| Add                 | `AUDIT_HASH_KEY`                                    | random, ≥ 32 bytes                                                                                                                                                                                 |
+| Add                 | `OTP_HMAC_KEY`                                      | random, ≥ 32 bytes                                                                                                                                                                                 |
+| Add                 | `DEPLOY_ENV`                                        | `production`                                                                                                                                                                                       |
+| Add                 | `SMS_PROVIDER`                                      | `kavenegar`                                                                                                                                                                                        |
+| Add                 | `KAVENEGAR_API_KEY`                                 | your live key (not a placeholder)                                                                                                                                                                  |
+| Add                 | `KAVENEGAR_TEMPLATE`                                | e.g. `vproject-otp`                                                                                                                                                                                |
+| Add                 | `SMS_LIVE_SEND`                                     | `false` — **keep OFF**; live send stays disabled (PM-8)                                                                                                                                            |
+| Add                 | `SMS_BUDGET_HOUR`, `SMS_BUDGET_DAY`                 | integers; no unlimited default                                                                                                                                                                     |
+| Keep                | `REDIS_URL`                                         | already correct; must be `rediss://` in production                                                                                                                                                 |
+| Add                 | `JWT_ISS`, `JWT_EDDSA_ACTIVE_KID`, `JWT_EDDSA_JWKS` | see below                                                                                                                                                                                          |
 
 `DATABASE_URL_UNPOOLED`, `PG*`, `POSTGRES_*`, `KV_*` are unused by the app and harmless.
 Never put `MIGRATION_DATABASE_URL` or `DATABASE_URL_WORKER` on the API project — both are forbidden.
