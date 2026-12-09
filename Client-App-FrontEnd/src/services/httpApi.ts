@@ -1,6 +1,8 @@
 import type { Address, AppConfig, CartItem, Distributor, HomeBanner, Order, PendingPayment, Product, RetailerMe, RetailerSubscription, Session, SubscriptionHistoryItem, User, WalletTransaction } from "@/types";
 import type { CityDeal, PriceCompareRow } from "@/lib/deals";
 import { isMarketplaceRequiresPro } from "@/lib/apiError";
+import { toAsciiDigits } from "@/lib/format";
+import { normalizePhone, toE164IranPhone } from "@/lib/phone";
 import { MIN_ORDER, PRO_MONTHLY_PRICE, WALLET_MAX, WALLET_MIN } from "@/types";
 import type { ApiError, ApiOk, SlotDay, VisitorApi } from "./api";
 import { apiFetch, readBundle, writeBundle } from "./http";
@@ -20,7 +22,7 @@ function toAddress(row: Record<string, unknown>): Address {
     plaque: String(row.plaque ?? ""),
     unit: String(row.unit ?? ""),
     tag: (row.tag as Address["tag"]) ?? null,
-    branchName: row.branchName as string | undefined,
+    branchName: row.branchName ? String(row.branchName) : undefined,
     city: String(row.cityName ?? row.city ?? ""),
     lat: Number(row.lat ?? 0),
     lng: Number(row.lng ?? 0),
@@ -107,14 +109,23 @@ function toDistributor(row: Record<string, unknown>): Distributor {
   };
 }
 
-function persistAuth(data: { accessToken: string; refreshToken: string; user: User }) {
+function persistAuth(data: {
+  accessToken: string;
+  refreshToken: string;
+  user: { id: string; phone: string; name?: string | null; isNewAccount?: boolean };
+}) {
+  const user: User = {
+    id: data.user.id,
+    name: data.user.name ?? "",
+    phone: data.user.phone,
+  };
   writeBundle({
     accessToken: data.accessToken,
     refreshToken: data.refreshToken,
-    user: data.user,
+    user,
     selectedAddressId: readBundle()?.selectedAddressId ?? null,
   });
-  return { token: data.accessToken, user: data.user } satisfies Session;
+  return { token: data.accessToken, user } satisfies Session;
 }
 
 function jalaliKeyToIso(key: string) {
@@ -161,19 +172,31 @@ const jalaliToGregorian = {
 
 export const httpApi: VisitorApi = {
   async sendOtp(phone) {
+    const e164 = toE164IranPhone(phone);
+    if (!e164) return fail("شماره موبایل معتبر وارد کنید (مثال ۰۹۱۲۳۴۵۶۷۸۹)");
     try {
-      const data = await apiFetch<{ phone: string }>("/auth/otp/send", { method: "POST", json: { phone } });
-      return ok(data);
+      await apiFetch<{ status: string; expiresInSeconds: number; resendAfterSeconds: number }>("/app/auth/otp/send", {
+        method: "POST",
+        json: { phone: e164 },
+      });
+      return ok({ phone: normalizePhone(phone) });
     } catch (e) {
       return fail(e instanceof Error ? e.message : "ارسال کد ناموفق بود");
     }
   },
 
   async verifyOtp(phone, code) {
+    const e164 = toE164IranPhone(phone);
+    if (!e164) return fail("شماره موبایل معتبر نیست");
+    const normalizedCode = toAsciiDigits(code).trim();
     try {
-      const data = await apiFetch<{ accessToken: string; refreshToken: string; user: User }>("/auth/otp/verify", {
+      const data = await apiFetch<{
+        accessToken: string;
+        refreshToken: string;
+        user: { id: string; phone: string; name?: string | null; isNewAccount?: boolean };
+      }>("/app/auth/otp/verify", {
         method: "POST",
-        json: { phone, code },
+        json: { phone: e164, code: normalizedCode },
       });
       return ok(persistAuth(data));
     } catch (e) {
@@ -183,7 +206,11 @@ export const httpApi: VisitorApi = {
 
   async loginDemo() {
     try {
-      const data = await apiFetch<{ accessToken: string; refreshToken: string; user: User }>("/auth/demo", { method: "POST" });
+      const data = await apiFetch<{
+        accessToken: string;
+        refreshToken: string;
+        user: { id: string; phone: string; name?: string | null; isNewAccount?: boolean };
+      }>("/app/auth/demo", { method: "POST" });
       return ok(persistAuth(data));
     } catch (e) {
       throw e instanceof Error ? e : new Error("ورود آزمایشی ناموفق بود");
@@ -194,7 +221,7 @@ export const httpApi: VisitorApi = {
     const bundle = readBundle();
     try {
       if (bundle?.refreshToken) {
-        await apiFetch("/auth/logout", { method: "POST", json: { refreshToken: bundle.refreshToken } });
+        await apiFetch("/app/auth/logout", { method: "POST", json: { refreshToken: bundle.refreshToken } });
       }
     } catch {
       /* still clear local session */
@@ -209,11 +236,16 @@ export const httpApi: VisitorApi = {
   },
 
   async updateProfile(patch) {
+    const name = typeof patch.name === "string" ? patch.name.trim() : "";
+    if (!name) return fail("نام فروشگاه نمی‌تواند خالی باشد");
     try {
       // A8 answers the same profile envelope A7 reads, so the session stores its `user` part. `name`
       // is null on a shop that has never saved one; the UI keeps the phone fallback.
-      const row = await apiFetch<{ user: User }>("/me", { method: "PATCH", json: patch });
-      const user = { ...row.user, name: row.user.name ?? "" };
+      const row = await apiFetch<{ user: { id: string; phone: string; name?: string | null } }>("/app/me", {
+        method: "PATCH",
+        json: { name },
+      });
+      const user: User = { id: row.user.id, phone: row.user.phone, name: row.user.name ?? "" };
       const bundle = readBundle();
       if (bundle) writeBundle({ ...bundle, user });
       return ok(user);
@@ -224,15 +256,15 @@ export const httpApi: VisitorApi = {
 
   async getMe() {
     const row = await apiFetch<{
-      user: User;
+      user: { id: string; phone: string; name?: string | null };
       defaultAddressId: string | null;
       plan?: "free" | "pro";
       primaryDistributorId?: string | null;
       subscriptionExpiresAt?: string | null;
-    }>("/me");
+    }>("/app/me");
     return {
       // A7's `name` is null until A8 saves one; the PWA's `User` type keeps a string.
-      user: { ...row.user, name: row.user.name ?? "" },
+      user: { id: row.user.id, phone: row.user.phone, name: row.user.name ?? "" },
       defaultAddressId: row.defaultAddressId ?? null,
       plan: row.plan === "pro" ? "pro" : "free",
       primaryDistributorId: row.primaryDistributorId ?? null,
@@ -248,7 +280,7 @@ export const httpApi: VisitorApi = {
       renewal?: boolean;
       price?: number;
       history?: SubscriptionHistoryItem[];
-    }>("/me/subscription");
+    }>("/app/me/subscription");
     return {
       plan: row.plan === "pro" ? "pro" : "free",
       primaryDistributorId: row.primaryDistributorId ?? null,
@@ -262,7 +294,7 @@ export const httpApi: VisitorApi = {
   async checkoutSubscription() {
     // A15 makes Idempotency-Key mandatory: the key is the intent's identity, so a retry returns the
     // same payment instead of opening a second one.
-    return apiFetch<{ paymentId: string; redirectUrl?: string; amount: number }>("/me/subscription/checkout", {
+    return apiFetch<{ paymentId: string; redirectUrl?: string; amount: number }>("/app/me/subscription/checkout", {
       method: "POST",
       idempotency: true,
     });
@@ -271,7 +303,7 @@ export const httpApi: VisitorApi = {
   async setPrimaryDistributor(distributorId) {
     // A16's body is `primaryDistributorId`, the name A7 returns: `distributorId` is the request's own
     // tenant scope, which the server takes from the token and refuses in a body.
-    return apiFetch<{ primaryDistributorId: string }>("/me/primary-distributor", {
+    return apiFetch<{ primaryDistributorId: string }>("/app/me/primary-distributor", {
       method: "POST",
       json: { primaryDistributorId: distributorId },
     });
@@ -289,7 +321,7 @@ export const httpApi: VisitorApi = {
       cities?: Array<{ id: string; name: string; province: string; lat: number; lng: number }>;
       categories?: Array<{ id: string; name: string; slug: string; imageUrl?: string | null; showOnHome?: boolean; showInSearch?: boolean }>;
       banners?: Array<{ id: string; title: string; subtitle: string }>;
-    }>("/config");
+    }>("/app/config");
     return {
       minOrder: row.minOrder ?? MIN_ORDER,
       walletMin: row.walletMin ?? WALLET_MIN,
@@ -313,13 +345,13 @@ export const httpApi: VisitorApi = {
 
   async getDistributors(cityId) {
     const qs = cityId ? `?cityId=${encodeURIComponent(cityId)}` : "";
-    const rows = await apiFetch<Record<string, unknown>[]>(`/distributors${qs}`);
+    const rows = await apiFetch<Record<string, unknown>[]>(`/app/distributors${qs}`);
     return rows.map(toDistributor);
   },
 
   async getDistributor(id) {
     try {
-      return toDistributor(await apiFetch<Record<string, unknown>>(`/distributors/${id}`));
+      return toDistributor(await apiFetch<Record<string, unknown>>(`/app/distributors/${id}`));
     } catch (err) {
       if (isMarketplaceRequiresPro(err)) throw err;
       return null;
@@ -327,7 +359,7 @@ export const httpApi: VisitorApi = {
   },
 
   async getCatalog(distributorId) {
-    const row = await apiFetch<{ products: Record<string, unknown>[]; categories?: unknown[] }>(`/distributors/${distributorId}/catalog`);
+    const row = await apiFetch<{ products: Record<string, unknown>[]; categories?: unknown[] }>(`/app/distributors/${distributorId}/catalog`);
     const products = (row.products ?? []).map(toProduct);
     const fromApi = readCatalogCategories(row.categories);
     const fromProducts = [...new Set(products.map((product) => product.category).filter(Boolean))];
@@ -338,7 +370,7 @@ export const httpApi: VisitorApi = {
   },
 
   async getDeals(cityId) {
-    const rows = await apiFetch<Array<{ product: Record<string, unknown>; distributor: Record<string, unknown> }>>(`/deals?cityId=${encodeURIComponent(cityId)}`);
+    const rows = await apiFetch<Array<{ product: Record<string, unknown>; distributor: Record<string, unknown> }>>(`/app/deals?cityId=${encodeURIComponent(cityId)}`);
     return rows.map((row) => ({
       product: toProduct(row.product),
       distributor: toDistributor(row.distributor),
@@ -353,7 +385,7 @@ export const httpApi: VisitorApi = {
       right: Record<string, unknown>;
       leftDistributor?: Record<string, unknown>;
       rightDistributor?: Record<string, unknown>;
-    }>>(`/compare?${qs}`);
+    }>>(`/app/compare?${qs}`);
     const [leftDist, rightDist] = await Promise.all([
       rows[0]?.leftDistributor ? toDistributor(rows[0].leftDistributor) : this.getDistributor(leftId),
       rows[0]?.rightDistributor ? toDistributor(rows[0].rightDistributor) : this.getDistributor(rightId),
@@ -371,16 +403,16 @@ export const httpApi: VisitorApi = {
   },
 
   async getSlots(distributorId) {
-    return apiFetch<SlotDay[]>(`/distributors/${distributorId}/slots`);
+    return apiFetch<SlotDay[]>(`/app/distributors/${distributorId}/slots`);
   },
 
   async getProducts() {
-    const me = await apiFetch<{ user: User; defaultAddressId: string | null }>("/me").catch(() => null);
+    const me = await apiFetch<{ user: User; defaultAddressId: string | null }>("/app/me").catch(() => null);
     if (me?.defaultAddressId) {
       const bundle = readBundle();
       if (bundle) writeBundle({ ...bundle, selectedAddressId: me.defaultAddressId });
     }
-    const rows = await apiFetch<Product[] | { products: Product[] }>("/search?q=");
+    const rows = await apiFetch<Product[] | { products: Product[] }>("/app/search?q=");
     if (Array.isArray(rows)) return rows.map((p) => toProduct(p as unknown as Record<string, unknown>));
     return (rows.products ?? []).map((p) => toProduct(p as unknown as Record<string, unknown>));
   },
@@ -388,22 +420,21 @@ export const httpApi: VisitorApi = {
   async searchProducts(query, distributorId) {
     const qs = new URLSearchParams({ q: query });
     if (distributorId) qs.set("distributorId", distributorId);
-    const rows = await apiFetch<Product[]>(`/search?${qs}`);
+    const rows = await apiFetch<Product[]>(`/app/search?${qs}`);
     return rows.map((p) => toProduct(p as unknown as Record<string, unknown>));
   },
 
   async getAddresses() {
-    const rows = await apiFetch<Record<string, unknown>[]>("/me/addresses");
+    const rows = await apiFetch<Record<string, unknown>[]>("/app/me/addresses");
     return rows.map(toAddress);
   },
 
   async saveAddress(address) {
-    const path = address.id ? `/me/addresses/${address.id}` : "/me/addresses";
+    const path = address.id ? `/app/me/addresses/${address.id}` : "/app/me/addresses";
     try {
       const row = await apiFetch<Record<string, unknown>>(path, {
         method: address.id ? "PUT" : "POST",
-        // A10's body is strict: exactly the fields it stores, with the city as `cityName` and no
-        // client-side `id`. An edit still goes through A11, which is not live yet.
+        // A10/A11 body is strict: exactly the fields stored, with the city as `cityName` and no client-side `id`.
         json: {
           title: address.title,
           fullAddress: address.fullAddress,
@@ -430,7 +461,7 @@ export const httpApi: VisitorApi = {
   },
 
   async selectAddress(id) {
-    await apiFetch("/me/addresses/default", { method: "PUT", json: { addressId: id } });
+    await apiFetch("/app/me/addresses/default", { method: "PUT", json: { addressId: id } });
     const bundle = readBundle();
     if (bundle) writeBundle({ ...bundle, selectedAddressId: id });
   },
@@ -440,13 +471,13 @@ export const httpApi: VisitorApi = {
   },
 
   async getOrders() {
-    const rows = await apiFetch<Record<string, unknown>[]>("/me/orders");
+    const rows = await apiFetch<Record<string, unknown>[]>("/app/me/orders");
     return rows.map(toOrder);
   },
 
   async getOrder(id) {
     try {
-      return toOrder(await apiFetch<Record<string, unknown>>(`/me/orders/${id}`));
+      return toOrder(await apiFetch<Record<string, unknown>>(`/app/me/orders/${id}`));
     } catch {
       return null;
     }
@@ -454,7 +485,7 @@ export const httpApi: VisitorApi = {
 
   async getPayment(id) {
     try {
-      const row = await apiFetch<{ id: string; amount: number; kind: "order" | "wallet_topup" | "subscription"; orderId?: string }>(`/payments/${id}`);
+      const row = await apiFetch<{ id: string; amount: number; kind: "order" | "wallet_topup" | "subscription"; orderId?: string }>(`/app/payments/${id}`);
       return {
         id: row.id,
         kind: row.kind === "wallet_topup" ? "wallet" : row.kind === "subscription" ? "subscription" : "order",
@@ -471,7 +502,7 @@ export const httpApi: VisitorApi = {
       return { id: row.paymentId, kind, amount: row.amount };
     }
     if (kind === "wallet") {
-      const row = await apiFetch<{ paymentId: string }>("/me/wallet/topups", { method: "POST", json: { amount }, idempotency: true });
+      const row = await apiFetch<{ paymentId: string }>("/app/me/wallet/topups", { method: "POST", json: { amount }, idempotency: true });
       return { id: row.paymentId, kind, amount };
     }
     if (!orderDraft) throw new Error("ORDER_DRAFT");
@@ -488,7 +519,7 @@ export const httpApi: VisitorApi = {
       paymentMethod: "gateway" as const,
       expectedTotal: amount,
     };
-    const result = await apiFetch<{ order: Record<string, unknown>; payment?: { id: string } }>("/checkout", {
+    const result = await apiFetch<{ order: Record<string, unknown>; payment?: { id: string } }>("/app/checkout", {
       method: "POST",
       json: payload,
       idempotency: true,
@@ -504,7 +535,7 @@ export const httpApi: VisitorApi = {
   async completePayment(id, status) {
     try {
       const res = await apiFetch<{ ok: boolean; data?: { order?: Record<string, unknown>; balance?: number; plan?: "free" | "pro" } }>(
-        `/payments/${id}/mock-complete`,
+        `/app/payments/${id}/mock-complete`,
         { method: "POST", json: { outcome: status === "ok" ? "ok" : "fail" } },
       );
       if (!res.ok) return fail("پرداخت ناموفق بود");
@@ -522,7 +553,7 @@ export const httpApi: VisitorApi = {
     const row = await apiFetch<{
       balance: number;
       transactions: Array<{ id: string; amount: number; createdAt: string; kind: string }>;
-    }>("/me/wallet");
+    }>("/app/me/wallet");
     const transactions: WalletTransaction[] = row.transactions.map((tx) => ({
       id: tx.id,
       amount: tx.amount,
