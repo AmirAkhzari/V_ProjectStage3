@@ -32,6 +32,7 @@ import { InProcessEventBus } from './platform/events/bus.js';
 import { InMemoryInboxStore } from './platform/events/inbox.js';
 import type { HealthCheck } from './platform/health.js';
 import { registerErrorHandling } from './platform/http/errors.js';
+import { parseCorsOrigins, registerCors } from './platform/http/cors.js';
 import { generateRequestId, registerRequestContext } from './platform/http/requestContext.js';
 import { demoLoginEnabled } from './platform/auth/demoLogin.js';
 import { demoRateFromConfig } from './modules/identity/application/demoRate.js';
@@ -100,6 +101,7 @@ export async function buildApp(options: BuildAppOptions) {
 
   registerRequestContext(app);
   registerErrorHandling(app);
+  registerCors(app, parseCorsOrigins(options.config.CORS_ALLOWED_ORIGINS));
   app.decorate('nodeEnv', options.config.NODE_ENV);
   app.decorate(
     'demoLogin',

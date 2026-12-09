@@ -9,20 +9,37 @@ export type TokenBundle = {
   selectedAddressId: string | null;
 };
 
+/**
+ * The backend's public `/v1` base. Dev: `/v1`, same-origin, forwarded to the backend by the Vite
+ * proxy. Production: `VITE_API_BASE_URL` must be set. Empty means "no API": the app stays on mock
+ * and never calls its own host (Vercel would answer `/v1/...` with the SPA's index.html).
+ */
 export function apiBase() {
-  return (import.meta.env.VITE_API_BASE_URL || "http://localhost:8787/v1").replace(/\/$/, "");
+  const configured = import.meta.env.VITE_API_BASE_URL;
+  if (configured) return configured.replace(/\/$/, "");
+  return import.meta.env.DEV ? "/v1" : "";
 }
 
-/** HTTPS pages cannot reach a localhost HTTP API (mixed content / Failed to fetch). */
+/** Customer routes are mounted under `/v1/app` on the backend (A1..A42). */
+export function appApiBase() {
+  return `${apiBase()}/app`;
+}
+
+/**
+ * Whether http mode may be used. Same-origin `/v1` is fine (dev proxy). An empty base is never
+ * reachable. HTTPS pages cannot reach a localhost HTTP API (mixed content / Failed to fetch).
+ */
 export function httpApiReachable(
   mode: string | undefined,
   baseUrl: string,
   locationProtocol: string,
 ) {
   if (mode !== "http") return false;
+  if (baseUrl === "") return false;
+  if (baseUrl.startsWith("/")) return true;
   if (locationProtocol !== "https:") return true;
   try {
-    const url = new URL(baseUrl || "http://localhost:8787/v1");
+    const url = new URL(baseUrl);
     const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
     return !(url.protocol === "http:" && local);
   } catch {
@@ -67,7 +84,7 @@ async function refreshTokens() {
   refreshInflight = (async () => {
     const bundle = readBundle();
     if (!bundle?.refreshToken) return false;
-    const res = await fetch(`${apiBase()}/auth/refresh`, {
+    const res = await fetch(`${appApiBase()}/auth/refresh`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refreshToken: bundle.refreshToken }),
@@ -93,7 +110,7 @@ export async function apiFetch<T>(path: string, init: RequestInit & { json?: unk
     if (json !== undefined) headers.set("Content-Type", "application/json");
     if (bundle?.accessToken) headers.set("Authorization", `Bearer ${bundle.accessToken}`);
     if (idempotency) headers.set("Idempotency-Key", crypto.randomUUID());
-    const res = await fetch(`${apiBase()}${path}`, {
+    const res = await fetch(`${appApiBase()}${path}`, {
       ...rest,
       headers,
       body: json !== undefined ? JSON.stringify(json) : rest.body,

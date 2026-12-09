@@ -95,6 +95,12 @@ const processShared = {
    */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
   /**
+   * Comma-separated exact browser origins allowed to call the API (for example
+   * `https://admin.example.ir,https://client.example.ir`). Unset = no CORS headers at all.
+   * Parsed and validated by `parseCorsOrigins` when the app is built.
+   */
+  CORS_ALLOWED_ORIGINS: z.string().optional(),
+  /**
    * Required when NODE_ENV=production: exactly `production` or `staging`.
    * Ignored outside production. `prod`, `Staging`, and surrounding space are invalid.
    */

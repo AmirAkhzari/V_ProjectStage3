@@ -31,8 +31,19 @@ export type DriverProfile = {
   vehicle: VehicleInfo | null;
 };
 
+/**
+ * The backend's C1/C2 session body (`DriverAuthSession`). Field names are the wire names, so the
+ * stored session is exactly what the server sent. The access token is `accessToken`, sent as
+ * `Authorization: Bearer <accessToken>`.
+ */
 export type DriverSession = {
-  token: string;
+  accessToken: string;
+  accessTokenExpiresAt: string;
+  absoluteExpiresAt: string;
+  tokenType: "Bearer";
+  mustChangePassword: boolean;
+  refreshToken?: string;
+  refreshExpiresAt?: string;
   driver: DriverProfile;
 };
 

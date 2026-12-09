@@ -12,7 +12,16 @@ import type {
 } from "@/types";
 import { NetworkError, UnauthorizedError, type DriverApi } from "./api";
 
-const BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:8787/v1";
+/**
+ * Dev: relative `/v1`, which the Vite dev server proxies to the backend (see vite.config.ts), so
+ * the browser stays same-origin. Production: `VITE_API_BASE_URL` must be the backend's public
+ * `/v1` base, and the backend must list this app's origin in `CORS_ALLOWED_ORIGINS`.
+ */
+const configuredBase = import.meta.env.VITE_API_BASE_URL as string | undefined;
+if (import.meta.env.PROD && import.meta.env.VITE_API_MODE === "http" && !configuredBase) {
+  throw new Error("VITE_API_BASE_URL is required for a production build with VITE_API_MODE=http");
+}
+const BASE = (configuredBase ?? "/v1").replace(/\/$/, "");
 const SESSION_KEY = "visitor-driver:session:v1";
 const TIMEOUT_MS = 15_000;
 
@@ -36,7 +45,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<{ statu
       signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
-        ...(session ? { Authorization: `Bearer ${session.token}` } : {}),
+        ...(session ? { Authorization: `Bearer ${session.accessToken}` } : {}),
         ...init.headers,
       },
     });

@@ -54,7 +54,6 @@ function persistSession(data: {
   permissions: Permission[];
 }): AdminSession {
   const session: AdminSession = {
-    token: data.accessToken,
     staff: {
       ...data.staff,
       roleLabel: data.staff.roleLabel || ROLE_LABELS[data.staff.role],

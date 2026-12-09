@@ -3,11 +3,14 @@ import { ApiClientError } from "@/lib/adminError";
 const TOKEN_KEY = "visitor-admin:http:v1";
 const SCOPE_KEY = "visitor-admin:scope:v1";
 
+/**
+ * The stored admin login. The only credential is `accessToken` (sent as Bearer); there is no
+ * second token inside `session`, which mirrors the backend's session body.
+ */
 export type AdminBundle = {
   accessToken: string;
   refreshToken: string;
   session: {
-    token: string;
     staff: {
       id: string;
       name: string;
@@ -22,8 +25,15 @@ export type AdminBundle = {
   };
 };
 
+/**
+ * The backend's public `/v1` base. Dev: `/v1`, same-origin, forwarded by the Vite proxy. Production
+ * builds must set `VITE_API_BASE_URL`; a missing base fails the first call instead of guessing.
+ */
 export function apiBase() {
-  return (import.meta.env.VITE_API_BASE_URL || "http://localhost:8787/v1").replace(/\/$/, "");
+  const configured = import.meta.env.VITE_API_BASE_URL as string | undefined;
+  if (configured) return configured.replace(/\/$/, "");
+  if (import.meta.env.DEV) return "/v1";
+  throw new Error("VITE_API_BASE_URL is required in production builds");
 }
 
 export function readBundle(): AdminBundle | null {
@@ -82,12 +92,7 @@ async function refreshTokens() {
       return false;
     }
     const data = (await res.json()) as { accessToken: string; refreshToken: string };
-    writeBundle({
-      ...bundle,
-      accessToken: data.accessToken,
-      refreshToken: data.refreshToken,
-      session: { ...bundle.session, token: data.accessToken },
-    });
+    writeBundle({ ...bundle, accessToken: data.accessToken, refreshToken: data.refreshToken });
     return true;
   })().finally(() => {
     refreshInflight = null;
