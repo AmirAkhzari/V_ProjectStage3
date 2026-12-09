@@ -281,19 +281,19 @@ describe("payer flow", () => {
     const logout = vi.fn(async () => undefined);
     const onReauth = vi.fn();
     let reads = 0;
-    let failRefetch: (err: unknown) => void = () => undefined;
-    const pending = new Promise<never>((_ok, reject) => { failRefetch = reject; });
+    let failRefetch: ((err: unknown) => void) | undefined;
     const api: CardPaymentApi = {
       async getPayment() {
         reads += 1;
         if (reads === 1) return testPayment({ deadline_at: new Date(Date.now() - 1000).toISOString() });
-        return pending;
+        return new Promise<never>((_ok, reject) => { failRefetch = reject; });
       },
       async submitReceipt() { throw new Error("no"); },
     };
     render(<CardPaymentScreen paymentId="TEST_pay" api={api} onLogout={logout} onReauth={onReauth} />);
     expect(await screen.findByText(TEST_PAN)).toBeInTheDocument();
-    await act(async () => { failRefetch(new ApiClientError(`leak ${TEST_PAN}`, "UNAUTHENTICATED", 401)); });
+    await waitFor(() => expect(failRefetch).toBeDefined());
+    await act(async () => { failRefetch?.(new ApiClientError(`leak ${TEST_PAN}`, "UNAUTHENTICATED", 401)); });
     await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
     expect(onReauth).toHaveBeenCalledWith("/login");
     expect(screen.queryByText(TEST_PAN)).not.toBeInTheDocument();
