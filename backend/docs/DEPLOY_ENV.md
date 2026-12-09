@@ -411,9 +411,11 @@ transaction-mode pooler. Migrations use the unpooled URL.
 
 ## Step 5 — admin frontend
 
-On the admin Vercel project set `VITE_API_MODE=http` and `VITE_API_BASE_URL` to the backend's
-public `/v1` base. Without `VITE_API_MODE=http`, `src/services/client.ts` selects `mockApi` and none
-of this is exercised. A production build has no localhost fallback: the first API call fails with
+**Keep the admin project on mock for now.** As of this commit the admin Vercel project has no
+environment variables, so production runs `mockApi`. Do not set `VITE_API_MODE=http` yet: about 35
+of the admin app's 50 API paths are PENDING on the backend and would return 404. When those
+operations go live, set `VITE_API_MODE=http` and `VITE_API_BASE_URL` to the backend's public `/v1`
+base. Until then, `src/services/client.ts` keeps selecting `mockApi`. A production build has no localhost fallback: the first API call fails with
 `VITE_API_BASE_URL is required in production builds`. The admin origin must be listed in
 `CORS_ALLOWED_ORIGINS` on the backend, or the browser blocks every response.
 
@@ -421,7 +423,9 @@ of this is exercised. A production build has no localhost fallback: the first AP
 
 Same rules as the admin app, one Vercel project each:
 
-- `VITE_API_MODE=http` and `VITE_API_BASE_URL=<backend public /v1 base>`.
+- Keep `VITE_API_MODE` on mock until the endpoints they need are live. The Client project currently
+  has no environment variables, so production runs mock.
+- When ready: `VITE_API_MODE=http` and `VITE_API_BASE_URL=<backend public /v1 base>`.
 - The Client app with `VITE_API_MODE=http` but no `VITE_API_BASE_URL` stays on mock and never calls
   its own host. The Driver app with `VITE_API_MODE=http` and no base fails at load.
 - Add the client origin and the driver origin to `CORS_ALLOWED_ORIGINS`.
