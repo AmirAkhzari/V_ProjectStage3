@@ -1,0 +1,148 @@
+# PB-3 Neon dry run. Manual only (workflow_dispatch). Runs the runbook steps against a FRESH Neon branch in
+# environment neon-dryrun, which allows only main and arena/8dd64beb-v-projectstage3. Never production.
+# One secret: NEON_DRYRUN_OWNER_URL. The migrator and plan passwords are generated in this job, used only inside it,
+# and cleared by the final step (always runs).
+name: pb3-neon-dryrun
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pb3-neon-dryrun
+  cancel-in-progress: false
+
+jobs:
+  dryrun:
+    name: PB-3 Neon dry run (fresh branch)
+    runs-on: ubuntu-24.04
+    environment: neon-dryrun
+    timeout-minutes: 30
+    env:
+      NEON_DRYRUN_OWNER_URL: ${{ secrets.NEON_DRYRUN_OWNER_URL }}
+    steps:
+      - name: Ref guard (main or the PB-3 branch only)
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/main|refs/heads/arena/8dd64beb-v-projectstage3) ;;
+            *) echo "::error::run from main or arena/8dd64beb-v-projectstage3 only"; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Checked-out commit must be GITHUB_SHA
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA" || { echo "::error::checkout is not GITHUB_SHA"; exit 1; }
+
+      # Mask the owner URL and its parts first. Refuse the postgres superuser and any vproject role as owner.
+      - name: Mask owner URL and check the owner role (no writes)
+        run: |
+          node -e '
+          let u;
+          try { u = new URL(process.env.NEON_DRYRUN_OWNER_URL); } catch { console.log("::error::NEON_DRYRUN_OWNER_URL is missing or invalid"); process.exit(1); }
+          if (u.protocol !== "postgres:" && u.protocol !== "postgresql:") { console.log("::error::NEON_DRYRUN_OWNER_URL must be a postgres URL"); process.exit(1); }
+          const d = decodeURIComponent;
+          for (const v of [u.href, u.hostname, d(u.username), d(u.password), d(u.pathname.slice(1))]) if (v) console.log("::add-mask::" + v);
+          const owner = d(u.username);
+          if (owner === "postgres" || owner.startsWith("vproject")) { console.log("::error::the owner must not be postgres or a vproject role"); process.exit(1); }
+          // Production migrate and plan refuse a URL without TLS. Generated URLs copy this query string.
+          if (!["require", "verify-ca", "verify-full"].includes(u.searchParams.get("sslmode"))) { console.log("::error::the owner URL must state sslmode=require, verify-ca or verify-full"); process.exit(1); }
+          console.log("owner check ok");
+          '
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          version: 10.33.4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: backend/.nvmrc
+
+      - name: Require Node 24, then install (no secrets, no install scripts)
+        run: |
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 24
+          cd backend && pnpm install --frozen-lockfile --ignore-scripts
+
+      # PostgreSQL 16 only. Fails if the server is not major 16.
+      - name: PostgreSQL 16 check (owner, read-only)
+        run: |
+          psql --version
+          v=$(psql "$NEON_DRYRUN_OWNER_URL" -X -Atc "SHOW server_version_num")
+          echo "server_version_num=$v"
+          test "$v" -ge 160000 -a "$v" -lt 170000 || { echo "::error::server is not PostgreSQL 16"; exit 1; }
+
+      # Clean-database guard: no vproject roles and no user relations before run 1; the owner must be NOSUPERUSER CREATEROLE.
+      - name: Clean database and owner attributes (read-only)
+        run: |
+          n=$(psql "$NEON_DRYRUN_OWNER_URL" -X -Atc "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'vproject%'")
+          test "$n" = 0 || { echo "::error::vproject roles already exist; this is not a fresh branch"; exit 1; }
+          t=$(psql "$NEON_DRYRUN_OWNER_URL" -X -Atc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r','p','v','m','f') AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp%'")
+          test "$t" = 0 || { echo "::error::user relations already exist; migrations would not run on a clean database"; exit 1; }
+          psql "$NEON_DRYRUN_OWNER_URL" -X -Atc "SELECT rolsuper, rolcreaterole FROM pg_roles WHERE rolname = current_user" | tee "$RUNNER_TEMP/owner.txt"
+          grep -q '^f|t$' "$RUNNER_TEMP/owner.txt" || { echo "::error::owner must be NOSUPERUSER with CREATEROLE"; exit 1; }
+
+      # Runbook Step 1b.2 (bootstrap run 1). Creates the five roles (vproject_plan included), grants, and asserts.
+      # Atomic: the file owns its BEGIN/COMMIT, so no psql -1 (it only adds "no transaction in progress" warnings).
+      - name: Bootstrap run 1
+        run: psql "$NEON_DRYRUN_OWNER_URL" -v ON_ERROR_STOP=1 -f backend/db/production-bootstrap.sql
+
+      # Generate the two passwords with a CSPRNG and set them as the owner. The SQL file is deleted in the same step.
+      # psql output is kept in a file and withheld on failure, because a failed ALTER can echo its statement.
+      - name: Generate and set role passwords (migrator, plan)
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$RUNNER_TEMP/pb3-passwords.sql" "$RUNNER_TEMP/pb3-passwords.out"' EXIT
+          node scripts/pb3-role-passwords.mjs
+          if ! psql "$NEON_DRYRUN_OWNER_URL" -X -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/pb3-passwords.sql" >"$RUNNER_TEMP/pb3-passwords.out" 2>&1; then
+            echo "::error::setting the generated role passwords failed; psql output is withheld because it can echo the statement"
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/pb3-passwords.sql" "$RUNNER_TEMP/pb3-passwords.out"
+
+      - name: Migrator and plan roles can log in (read-only)
+        run: |
+          r=$(psql "$NEON_DRYRUN_OWNER_URL" -X -Atc "SELECT string_agg(rolname, ',' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('vproject_migrator','vproject_plan') AND rolcanlogin")
+          echo "login roles: $r"
+          test "$r" = "vproject_migrator,vproject_plan" || { echo "::error::migrator and plan roles must exist with LOGIN"; exit 1; }
+
+      # Runbook: migrate as the migrator role, never as the owner.
+      - name: Migrate (migrator role)
+        working-directory: backend
+        env:
+          NODE_ENV: production
+        run: MIGRATION_DATABASE_URL="$NEON_MIGRATOR_URL" pnpm db:migrate
+
+      # Runbook Step 1b.4 (bootstrap run 2, idempotent). Adds the schema ownership and USAGE grants.
+      - name: Bootstrap run 2 (after migrate)
+        run: psql "$NEON_DRYRUN_OWNER_URL" -v ON_ERROR_STOP=1 -f backend/db/production-bootstrap.sql
+
+      # Read-only plan role.
+      - name: Plan (read-only role)
+        working-directory: backend
+        env:
+          NODE_ENV: production
+        run: MIGRATION_PLAN_DATABASE_URL="$NEON_PLAN_URL" pnpm db:plan
+
+      - name: Golden (read-only role)
+        working-directory: backend
+        run: MIGRATION_PLAN_DATABASE_URL="$NEON_PLAN_URL" pnpm db:golden
+
+      - name: Step summary (no connection values)
+        env:
+          SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          echo "## PB-3 Neon dry run: sha $SHA, actor $ACTOR, fresh branch, PG16 checked. Negative check and cleanup of the Neon branch are manual (see runbook)." >> "$GITHUB_STEP_SUMMARY"
+
+      # Always runs. Clears the generated passwords, so the migrator and plan URLs stop working when the job ends.
+      - name: Clear generated passwords (always)
+        if: always()
+        run: |
+          psql "$NEON_DRYRUN_OWNER_URL" -X -v ON_ERROR_STOP=1 -1 -c "DO \$c\$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vproject_migrator') THEN ALTER ROLE vproject_migrator PASSWORD NULL; END IF; IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vproject_plan') THEN ALTER ROLE vproject_plan PASSWORD NULL; END IF; END \$c\$" >"$RUNNER_TEMP/clear.out" 2>&1 || { echo "::error::clearing generated passwords failed; output withheld. Clear them manually in the Neon branch"; exit 1; }
+          rm -f "$RUNNER_TEMP/clear.out"
+          echo "generated passwords cleared"

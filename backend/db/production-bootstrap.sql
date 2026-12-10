@@ -47,7 +47,7 @@ DO $roles$
 DECLARE
   r text;
 BEGIN
-  FOREACH r IN ARRAY ARRAY['vproject_migrator', 'vproject_app', 'vproject_worker', 'vproject_identity'] LOOP
+  FOREACH r IN ARRAY ARRAY['vproject_migrator', 'vproject_app', 'vproject_worker', 'vproject_identity', 'vproject_plan'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
       EXECUTE format('CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS', r);
     END IF;
@@ -62,9 +62,9 @@ GRANT vproject_migrator TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 -- 3. Database-level privileges. PUBLIC's implicit CONNECT and TEMP are removed; the owner is unaffected.
 DO $db$
 BEGIN
-  EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC, vproject_app, vproject_worker, vproject_identity, vproject_migrator',
+  EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC, vproject_app, vproject_worker, vproject_identity, vproject_migrator, vproject_plan',
                  current_database());
-  EXECUTE format('GRANT CONNECT ON DATABASE %I TO vproject_app, vproject_worker, vproject_identity, vproject_migrator',
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO vproject_app, vproject_worker, vproject_identity, vproject_migrator, vproject_plan',
                  current_database());
   EXECUTE format('GRANT CREATE ON DATABASE %I TO vproject_migrator', current_database());
 END
@@ -107,6 +107,23 @@ $owners$;
 -- 5b. Migrator-owned grants and revokes, made as the migrator.
 SET ROLE vproject_migrator;
 
+-- vproject_plan (PB-plan): reads the migration journal for `db:plan` and nothing else. Granted here, as the migrator
+-- (the journal's owner), only when the journal exists, so run 1 (before migrate) skips it and run 2 adds it.
+-- Granted only when the migrator owns the schema and the journal. If another role applied the migrations, the grant is
+-- skipped and `db:plan` then fails with permission denied on the journal (it never silently passes).
+DO $plan$
+BEGIN
+  -- Catalog lookups only: to_regclass() would need USAGE on the drizzle schema, which the migrator may not have.
+  IF EXISTS (SELECT 1 FROM pg_namespace n WHERE n.nspname = 'drizzle' AND pg_get_userbyid(n.nspowner) = 'vproject_migrator')
+     AND EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                  WHERE n.nspname = 'drizzle' AND c.relname = '__drizzle_migrations' AND c.relkind = 'r'
+                    AND pg_get_userbyid(c.relowner) = 'vproject_migrator') THEN
+    GRANT USAGE ON SCHEMA drizzle TO vproject_plan;
+    GRANT SELECT ON TABLE drizzle.__drizzle_migrations TO vproject_plan;
+  END IF;
+END
+$plan$;
+
 -- 0001 creates objects in `public`. PUBLIC may not create there, and may not read the migrator's future objects.
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
@@ -139,7 +156,7 @@ RESET ROLE;
 -- 6. Final assert. Collects every mismatch, then raises once. Under -1 the raise rolls the whole file back.
 DO $assert$
 DECLARE
-  roles text[] := ARRAY['vproject_migrator', 'vproject_app', 'vproject_worker', 'vproject_identity'];
+  roles text[] := ARRAY['vproject_migrator', 'vproject_app', 'vproject_worker', 'vproject_identity', 'vproject_plan'];
   app_schemas text[] := ARRAY['tenancy', 'customers', 'catalog', 'ordering', 'delivery', 'payment',
                               'membership', 'marketing', 'notification', 'reporting', 'platform'];
   problems text[] := ARRAY[]::text[];
@@ -174,10 +191,10 @@ BEGIN
     problems := array_append(problems, 'membership: a vproject role may hold only the owner''s SET-only row on vproject_migrator and the creator''s ADMIN-only rows granted by a superuser; anything else is refused (DEPLOY_ENV.md Step 0)');
   END IF;
 
-  -- Role attributes: all four exist, can log in, and have no superuser/createdb/createrole/replication/bypassrls.
-  -- NOINHERIT on all four.
-  IF (SELECT count(*) FROM pg_roles WHERE rolname = ANY(roles)) <> 4 THEN
-    problems := array_append(problems, 'roles: one of the four vproject roles is missing');
+  -- Role attributes: all five exist, can log in, and have no superuser/createdb/createrole/replication/bypassrls.
+  -- NOINHERIT on all five.
+  IF (SELECT count(*) FROM pg_roles WHERE rolname = ANY(roles)) <> 5 THEN
+    problems := array_append(problems, 'roles: one of the five vproject roles is missing');
   END IF;
   FOR rec IN SELECT rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolinherit,
                     rolvaliduntil
@@ -196,8 +213,27 @@ BEGIN
   -- PB-2: a runtime role is a member of NO role. The allowlist above also covers this and the reverse direction
   -- (a role granted to a runtime role); this check keeps the PB-2 message for the common case.
   IF EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles mr ON mr.oid = m.member
-              WHERE mr.rolname = ANY(ARRAY['vproject_app', 'vproject_worker', 'vproject_identity'])) THEN
-    problems := array_append(problems, 'membership: a runtime role (vproject_app, vproject_worker, vproject_identity) must not be a member of any role');
+              WHERE mr.rolname = ANY(ARRAY['vproject_app', 'vproject_worker', 'vproject_identity', 'vproject_plan'])) THEN
+    problems := array_append(problems, 'membership: a runtime or plan role (vproject_app, vproject_worker, vproject_identity, vproject_plan) must not be a member of any role');
+  END IF;
+
+  -- vproject_plan: no data access, no write, no schema USAGE on an application or identity schema, no database CREATE.
+  IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = ANY(array_append(app_schemas, 'identity')) AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+                AND (has_table_privilege('vproject_plan', c.oid, 'SELECT')
+                  OR has_table_privilege('vproject_plan', c.oid, 'INSERT')
+                  OR has_table_privilege('vproject_plan', c.oid, 'UPDATE')
+                  OR has_table_privilege('vproject_plan', c.oid, 'DELETE')
+                  OR has_table_privilege('vproject_plan', c.oid, 'TRUNCATE'))) THEN
+    problems := array_append(problems, 'plan: vproject_plan can read or write an application or identity table');
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_namespace n
+              WHERE n.nspname = ANY(array_append(app_schemas, 'identity'))
+                AND has_schema_privilege('vproject_plan', n.oid, 'USAGE')) THEN
+    problems := array_append(problems, 'plan: vproject_plan has USAGE on an application or identity schema');
+  END IF;
+  IF has_database_privilege('vproject_plan', current_database(), 'CREATE') THEN
+    problems := array_append(problems, 'plan: vproject_plan has CREATE on the database');
   END IF;
 
   -- Ownership: public, every application schema and identity (when present) belong to the migrator.
