@@ -17,6 +17,13 @@ export default defineConfig({
     host: "0.0.0.0",
     port: parseInt(process.env.PORT || "8444"),
     strictPort: true,
+    // Dev only: the browser calls same-origin `/v1`; the dev server forwards it to the backend.
+    proxy: {
+      "/v1": {
+        target: process.env.VITE_DEV_API_TARGET ?? "http://localhost:8787",
+        changeOrigin: true,
+      },
+    },
   },
   preview: {
     port: parseInt(process.env.PORT || "8444"),

@@ -345,22 +345,23 @@ OTP_HMAC_KEY:          must be set explicitly in production
 SMS_LIVE_SEND / SMS_BUDGET_HOUR / SMS_BUDGET_DAY / SMS_PROVIDER
 ```
 
-| Action              | Variable                                            | Value                                                     |
-| ------------------- | --------------------------------------------------- | --------------------------------------------------------- |
-| **Remove / unlink** | `DATABASE_URL`                                      | `API_FORBIDDEN_URLS` (AppSec N-1) refuses to boot with it |
-| Add                 | `DATABASE_URL_APP`                                  | `vproject_app` URL, `sslmode=require`                     |
-| Add                 | `DATABASE_URL_IDENTITY`                             | `vproject_identity` URL, `sslmode=require`                |
-| Add                 | `TRUST_PROXY_HOPS`                                  | `1` (Vercel is one proxy hop)                             |
-| Add                 | `AUDIT_HASH_KEY`                                    | random, ≥ 32 bytes                                        |
-| Add                 | `OTP_HMAC_KEY`                                      | random, ≥ 32 bytes                                        |
-| Add                 | `DEPLOY_ENV`                                        | `production`                                              |
-| Add                 | `SMS_PROVIDER`                                      | `kavenegar`                                               |
-| Add                 | `KAVENEGAR_API_KEY`                                 | your live key (not a placeholder)                         |
-| Add                 | `KAVENEGAR_TEMPLATE`                                | e.g. `vproject-otp`                                       |
-| Add                 | `SMS_LIVE_SEND`                                     | `false` — **keep OFF**; live send stays disabled (PM-8)   |
-| Add                 | `SMS_BUDGET_HOUR`, `SMS_BUDGET_DAY`                 | integers; no unlimited default                            |
-| Keep                | `REDIS_URL`                                         | already correct; must be `rediss://` in production        |
-| Add                 | `JWT_ISS`, `JWT_EDDSA_ACTIVE_KID`, `JWT_EDDSA_JWKS` | see below                                                 |
+| Action              | Variable                                            | Value                                                                                                                                                                                              |
+| ------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Remove / unlink** | `DATABASE_URL`                                      | `API_FORBIDDEN_URLS` (AppSec N-1) refuses to boot with it                                                                                                                                          |
+| Add                 | `DATABASE_URL_APP`                                  | `vproject_app` URL, `sslmode=require`                                                                                                                                                              |
+| Add                 | `DATABASE_URL_IDENTITY`                             | `vproject_identity` URL, `sslmode=require`                                                                                                                                                         |
+| Add                 | `TRUST_PROXY_HOPS`                                  | `1` (Vercel is one proxy hop)                                                                                                                                                                      |
+| Add                 | `CORS_ALLOWED_ORIGINS`                              | exact origins of the three frontends, comma-separated, e.g. `https://admin.example.ir,https://client.example.ir,https://driver.example.ir`. Unset = browsers are refused. `*` is rejected at boot. |
+| Add                 | `AUDIT_HASH_KEY`                                    | random, ≥ 32 bytes                                                                                                                                                                                 |
+| Add                 | `OTP_HMAC_KEY`                                      | random, ≥ 32 bytes                                                                                                                                                                                 |
+| Add                 | `DEPLOY_ENV`                                        | `production`                                                                                                                                                                                       |
+| Add                 | `SMS_PROVIDER`                                      | `kavenegar`                                                                                                                                                                                        |
+| Add                 | `KAVENEGAR_API_KEY`                                 | your live key (not a placeholder)                                                                                                                                                                  |
+| Add                 | `KAVENEGAR_TEMPLATE`                                | e.g. `vproject-otp`                                                                                                                                                                                |
+| Add                 | `SMS_LIVE_SEND`                                     | `false` — **keep OFF**; live send stays disabled (PM-8)                                                                                                                                            |
+| Add                 | `SMS_BUDGET_HOUR`, `SMS_BUDGET_DAY`                 | integers; no unlimited default                                                                                                                                                                     |
+| Keep                | `REDIS_URL`                                         | already correct; must be `rediss://` in production                                                                                                                                                 |
+| Add                 | `JWT_ISS`, `JWT_EDDSA_ACTIVE_KID`, `JWT_EDDSA_JWKS` | see below                                                                                                                                                                                          |
 
 `DATABASE_URL_UNPOOLED`, `PG*`, `POSTGRES_*`, `KV_*` are unused by the app and harmless.
 Never put `MIGRATION_DATABASE_URL` or `DATABASE_URL_WORKER` on the API project — both are forbidden.
@@ -410,9 +411,28 @@ transaction-mode pooler. Migrations use the unpooled URL.
 
 ## Step 5 — admin frontend
 
-On the admin Vercel project set `VITE_API_MODE=http` and `VITE_API_BASE_URL` to the backend's
-public `/v1` base. Without `VITE_API_MODE=http`, `src/services/client.ts` selects `mockApi` and none
-of this is exercised. The default base is `http://localhost:8787/v1`, unreachable from a browser.
+**Keep the admin project on mock for now.** As of this commit the admin Vercel project has no
+environment variables, so production runs `mockApi`. Do not set `VITE_API_MODE=http` yet: about 35
+of the admin app's 50 API paths are PENDING on the backend and would return 404. When those
+operations go live, set `VITE_API_MODE=http` and `VITE_API_BASE_URL` to the backend's public `/v1`
+base. Until then, `src/services/client.ts` keeps selecting `mockApi`. A production build has no localhost fallback: the first API call fails with
+`VITE_API_BASE_URL is required in production builds`. The admin origin must be listed in
+`CORS_ALLOWED_ORIGINS` on the backend, or the browser blocks every response.
+
+## Step 6 — client and driver frontends
+
+Same rules as the admin app, one Vercel project each:
+
+- Keep `VITE_API_MODE` on mock until the endpoints they need are live. The Client project currently
+  has no environment variables, so production runs mock.
+- When ready: `VITE_API_MODE=http` and `VITE_API_BASE_URL=<backend public /v1 base>`.
+- The Client app with `VITE_API_MODE=http` but no `VITE_API_BASE_URL` stays on mock and never calls
+  its own host. The Driver app with `VITE_API_MODE=http` and no base fails at load.
+- Add the client origin and the driver origin to `CORS_ALLOWED_ORIGINS`.
+
+Not every endpoint is live yet. The Driver app's 11 endpoints are live. The Client app's
+`/config`, `/search`, `/payments/{id}`, `/checkout`, `/me/subscription/checkout`, `/me/wallet/topups`
+and `/distributors/{id}/slots` are PENDING on the backend and return 404 in http mode.
 
 ## Why the app role matters (not a formality)
 

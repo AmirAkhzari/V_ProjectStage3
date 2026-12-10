@@ -399,7 +399,6 @@ export type Staff = {
 };
 
 export type AdminSession = {
-  token: string;
   staff: Staff;
   permissions: Permission[];
 };
