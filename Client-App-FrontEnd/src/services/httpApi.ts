@@ -4,12 +4,38 @@ import { isMarketplaceRequiresPro } from "@/lib/apiError";
 import { MIN_ORDER, PRO_MONTHLY_PRICE, WALLET_MAX, WALLET_MIN } from "@/types";
 import type { ApiError, ApiOk, SlotDay, VisitorApi } from "./api";
 import { apiFetch, readBundle, writeBundle } from "./http";
+import { mockApi } from "./mockApi";
 
 function ok<T>(data: T): ApiOk<T> {
   return { ok: true, data };
 }
 function fail(error: string): ApiError {
   return { ok: false, error };
+}
+
+/**
+ * Customer operations the backend does not serve yet (PENDING in the OpenAPI contract).
+ * Reads fall back to mock data. Writes fail closed: a mock success would look like a paid order.
+ * Flip an entry to true only when its route is live on the backend.
+ */
+const LIVE = {
+  A6: false, // GET /config
+  A15: false, // POST /me/subscription/checkout
+  A19: false, // GET /distributors/{id}/catalog
+  A20: false, // GET /distributors/{id}/slots
+  A21: false, // GET /search
+  A22: false, // GET /deals
+  A23: false, // GET /compare
+  A30: false, // POST /checkout
+  A31: false, // GET /me/orders
+  A32: false, // GET /me/orders/{id}
+  A34: false, // GET /payments/{id}
+  A37: false, // GET /me/wallet
+  A38: false, // POST /me/wallet/topups
+} as const;
+
+function notLiveYet(): never {
+  throw new Error("این قابلیت هنوز در دسترس نیست");
 }
 
 function toAddress(row: Record<string, unknown>): Address {
@@ -260,6 +286,7 @@ export const httpApi: VisitorApi = {
   },
 
   async checkoutSubscription() {
+    if (!LIVE.A15) notLiveYet();
     // A15 makes Idempotency-Key mandatory: the key is the intent's identity, so a retry returns the
     // same payment instead of opening a second one.
     return apiFetch<{ paymentId: string; redirectUrl?: string; amount: number }>("/me/subscription/checkout", {
@@ -278,6 +305,7 @@ export const httpApi: VisitorApi = {
   },
 
   async getConfig() {
+    if (!LIVE.A6) return mockApi.getConfig();
     const row = await apiFetch<{
       minOrder?: number;
       walletMin?: number;
@@ -327,6 +355,7 @@ export const httpApi: VisitorApi = {
   },
 
   async getCatalog(distributorId) {
+    if (!LIVE.A19) return mockApi.getCatalog(distributorId);
     const row = await apiFetch<{ products: Record<string, unknown>[]; categories?: unknown[] }>(`/distributors/${distributorId}/catalog`);
     const products = (row.products ?? []).map(toProduct);
     const fromApi = readCatalogCategories(row.categories);
@@ -338,6 +367,7 @@ export const httpApi: VisitorApi = {
   },
 
   async getDeals(cityId) {
+    if (!LIVE.A22) return mockApi.getDeals(cityId);
     const rows = await apiFetch<Array<{ product: Record<string, unknown>; distributor: Record<string, unknown> }>>(`/deals?cityId=${encodeURIComponent(cityId)}`);
     return rows.map((row) => ({
       product: toProduct(row.product),
@@ -346,6 +376,7 @@ export const httpApi: VisitorApi = {
   },
 
   async getCompare(leftId, rightId) {
+    if (!LIVE.A23) return mockApi.getCompare(leftId, rightId);
     const qs = new URLSearchParams({ left: leftId, right: rightId });
     const rows = await apiFetch<Array<{
       product: Record<string, unknown>;
@@ -371,10 +402,12 @@ export const httpApi: VisitorApi = {
   },
 
   async getSlots(distributorId) {
+    if (!LIVE.A20) return mockApi.getSlots(distributorId);
     return apiFetch<SlotDay[]>(`/distributors/${distributorId}/slots`);
   },
 
   async getProducts() {
+    if (!LIVE.A21) return mockApi.getProducts();
     const me = await apiFetch<{ user: User; defaultAddressId: string | null }>("/me").catch(() => null);
     if (me?.defaultAddressId) {
       const bundle = readBundle();
@@ -386,6 +419,7 @@ export const httpApi: VisitorApi = {
   },
 
   async searchProducts(query, distributorId) {
+    if (!LIVE.A21) return mockApi.searchProducts(query, distributorId);
     const qs = new URLSearchParams({ q: query });
     if (distributorId) qs.set("distributorId", distributorId);
     const rows = await apiFetch<Product[]>(`/search?${qs}`);
@@ -440,11 +474,13 @@ export const httpApi: VisitorApi = {
   },
 
   async getOrders() {
+    if (!LIVE.A31) return mockApi.getOrders();
     const rows = await apiFetch<Record<string, unknown>[]>("/me/orders");
     return rows.map(toOrder);
   },
 
   async getOrder(id) {
+    if (!LIVE.A32) return mockApi.getOrder(id);
     try {
       return toOrder(await apiFetch<Record<string, unknown>>(`/me/orders/${id}`));
     } catch {
@@ -453,6 +489,7 @@ export const httpApi: VisitorApi = {
   },
 
   async getPayment(id) {
+    if (!LIVE.A34) return mockApi.getPayment(id);
     try {
       const row = await apiFetch<{ id: string; amount: number; kind: "order" | "wallet_topup" | "subscription"; orderId?: string }>(`/payments/${id}`);
       return {
@@ -471,9 +508,11 @@ export const httpApi: VisitorApi = {
       return { id: row.paymentId, kind, amount: row.amount };
     }
     if (kind === "wallet") {
+      if (!LIVE.A38) notLiveYet();
       const row = await apiFetch<{ paymentId: string }>("/me/wallet/topups", { method: "POST", json: { amount }, idempotency: true });
       return { id: row.paymentId, kind, amount };
     }
+    if (!LIVE.A30) notLiveYet();
     if (!orderDraft) throw new Error("ORDER_DRAFT");
     const bundle = readBundle();
     const addressId = orderDraft.addressId ?? bundle?.selectedAddressId;
@@ -519,6 +558,7 @@ export const httpApi: VisitorApi = {
   },
 
   async getWallet() {
+    if (!LIVE.A37) return mockApi.getWallet();
     const row = await apiFetch<{
       balance: number;
       transactions: Array<{ id: string; amount: number; createdAt: string; kind: string }>;
