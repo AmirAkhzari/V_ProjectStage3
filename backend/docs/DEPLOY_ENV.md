@@ -430,9 +430,16 @@ Same rules as the admin app, one Vercel project each:
   its own host. The Driver app with `VITE_API_MODE=http` and no base fails at load.
 - Add the client origin and the driver origin to `CORS_ALLOWED_ORIGINS`.
 
-Not every endpoint is live yet. The Driver app's 11 endpoints are live. The Client app's
-`/config`, `/search`, `/payments/{id}`, `/checkout`, `/me/subscription/checkout`, `/me/wallet/topups`
-and `/distributors/{id}/slots` are PENDING on the backend and return 404 in http mode.
+Not every endpoint is live yet. The Driver app's 11 endpoints are live. Thirteen Client operations
+are PENDING on the backend (`src/services/httpApi.ts`, the `LIVE` table, all `false`):
+
+- Reads fall back to mock data in http mode: `/config`, `/me/wallet`, `/distributors/{id}/catalog`,
+  `/distributors/{id}/slots`, `/search`, `/deals`, `/compare`, `/me/orders`, `/me/orders/{id}`,
+  `/payments/{id}`.
+- Writes fail closed with a "not available yet" message and never return mock data: `/checkout`,
+  `/me/wallet/topups`, `/me/subscription/checkout`.
+
+Flip a `LIVE` entry to `true` only when that route is live on the backend.
 
 ## Why the app role matters (not a formality)
 
