@@ -38,8 +38,23 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
       try {
         entitlement = await membership.getEntitlement(pool, tenant);
       } catch (error) {
+        const pgCode =
+          !(error instanceof AppError) &&
+          typeof error === 'object' &&
+          error !== null &&
+          'code' in error &&
+          typeof (error as { code?: unknown }).code === 'string'
+            ? (error as { code: string }).code
+            : undefined;
+        const errName = error instanceof Error ? error.name : 'UnknownError';
         request.log.warn(
-          { operationId: 'A6', sub: request.subject?.sub, outcome: 'unavailable' },
+          {
+            operationId: 'A6',
+            sub: request.subject?.sub,
+            outcome: 'unavailable',
+            errName,
+            ...(pgCode ? { pgCode } : {}),
+          },
           'app_config',
         );
         if (error instanceof AppError && error.statusCode === 503) {
@@ -76,7 +91,9 @@ export const appConfigRoutes: FastifyPluginAsync = async (app) => {
         cities: [...APP_CONFIG_STATIC_DEFAULTS.cities],
         categories: [...APP_CONFIG_STATIC_DEFAULTS.categories],
         banners: [...APP_CONFIG_STATIC_DEFAULTS.banners],
-        entitlement,
+        plan: entitlement.plan,
+        primaryDistributorId: entitlement.primaryDistributorId,
+        subscriptionExpiresAt: entitlement.subscriptionExpiresAt,
       };
     },
   );

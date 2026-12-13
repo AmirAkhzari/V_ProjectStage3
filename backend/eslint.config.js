@@ -100,11 +100,12 @@ export default defineConfig(
         // Composition root for the route registry: the only src/http file that may read
         // module-owned rows (same role as app.ts for plugins).
         { pattern: 'src/http/routeRegistry.ts', category: 'route-registry' },
+        { pattern: 'src/http/appConfig.routes.ts', category: 'composite-route' },
         { pattern: 'src/main.ts', category: 'bootstrap' },
         { pattern: 'src/worker.ts', category: 'bootstrap' },
         { pattern: 'src/modules/register.ts', category: 'module-register' },
-        { pattern: 'src/modules/*/api.ts', category: 'module-public' },
-        { pattern: 'src/modules/*/events.ts', category: 'module-public' },
+        { pattern: 'src/modules/*/api.ts', category: 'module-api' },
+        { pattern: 'src/modules/*/events.ts', category: 'module-events' },
       ],
     },
     rules: {
@@ -126,20 +127,28 @@ export default defineConfig(
               allow: { to: { element: { type: ['http', 'platform', 'module'] } } },
             },
             {
-              from: { element: { type: 'http' } },
+              from: { file: { categories: 'composite-route' } },
               allow: {
                 to: [
                   { element: { type: ['http', 'platform'] } },
-                  { file: { categories: 'module-public' } },
+                  { file: { categories: 'module-api' } },
                 ],
               },
+            },
+            {
+              from: { element: { type: 'http' } },
+              allow: { to: { element: { type: ['http', 'platform'] } } },
             },
             {
               from: { file: { categories: 'bootstrap' } },
               allow: {
                 to: [
                   { element: { type: ['http', 'platform', 'module'] } },
-                  { file: { categories: ['bootstrap', 'module-register', 'module-public'] } },
+                  {
+                    file: {
+                      categories: ['bootstrap', 'module-register', 'module-api', 'module-events'],
+                    },
+                  },
                 ],
               },
             },
@@ -153,7 +162,7 @@ export default defineConfig(
             },
             {
               from: { element: { type: 'module' } },
-              allow: { to: { file: { categories: 'module-public' } } },
+              allow: { to: { file: { categories: ['module-api', 'module-events'] } } },
             },
             {
               from: { element: { type: 'module' } },

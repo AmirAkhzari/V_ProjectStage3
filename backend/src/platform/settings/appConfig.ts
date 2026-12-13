@@ -23,18 +23,21 @@ const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
 
 /**
  * Safe URL validator for public config media/links: permits only `https://` URLs
- * or relative app paths starting with `/` (excluding protocol-relative `//`),
- * rejecting `javascript:`, `data:`, `http:`, whitespace-padded schemes, and control chars.
+ * (without credentials, backslashes, or encoded backslashes) or relative app paths
+ * starting with `/` (excluding `//`, backslashes, `%5C`), rejecting `javascript:`,
+ * `data:`, `http:`, whitespace-padded schemes, and control chars.
  */
 export function isSafeAppUrl(value: string): boolean {
   if (value.length === 0 || value.length > 2048) return false;
   if (value !== value.trim() || CONTROL_CHARS.test(value)) return false;
+  if (value.includes('\\') || /%5c/i.test(value)) return false;
   if (value.startsWith('/')) {
     return !value.startsWith('//');
   }
   try {
     const parsed = new URL(value);
-    return parsed.protocol === 'https:';
+    if (parsed.protocol !== 'https:') return false;
+    return parsed.username === '' && parsed.password === '';
   } catch {
     return false;
   }
@@ -75,14 +78,6 @@ export const configBannerSchema = z
   })
   .strict();
 
-export const appConfigEntitlementSchema = z
-  .object({
-    plan: z.enum(['free', 'pro']),
-    primaryDistributorId: z.uuid().nullable(),
-    subscriptionExpiresAt: z.string().nullable(),
-  })
-  .strict();
-
 /** Closed `.strict()` response schema for A6 (`GET /v1/app/config`). */
 export const appConfigResponseSchema = z
   .object({
@@ -93,7 +88,9 @@ export const appConfigResponseSchema = z
     cities: z.array(configCitySchema),
     categories: z.array(configCategorySchema),
     banners: z.array(configBannerSchema),
-    entitlement: appConfigEntitlementSchema,
+    plan: z.enum(['free', 'pro']),
+    primaryDistributorId: z.uuid().nullable(),
+    subscriptionExpiresAt: z.string().nullable(),
   })
   .strict();
 
