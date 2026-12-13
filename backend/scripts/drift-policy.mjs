@@ -41,6 +41,9 @@ export const ALLOWED_TABLES = new Set([
   'delivery.assignments',
   // C9/C10: the driver's notification feed.
   'notification.driver_notifications',
+  // A19 (PR-A): catalog categories and published distributor product offers.
+  'catalog.categories',
+  'catalog.distributor_products',
 ]);
 
 const TABLE_KIND = '(?:(?:GLOBAL|LOCAL)\\s+)?(?:TEMP(?:ORARY)?\\s+|UNLOGGED\\s+)?';

@@ -1,5 +1,7 @@
 {
   "policies": [
+    "catalog|categories|categories_shopkeeper_read|PERMISSIVE|public|SELECT|((current_setting('app.shopkeeper_id'::text, true) IS NOT NULL) AND (current_setting('app.shopkeeper_id'::text, true) IS DISTINCT FROM ''::text))|",
+    "catalog|distributor_products|distributor_products_shopkeeper_read|PERMISSIVE|public|SELECT|((is_published = true) AND (current_setting('app.shopkeeper_id'::text, true) IS NOT NULL) AND (current_setting('app.shopkeeper_id'::text, true) IS DISTINCT FROM ''::text) AND ((COALESCE(current_setting('app.catalog_scope'::text, true), 'none'::text) = 'all'::text) OR ((COALESCE(current_setting('app.catalog_scope'::text, true), 'none'::text) = 'primary'::text) AND (NOT (current_setting('app.primary_distributor_id'::text, true) IS DISTINCT FROM (distributor_id)::text)))))|",
     "customers|addresses|addresses_tenant|PERMISSIVE|public|ALL|((current_setting('app.is_platform'::text, true) = 'true'::text) OR (shopkeeper_id = (NULLIF(current_setting('app.shopkeeper_id'::text, true), ''::text))::uuid))|((current_setting('app.is_platform'::text, true) = 'true'::text) OR (shopkeeper_id = (NULLIF(current_setting('app.shopkeeper_id'::text, true), ''::text))::uuid))",
     "customers|shopkeepers|shopkeepers_staff_read|PERMISSIVE|public|SELECT|((current_setting('app.is_platform'::text, true) = 'true'::text) OR ((current_setting('app.subject_type'::text, true) = 'staff'::text) AND (primary_distributor_id IS NOT NULL) AND (primary_distributor_id = (NULLIF(current_setting('app.distributor_id'::text, true), ''::text))::uuid)))|",
     "customers|shopkeepers|shopkeepers_staff_update|PERMISSIVE|public|UPDATE|((current_setting('app.is_platform'::text, true) = 'true'::text) OR ((current_setting('app.subject_type'::text, true) = 'staff'::text) AND (primary_distributor_id IS NOT NULL) AND (primary_distributor_id = (NULLIF(current_setting('app.distributor_id'::text, true), ''::text))::uuid)))|((current_setting('app.is_platform'::text, true) = 'true'::text) OR ((current_setting('app.subject_type'::text, true) = 'staff'::text) AND (primary_distributor_id IS NOT NULL) AND (primary_distributor_id = (NULLIF(current_setting('app.distributor_id'::text, true), ''::text))::uuid)))",
@@ -39,6 +41,8 @@
     "tenancy|distributors|distributors_write|PERMISSIVE|public|INSERT||(current_setting('app.is_platform'::text, true) = 'true'::text)"
   ],
   "tableGrants": [
+    "catalog|categories|vproject_app|SELECT",
+    "catalog|distributor_products|vproject_app|SELECT",
     "customers|addresses|vproject_app|INSERT,SELECT",
     "customers|shopkeepers|vproject_app|INSERT,SELECT",
     "customers|shops|vproject_app|SELECT",
@@ -119,6 +123,8 @@
     "customers|shopkeepers_guard_self_write|false|vproject_migrator|search_path=pg_catalog, customers, pg_temp|f|672f894721781825ffba677336af584a|\nDECLARE\n  -- Read once, so every condition below is a non-NULL boolean (Finding B: an unset GUC used to\n  -- make `NOT (NULL AND ...)` NULL, which skipped the check and let a raw app connection write).\n  v_subject text := COALESCE(current_setting('app.subject_type', true), '');\n  v_platform text := COALESCE(current_setting('app.is_platform', true), '');\nBEGIN\n  -- The migrator, the test owner and any other role keep their existing behaviour.\n  IF current_user <> 'vproject_app' THEN\n    RETURN NEW;\n  END IF;\n  -- B35/B36 and the platform scope are the operational writers.\n  IF v_platform = 'true' OR v_subject = 'staff' THEN\n    RETURN NEW;\n  END IF;\n  IF NEW.status IS DISTINCT FROM OLD.status THEN\n    RAISE EXCEPTION 'shopkeeper status is not writable in shop context'\n      USING ERRCODE = '42501';\n  END IF;\n  -- A16 may make the one-time choice from NULL, but may never move a chosen shop. Written\n  -- positively: an unset or empty subject GUC is '' and falls through to the denial (fail closed).\n  IF NEW.primary_distributor_id IS DISTINCT FROM OLD.primary_distributor_id THEN\n    IF v_subject = 'shopkeeper'\n       AND OLD.primary_distributor_id IS NULL\n       AND NEW.primary_distributor_id IS NOT NULL THEN\n      RETURN NEW;\n    END IF;\n    RAISE EXCEPTION 'shopkeeper primary distributor is not writable in shop context'\n      USING ERRCODE = '42501';\n  END IF;\n  RETURN NEW;\nEND;\n"
   ],
   "rls": [
+    "catalog|categories|true|true",
+    "catalog|distributor_products|true|true",
     "customers|addresses|true|true",
     "customers|shopkeepers|true|true",
     "customers|shops|true|true",
