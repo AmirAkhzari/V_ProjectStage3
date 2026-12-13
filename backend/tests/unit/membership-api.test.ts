@@ -15,8 +15,8 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe('membership public API surface', () => {
-  it('exposes only monthlyPrice', () => {
-    expect(Object.keys(createMembershipApi())).toEqual(['monthlyPrice']);
+  it('exposes only monthlyPrice and getEntitlement', () => {
+    expect(Object.keys(createMembershipApi())).toEqual(['monthlyPrice', 'getEntitlement']);
   });
 
   it('keeps activatePeriod out of every module except its own application file', () => {

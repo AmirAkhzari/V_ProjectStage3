@@ -40,6 +40,8 @@ export interface RouteGroupSpec {
   subject: SubjectType;
   /** Group-level fresh/PG check. Per-route default-deny is `SENSITIVE_OPERATION_IDS`. */
   sensitive?: boolean;
+  /** Composition-layer routes mounted inside the group alongside module routes. */
+  compositeRoutes?: readonly FastifyPluginAsync[];
 }
 
 function requestPathOf(request: FastifyRequest): string {
@@ -52,6 +54,7 @@ function requestPathOf(request: FastifyRequest): string {
  * op is covered by Fastify copying the GET operationId.
  */
 const NO_STORE_OPERATION_IDS: ReadonlySet<string> = new Set([
+  'A6',
   'A7',
   'A8',
   'A9',
@@ -108,7 +111,10 @@ export function createRouteGroup(spec: RouteGroupSpec): FastifyPluginAsync<Route
     group.addHook('onRequest', async function noStorePrivateRoutes(request, reply) {
       const operationId = routeOperationId(request);
       if (operationId !== undefined && NO_STORE_OPERATION_IDS.has(operationId)) {
-        void reply.header('cache-control', 'no-store');
+        void reply.header('cache-control', operationId === 'A6' ? 'private, no-store' : 'no-store');
+        if (operationId === 'A6') {
+          void reply.header('x-content-type-options', 'nosniff');
+        }
       }
     });
     group.addHook('onRequest', async function skipPublicThenGuard(request, reply) {
@@ -162,6 +168,9 @@ export function createRouteGroup(spec: RouteGroupSpec): FastifyPluginAsync<Route
     for (const mod of modules) {
       const routes = mod.routes[spec.group];
       if (routes) await group.register(routes);
+    }
+    for (const composite of spec.compositeRoutes ?? []) {
+      await group.register(composite);
     }
     if (extraRoutes) await group.register(extraRoutes);
 
