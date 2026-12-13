@@ -40,7 +40,9 @@ describe('checkMigrationSql', () => {
     expect(ALLOWED_TABLES.has('payment.payments')).toBe(true);
     expect(ALLOWED_TABLES.has('notification.driver_notifications')).toBe(true);
     expect(ALLOWED_TABLES.has('delivery.assignments')).toBe(true);
-    expect(ALLOWED_TABLES.size).toBe(21);
+    expect(ALLOWED_TABLES.has('catalog.categories')).toBe(true);
+    expect(ALLOWED_TABLES.has('catalog.distributor_products')).toBe(true);
+    expect(ALLOWED_TABLES.size).toBe(23);
   });
 
   it('rejects a domain CREATE TABLE', () => {

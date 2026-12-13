@@ -452,3 +452,25 @@ describe('0031_b9_b10_b61_b67_b81_drivers_delivery.sql', () => {
     );
   });
 });
+
+describe('0032_p2_a19_catalog.sql', () => {
+  const sql = readFileSync(join(dbDir, 'migrations/0032_p2_a19_catalog.sql'), 'utf8');
+  const outsideRoleGuard = sql.replace(/DO \$(\w+)\$[\s\S]*?\$\1\$;/g, '');
+
+  it('guards role references so role-less db:migrate still applies', () => {
+    expect(sql).toMatch(/IF EXISTS \(SELECT 1 FROM pg_roles WHERE rolname = 'vproject_migrator'\)/);
+    expect(sql).toMatch(/IF EXISTS \(SELECT 1 FROM pg_roles WHERE rolname = 'vproject_app'\)/);
+    expect(outsideRoleGuard).not.toMatch(/vproject_/);
+  });
+
+  it('enables and forces RLS, grants SELECT only to vproject_app, and revokes PUBLIC', () => {
+    expect(sql).toMatch(/ALTER TABLE catalog\.categories ENABLE ROW LEVEL SECURITY/);
+    expect(sql).toMatch(/ALTER TABLE catalog\.categories FORCE ROW LEVEL SECURITY/);
+    expect(sql).toMatch(/ALTER TABLE catalog\.distributor_products ENABLE ROW LEVEL SECURITY/);
+    expect(sql).toMatch(/ALTER TABLE catalog\.distributor_products FORCE ROW LEVEL SECURITY/);
+    expect(sql).toMatch(/GRANT SELECT ON TABLE[\s\S]*catalog\.categories[\s\S]*TO vproject_app/);
+    expect(sql).not.toMatch(/GRANT [^;]*\b(INSERT|UPDATE|DELETE|TRUNCATE)\b[^;]*TO vproject_app/);
+    expect(sql).toMatch(/REVOKE ALL ON TABLE catalog\.categories FROM PUBLIC/);
+    expect(sql).toMatch(/REVOKE ALL ON TABLE catalog\.distributor_products FROM PUBLIC/);
+  });
+});
