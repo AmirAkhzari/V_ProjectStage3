@@ -67,6 +67,7 @@ const NO_STORE_OPERATION_IDS: ReadonlySet<string> = new Set([
   'A16',
   'A17',
   'A18',
+  'A19',
   'A34',
   'C4',
   'C5',
@@ -111,8 +112,11 @@ export function createRouteGroup(spec: RouteGroupSpec): FastifyPluginAsync<Route
     group.addHook('onRequest', async function noStorePrivateRoutes(request, reply) {
       const operationId = routeOperationId(request);
       if (operationId !== undefined && NO_STORE_OPERATION_IDS.has(operationId)) {
-        void reply.header('cache-control', operationId === 'A6' ? 'private, no-store' : 'no-store');
-        if (operationId === 'A6') {
+        void reply.header(
+          'cache-control',
+          operationId === 'A6' || operationId === 'A19' ? 'private, no-store' : 'no-store',
+        );
+        if (operationId === 'A6' || operationId === 'A19') {
           void reply.header('x-content-type-options', 'nosniff');
         }
       }
