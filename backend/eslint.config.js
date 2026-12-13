@@ -127,7 +127,12 @@ export default defineConfig(
             },
             {
               from: { element: { type: 'http' } },
-              allow: { to: { element: { type: ['http', 'platform'] } } },
+              allow: {
+                to: [
+                  { element: { type: ['http', 'platform'] } },
+                  { file: { categories: 'module-public' } },
+                ],
+              },
             },
             {
               from: { file: { categories: 'bootstrap' } },
