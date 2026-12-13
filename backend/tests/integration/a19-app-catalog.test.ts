@@ -12,7 +12,7 @@ import {
 } from '../helpers/containers.js';
 
 const uuid = (prefix: string, tail: string) => `${prefix}-0000-4000-8000-0000000000${tail}`;
-const [DIST_1, DIST_2, DIST_OFF, DIST_EMPTY, DIST_UNKNOWN] = ['01', '02', '03', '04', 'ff'].map(
+const [DIST_1, DIST_2, DIST_OFF, DIST_EMPTY, DIST_UNKNOWN] = ['01', 'b2', '03', '04', 'ff'].map(
   (t) => uuid('01000000', t),
 ) as [string, string, string, string, string];
 const [SHOP_A, SHOP_B, SHOP_NULL, SHOP_D, SHOP_PRO, SHOP_LAPSED, SHOP_MISSING] = [
@@ -203,6 +203,9 @@ describe('A19 GET /v1/app/distributors/{id}/catalog', () => {
       available: true,
     });
     for (const p of body.products) expect(Object.hasOwn(p, 'lastOrder')).toBe(false);
+    const upper = await getCatalog('tok-a', DIST_2.toUpperCase());
+    expectRes(upper, 200);
+    expect(upper.body).toBe(res.body);
   });
 
   it('returns 403 MARKETPLACE_REQUIRES_PRO for Free on non-primary, unknown, inactive, or null primary', async () => {

@@ -15,7 +15,7 @@ import type { CatalogOfferRow } from '../../src/modules/catalog/infra/repositori
 import { appCatalogResponseSchema } from '../../src/modules/catalog/http/app.routes.js';
 
 const [DIST_1, DIST_2, SHOP_ID, OFFER_1, OFFER_2] = [
-  '01000000-0000-4000-8000-000000000001',
+  'a1b2c3d4-0000-4000-8000-000000000001',
   '01000000-0000-4000-8000-000000000002',
   '02000000-0000-4000-8000-00000000000a',
   '03000000-0000-4000-8000-000000000001',
