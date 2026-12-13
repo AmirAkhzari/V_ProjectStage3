@@ -58,6 +58,7 @@ CREATE POLICY distributor_products_shopkeeper_read ON catalog.distributor_produc
   FOR SELECT
   USING (
     is_published = true
+    AND EXISTS (SELECT 1 FROM tenancy.distributors d WHERE d.id = distributor_id AND d.status = 'active')
     AND current_setting('app.shopkeeper_id', true) IS DISTINCT FROM NULL
     AND current_setting('app.shopkeeper_id', true) IS DISTINCT FROM ''
     AND (
