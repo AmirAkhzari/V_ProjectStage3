@@ -474,3 +474,26 @@ describe('0032_p2_a19_catalog.sql', () => {
     expect(sql).toMatch(/REVOKE ALL ON TABLE catalog\.distributor_products FROM PUBLIC/);
   });
 });
+
+describe('0033_p3_a31_orders_owner_read.sql', () => {
+  const sql = readFileSync(join(dbDir, 'migrations/0033_p3_a31_orders_owner_read.sql'), 'utf8');
+
+  it('adds shopkeeper_id, snapshots, awaiting_payment check, and SELECT-only text-compare RLS without widening grants or orders_tenant', () => {
+    expect(sql).toMatch(
+      /ADD COLUMN "shopkeeper_id" uuid NULL REFERENCES "customers"\."shopkeepers"\("id"\)/,
+    );
+    expect(sql).toMatch(/ADD CONSTRAINT "orders_total_consistency_check"/);
+    expect(sql).toMatch(
+      /'awaiting_payment', 'pending', 'confirmed', 'packing', 'shipped', 'delivered', 'cancelled'/,
+    );
+    expect(sql).toMatch(
+      /CREATE POLICY orders_shopkeeper_read ON "ordering"\."orders"\s+FOR SELECT/,
+    );
+    expect(sql).toMatch(
+      /CREATE POLICY order_items_shopkeeper_read ON "ordering"\."order_items"\s+FOR SELECT/,
+    );
+    expect(sql).not.toMatch(/current_setting\([^)]+\)::uuid/i);
+    expect(sql).not.toMatch(/\b(GRANT|orders_tenant|order_items_tenant)\b/i);
+    expect(sql).not.toMatch(/vproject_/);
+  });
+});
