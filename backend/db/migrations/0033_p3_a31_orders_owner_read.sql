@@ -1,4 +1,4 @@
--- A31/A32 PR-A: add shopkeeper ownership, money/snapshot columns, awaiting_payment status,
+-- A31/A32 PR-A: add shopkeeper ownership, price/snapshot columns, awaiting_payment status,
 -- and fail-closed SELECT-only shopkeeper RLS to ordering.orders and ordering.order_items.
 
 ALTER TABLE "ordering"."orders"

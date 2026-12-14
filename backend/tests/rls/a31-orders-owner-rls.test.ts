@@ -222,4 +222,26 @@ describe('A31/A32 ordering owner schema + SELECT RLS (PG16)', () => {
       expect(p.qual).not.toMatch(/current_setting\([^)]+\)::uuid/i);
     }
   });
+
+  it('hides NULL-owner rows on a fresh connection where app.shopkeeper_id was never set (returns SQL NULL)', async () => {
+    const fresh = new pg.Client({ connectionString: deps.appUrl });
+    await fresh.connect();
+    try {
+      const guc = await fresh.query<{ s: string | null }>(
+        "SELECT current_setting('app.shopkeeper_id', true) AS s",
+      );
+      expect(guc.rows[0]?.s).toBeNull();
+      expect((await fresh.query('SELECT id FROM ordering.orders')).rows).toEqual([]);
+      expect((await fresh.query('SELECT id FROM ordering.order_items')).rows).toEqual([]);
+    } finally {
+      await fresh.end();
+    }
+  });
+
+  it('exposes 0 extra orders/order_items rows under driver context (app.shopkeeper_id unset)', async () => {
+    expect(await readAs({ subjectType: 'driver', driverId: uid('77777777', '01') })).toEqual({
+      orders: [],
+      items: [],
+    });
+  });
 });
