@@ -150,6 +150,12 @@ describe('A31/A32 ordering owner schema + SELECT RLS (PG16)', () => {
       orders: [O_S1_D1, O_S2_D1, O_NULL_D1],
       items: [I_S1_D1, I_S2_D1, I_NULL_D1],
     });
+    expect(
+      await readAs({ subjectType: 'driver', driverId: uid('77777777', '01'), distributorId: D1 }),
+    ).toEqual({
+      orders: [O_S1_D1, O_S2_D1, O_NULL_D1],
+      items: [I_S1_D1, I_S2_D1, I_NULL_D1],
+    });
   });
 
   it('denies INSERT/UPDATE/DELETE/TRUNCATE as vproject_app under shopkeeper context and enforces constraints', async () => {
