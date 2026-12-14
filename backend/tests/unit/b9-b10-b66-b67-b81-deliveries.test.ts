@@ -656,4 +656,14 @@ describe('B9 POST /v1/admin/orders/{id}/transition', () => {
       },
     );
   });
+
+  it('rejects transitions from awaiting_payment with 409 INVALID_TRANSITION (A31 PR-A)', async () => {
+    await withApp({ orderStatus: 'awaiting_payment', assignment: null }, async ({ call }) => {
+      for (const body of [{ status: 'confirmed' }, { status: 'cancelled', note: 'عدم پرداخت' }]) {
+        const res = await call('POST', `/v1/admin/orders/${ORDER_ID}/transition`, { body });
+        expect(res.statusCode).toBe(409);
+        expect(res.json()).toMatchObject({ error: { code: 'INVALID_TRANSITION' } });
+      }
+    });
+  });
 });
