@@ -47,6 +47,7 @@ declare module 'fastify' {
     otpAuth?: OtpAuthRuntime;
     appDb?: pg.Pool;
     deliveryIdempotency?: IdempotencyStore;
+    appOrderTxProbe?: (client: pg.PoolClient) => Promise<void>;
   }
 }
 
@@ -72,13 +73,21 @@ export interface BuildAppOptions {
   testRegistryRows?: readonly RouteRegistryRow[];
   /** Test-only route capture for the contract coverage check. */
   onRoute?: (route: OnRoutePayload) => void;
+  /** Test-only probe inside the A31 handler transaction. Refused in production. */
+  appOrderTxProbe?: (client: pg.PoolClient) => Promise<void>;
 }
 
 export async function buildApp(options: BuildAppOptions) {
   // Test-only surface must never reach a production build (P6-8 cheap low).
   if (options.config.NODE_ENV === 'production') {
     const leaked = (
-      ['adminTestRoutes', 'driverTestRoutes', 'testRegistryRows', 'onRoute'] as const
+      [
+        'adminTestRoutes',
+        'driverTestRoutes',
+        'testRegistryRows',
+        'onRoute',
+        'appOrderTxProbe',
+      ] as const
     ).filter((key) => options[key] !== undefined);
     if (leaked.length > 0) {
       throw new Error(`buildApp refused test-only options in production: ${leaked.join(', ')}`);
@@ -117,6 +126,7 @@ export async function buildApp(options: BuildAppOptions) {
   if (options.otpAuth) app.decorate('otpAuth', options.otpAuth);
   if (options.appDb) app.decorate('appDb', options.appDb);
   if (options.deliveryIdempotency) app.decorate('deliveryIdempotency', options.deliveryIdempotency);
+  if (options.appOrderTxProbe) app.decorate('appOrderTxProbe', options.appOrderTxProbe);
 
   const routeRegistry = buildRouteRegistry(options.testRegistryRows ?? []);
 
