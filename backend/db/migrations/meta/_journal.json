@@ -239,6 +239,13 @@
       "when": 1796000000000,
       "tag": "0033_p3_a31_orders_owner_read",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796100000000,
+      "tag": "0034_p3_a37_wallet_read",
+      "breakpoints": true
     }
   ]
 }
