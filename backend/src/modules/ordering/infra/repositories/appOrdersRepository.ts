@@ -73,3 +73,21 @@ export async function listShopkeeperOrderItems(
   );
   return rows;
 }
+
+export async function findShopkeeperOrderById(
+  client: pg.PoolClient,
+  shopkeeperId: string,
+  orderId: string,
+): Promise<ShopkeeperOrderRow | null> {
+  // Explicit column list (A-50-3); explicit owner WHERE + RLS (C-A31-2, C-A31-3).
+  const { rows } = await client.query<ShopkeeperOrderRow>(
+    `SELECT o.id::text AS id, o.number, o.status, o.created_at, o.delivery_date::text AS delivery_date,
+            o.delivery_slot, o.subtotal, o.discount, o.delivery_fee, o.total,
+            o.distributor_id::text AS distributor_id, o.distributor_name, o.address_label
+     FROM ordering.orders o
+     WHERE o.id = $2 AND o.shopkeeper_id = $1 AND o.shopkeeper_id IS NOT NULL
+     LIMIT 1`,
+    [shopkeeperId, orderId],
+  );
+  return rows[0] ?? null;
+}

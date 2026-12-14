@@ -85,9 +85,11 @@ export async function withTenant<T>(
     await client.query('ROLLBACK').catch(() => {});
     // A timed-out read is transient and must not surface as a 500 or hold the pool.
     if (isTimeoutError(error)) {
-      throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
+      const err = new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
         retryAfter: 5,
       });
+      Object.defineProperty(err, 'cause', { value: error, enumerable: false });
+      throw err;
     }
     throw error;
   } finally {
