@@ -36,7 +36,6 @@ describe('AUTH-DM-01 demo endpoints in production', () => {
       { driverTestRoutes: async () => undefined },
       { testRegistryRows: [] },
       { onRoute: () => undefined },
-      { appOrderTxProbe: async () => undefined },
     ];
     for (const extra of testOnly) {
       const options = {

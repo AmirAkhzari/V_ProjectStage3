@@ -19,6 +19,11 @@ import {
 import { createRedis } from '../../src/platform/redis.js';
 import { testConfig } from '../helpers/config.js';
 import {
+  assertShopkeeperGucsClean,
+  createRecordingPool,
+  type RecordingPool,
+} from '../helpers/recordingPool.js';
+import {
   attachPgTeardownGuard,
   startPostgresWithRoles,
   startRedis,
@@ -62,7 +67,7 @@ describe('A31 GET /v1/app/me/orders (PG16 + Redis + EdDSA)', () => {
   let key: Ed25519SigningKey;
   let jwt: EddsaAccessTokenService;
   let app: App;
-  let observedDistGuc: string | null = 'UNSET_PROBE';
+  let recPool: RecordingPool;
   const tok: Record<string, string> = {};
   let staffSid = '';
   let driverSid = '';
@@ -194,19 +199,13 @@ describe('A31 GET /v1/app/me/orders (PG16 + Redis + EdDSA)', () => {
       DATABASE_URL_APP: pgRoles.appUrl,
       REDIS_URL: redisBox.getConnectionUrl(),
     });
-    const appOrderTxProbe = async (c: pg.PoolClient) => {
-      const r = await c.query<{ d: string | null }>(
-        "SELECT current_setting('app.distributor_id', true) AS d",
-      );
-      observedDistGuc = r.rows[0]?.d ?? null;
-    };
+    recPool = createRecordingPool(appPool);
     app = await buildApp({
       config,
       healthChecks: [],
       verifier: jwt,
       sessionAuthority: authority,
-      appDb: appPool,
-      appOrderTxProbe,
+      appDb: recPool,
     });
   }, 180_000);
 
@@ -217,6 +216,7 @@ describe('A31 GET /v1/app/me/orders (PG16 + Redis + EdDSA)', () => {
   });
 
   it('returns caller-only bare array ordered newest first with tie-break, all 7 clientStatus values, snapshots, and safe items', async () => {
+    recPool.resetRecords();
     const res = await hit(app, tok['s1']);
     expect(res.statusCode, res.body).toBe(200);
     expectHeaders(res.headers);
@@ -227,7 +227,7 @@ describe('A31 GET /v1/app/me/orders (PG16 + Redis + EdDSA)', () => {
     expect(list).toHaveLength(7);
     expect(list.map((o) => o['id']).slice(0, 2)).toEqual([TIE_HI, TIE_LO]);
     expect(list.map((o) => o['distributorName'])).toContain('پخش بسته');
-    expect(observedDistGuc === null || observedDistGuc === '').toBe(true);
+    assertShopkeeperGucsClean(recPool);
     const bySt = Object.fromEntries(list.map((o) => [o['status'], o['clientStatus']]));
     expect(ORDER_STATUSES.map((s) => bySt[s])).toEqual([
       'current',

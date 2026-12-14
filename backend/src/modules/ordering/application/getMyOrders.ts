@@ -96,13 +96,11 @@ export function mapOrderRows(
 export async function getMyOrders(
   pool: pg.Pool,
   tenant: TenantContext,
-  txProbe?: (client: pg.PoolClient) => Promise<void>,
 ): Promise<GetMyOrdersResult> {
   const shopkeeperId = tenant.shopkeeperId;
   if (!shopkeeperId) throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
 
   return withTenant(pool, tenant, async ({ client }) => {
-    if (txProbe) await txProbe(client);
     if ((await findActiveShopkeeperStatus(client, shopkeeperId)) !== 'active') {
       throw new AppError('NOT_FOUND', 404, 'Resource not found');
     }

@@ -1,8 +1,9 @@
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { AppError } from '../../../platform/http/errors.js';
-import { getMyOrders, type GetMyOrdersResult } from '../application/getMyOrders.js';
+import { getMyOrder, readOrderId } from '../application/getMyOrder.js';
+import { getMyOrders, type AppOrder, type GetMyOrdersResult } from '../application/getMyOrders.js';
 import { CLIENT_ORDER_STATUSES, ORDER_STATUSES } from '../domain/orderStatus.js';
 
 export const appOrderItemSchema = z
@@ -38,6 +39,38 @@ export const appOrderSchema = z
 
 export const appOrdersResponseSchema = z.array(appOrderSchema);
 
+function handleOrdersDbError(
+  request: FastifyRequest,
+  operationId: 'A31' | 'A32',
+  sub: string | undefined,
+  error: unknown,
+  extra: Record<string, unknown>,
+): never {
+  const noun = operationId === 'A31' ? 'orders' : 'order';
+  if (error instanceof AppError && error.statusCode !== 503) {
+    const outcome = error.statusCode === 404 ? 'not_found' : 'error';
+    request.log.info(
+      { operationId, sub, outcome, ...extra },
+      `${operationId} ${noun} read rejected`,
+    );
+    throw error;
+  }
+  const src = error instanceof AppError ? (error as Error).cause : error;
+  const rawCode =
+    typeof src === 'object' && src !== null && 'code' in src
+      ? (src as { code?: unknown }).code
+      : undefined;
+  const pgCode = typeof rawCode === 'string' ? rawCode : undefined;
+  const errName = error instanceof Error ? error.name : 'UnknownError';
+  request.log.warn(
+    { operationId, sub, outcome: 'unavailable', ...extra, errName, ...(pgCode ? { pgCode } : {}) },
+    `${operationId} ${noun} read unavailable`,
+  );
+  throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
+    retryAfter: 5,
+  });
+}
+
 export const appRoutes: FastifyPluginAsync = async (app) => {
   const typed = app.withTypeProvider<ZodTypeProvider>();
 
@@ -67,38 +100,11 @@ export const appRoutes: FastifyPluginAsync = async (app) => {
         });
       }
 
-      const probe = app.nodeEnv !== 'production' ? app.appOrderTxProbe : undefined;
       let result: GetMyOrdersResult;
       try {
-        result = await getMyOrders(pool, tenant, probe);
+        result = await getMyOrders(pool, tenant);
       } catch (error) {
-        if (error instanceof AppError && error.statusCode !== 503) {
-          const outcome = error.statusCode === 404 ? 'not_found' : 'error';
-          request.log.info(
-            { operationId: 'A31', sub, outcome, count: 0 },
-            'A31 orders read rejected',
-          );
-          throw error;
-        }
-        const rawCode =
-          typeof error === 'object' && error !== null && 'code' in error
-            ? (error as { code?: unknown }).code
-            : undefined;
-        const pgCode =
-          !(error instanceof AppError) && typeof rawCode === 'string' ? rawCode : undefined;
-        const errName = error instanceof Error ? error.name : 'UnknownError';
-        const errLog = {
-          operationId: 'A31',
-          sub,
-          outcome: 'unavailable',
-          count: 0,
-          errName,
-          ...(pgCode ? { pgCode } : {}),
-        };
-        request.log.warn(errLog, 'A31 orders read unavailable');
-        throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
-          retryAfter: 5,
-        });
+        handleOrdersDbError(request, 'A31', sub, error, { count: 0 });
       }
 
       const okLog = {
@@ -110,6 +116,53 @@ export const appRoutes: FastifyPluginAsync = async (app) => {
       };
       request.log.info(okLog, 'A31 orders read');
       return reply.code(200).send(result.orders);
+    },
+  );
+
+  typed.get<{ Params: { id: string } }>(
+    '/me/orders/:id',
+    {
+      schema: {
+        operationId: 'A32',
+        response: { 200: appOrderSchema },
+      },
+    },
+    async (request, reply) => {
+      const tenant = request.tenant;
+      if (!tenant?.shopkeeperId) {
+        throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+      }
+
+      const sub = request.subject?.sub;
+      const orderId = readOrderId(request.params.id);
+      if (orderId === null) {
+        request.log.info(
+          { operationId: 'A32', sub, outcome: 'not_found', orderId: null },
+          'A32 order read rejected: non-uuid order id',
+        );
+        throw new AppError('NOT_FOUND', 404, 'Resource not found');
+      }
+
+      const pool = app.appDb;
+      if (!pool) {
+        request.log.warn(
+          { operationId: 'A32', sub, outcome: 'unavailable', orderId },
+          'A32 order read unavailable: appDb missing',
+        );
+        throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
+          retryAfter: 5,
+        });
+      }
+
+      let order: AppOrder;
+      try {
+        order = await getMyOrder(pool, tenant, orderId);
+      } catch (error) {
+        handleOrdersDbError(request, 'A32', sub, error, { orderId });
+      }
+
+      request.log.info({ operationId: 'A32', sub, outcome: 'ok', orderId }, 'A32 order read');
+      return reply.code(200).send(order);
     },
   );
 };
