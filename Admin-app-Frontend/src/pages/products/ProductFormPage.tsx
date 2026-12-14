@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -13,10 +13,13 @@ import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useProduct, useSaveProduct } from "@/features/catalog";
-import { useCan } from "@/store/useSessionStore";
+import { useSession, useSessionStore } from "@/store/useSessionStore";
 import { CATEGORIES, SUB_CATEGORIES } from "@/services/seed/catalog";
 import { toAsciiDigits, toFaNum } from "@/lib/format";
 import { paths } from "@/routes/paths";
+import { legacyCatalogImage } from "@/catalogOffer/offer";
+import { useIdempotencyKey } from "@/catalogOffer/idempotency";
+import { handleAdminError, submitBlocked, type AdminNotice } from "@/lib/adminError";
 
 const numeric = (msg: string) =>
   z.preprocess(
@@ -35,7 +38,6 @@ const schema = z.object({
   minOrderQty: numeric("عدد معتبر وارد کنید").pipe(z.number().int().min(1, "حداقل ۱")),
   price: numeric("قیمت معتبر وارد کنید").pipe(z.number().min(1000, "قیمت باید بیشتر از ۱٬۰۰۰ تومان باشد")),
   original: numeric("قیمت معتبر وارد کنید").optional(),
-  img: z.string().trim().min(1, "آدرس تصویر را وارد کنید"),
   description: z.string().trim().optional(),
   active: z.boolean(),
 });
@@ -45,10 +47,17 @@ type Parsed = z.output<typeof schema>;
 
 export default function ProductFormPage() {
   const { id } = useParams<{ id?: string }>();
+  return <ProductEditor key={id ?? "new"} id={id} />;
+}
+
+function ProductEditor({ id }: { id?: string }) {
   const isNew = !id;
   const navigate = useNavigate();
-  const canManage = useCan("products.manage");
-  const { data: product, isLoading } = useProduct(id);
+  const session = useSession();
+  const idempotencyKey = useIdempotencyKey();
+  const [notice, setNotice] = useState<AdminNotice | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const { data: product, isLoading, isError } = useProduct(id);
   const save = useSaveProduct();
 
   const form = useForm<FormValues, unknown, Parsed>({
@@ -64,16 +73,25 @@ export default function ProductFormPage() {
       minOrderQty: 1,
       price: 0,
       original: undefined,
-      img: "/images/dairy/dkp_2726997.webp",
       description: "",
       active: true,
     },
   });
 
   useEffect(() => {
+    if (!notice?.retryAt) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [notice?.retryAt]);
+
+  useEffect(() => {
     if (product) {
+      const { img: _img, createdAt: _createdAt, id: _id, ...rest } = product;
+      void _img;
+      void _createdAt;
+      void _id;
       form.reset({
-        ...product,
+        ...rest,
         original: product.original ?? undefined,
         description: product.description ?? "",
       });
@@ -83,11 +101,18 @@ export default function ProductFormPage() {
   const category = form.watch("category");
   const price = Number(form.watch("price")) || 0;
   const original = Number(form.watch("original")) || 0;
-  const img = form.watch("img");
+  const shownImage = legacyCatalogImage(product?.img);
   const disc = original > price && price > 0 ? Math.round(((original - price) / original) * 100) : undefined;
 
+  const isSa = session?.staff.role === "super_admin";
+  const isDa = session?.staff.role === "distributor_admin";
+  const ownsExisting = Boolean(
+    product?.ownerDistributorId && product.ownerDistributorId === session?.staff.distributorId,
+  );
+  const canEdit = isNew ? isSa || isDa : Boolean(isSa || ownsExisting);
+
   if (!isNew && isLoading) return <Skeleton className="h-96" />;
-  if (!isNew && !product) {
+  if (!isNew && (isError || !product)) {
     return (
       <EmptyState
         title="محصول پیدا نشد"
@@ -102,18 +127,28 @@ export default function ProductFormPage() {
   }
 
   const onSubmit = async (values: Parsed) => {
-    const saved = await save.mutateAsync({
-      ...values,
-      id,
-      original: values.original && values.original > values.price ? values.original : undefined,
-      disc,
-      description: values.description || undefined,
-    });
-    navigate(paths.product(saved.id), { replace: true });
+    try {
+      const saved = await save.mutateAsync({
+        ...values,
+        id,
+        idempotencyKey,
+        original: values.original && values.original > values.price ? values.original : undefined,
+        disc,
+        description: values.description || undefined,
+      });
+      navigate(paths.product(saved.id), { replace: true });
+    } catch (err) {
+      setNotice(
+        await handleAdminError(err, {
+          logout: () => useSessionStore.getState().logout(),
+          redirect: (path) => navigate(path),
+        }),
+      );
+    }
   };
 
   const errors = form.formState.errors;
-  const readOnly = !canManage;
+  const readOnly = !canEdit;
 
   return (
     <form onSubmit={form.handleSubmit(onSubmit)}>
@@ -121,9 +156,9 @@ export default function ProductFormPage() {
         crumbs={[{ label: "محصولات", to: paths.products }, { label: isNew ? "محصول جدید" : product!.name }]}
         title={isNew ? "محصول جدید" : product!.name}
         actions={
-          canManage ? (
+          canEdit ? (
             <>
-              <Button type="submit" loading={save.isPending}>
+              <Button type="submit" loading={save.isPending} disabled={submitBlocked(notice, now)}>
                 {isNew ? "ایجاد محصول" : "ذخیره تغییرات"}
               </Button>
               <Button type="button" variant="ghost" onClick={() => navigate(paths.products)}>
@@ -231,18 +266,17 @@ export default function ProductFormPage() {
             </CardHeader>
             <CardContent className="grid gap-3">
               <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-fill">
-                {img ? (
-                  <img
-                    src={img}
-                    alt=""
-                    className="size-full object-cover"
-                    onError={(e) => ((e.target as HTMLImageElement).style.visibility = "hidden")}
-                  />
-                ) : null}
+                {shownImage ? (
+                  <img src={shownImage} alt="" className="size-full object-cover" />
+                ) : (
+                  <span className="text-[13px] text-label-secondary">بدون تصویر</span>
+                )}
               </div>
-              <FormField label="آدرس تصویر" htmlFor="img" error={errors.img?.message}>
-                <Input id="img" dir="ltr" readOnly={readOnly} {...form.register("img")} />
-              </FormField>
+              {notice ? (
+                <p role="alert" className="text-[12px] text-destructive">
+                  {notice.message}
+                </p>
+              ) : null}
             </CardContent>
           </Card>
           <Card>

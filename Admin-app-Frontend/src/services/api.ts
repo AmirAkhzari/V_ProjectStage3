@@ -46,6 +46,13 @@ export type OrderFilters = {
 
 export type Scope = { distributorId: string | null };
 
+/** Master write. Image URLs are not part of the body. `ownerDistributorId` is a tamper field and is never stored. */
+export type ProductWrite = Omit<Product, "id" | "createdAt" | "img" | "ownerDistributorId" | "archivedAt"> & {
+  id?: string;
+  idempotencyKey?: string;
+  ownerDistributorId?: string | null;
+};
+
 export type RetailerFilters = {
   plan?: RetailerPlan | "all";
 };
@@ -107,7 +114,7 @@ export interface AdminApi {
   // products
   getProducts(): Promise<Product[]>;
   getProduct(id: string): Promise<Product | null>;
-  saveProduct(product: Omit<Product, "id" | "createdAt"> & { id?: string }): Promise<Product>;
+  saveProduct(product: ProductWrite): Promise<Product>;
   setProductActive(id: string, active: boolean): Promise<void>;
   deleteProduct(id: string): Promise<void>;
 
