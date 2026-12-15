@@ -58,6 +58,23 @@ function ibanValid(iban: string) {
   return rest === 1;
 }
 
+// File-wide guard: any console.error in ANY test in this file fails that test (N-54-1).
+// Unhandled rejections are left to vitest's native handling, which fails the run (AR-54-1);
+// no custom process/window listener is installed, so that safety net stays intact.
+let consoleErrors: unknown[][] = [];
+
+beforeEach(() => {
+  consoleErrors = [];
+  vi.spyOn(console, "error").mockImplementation((...args) => { consoleErrors.push(args); });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  resetCardPaymentReauthForTests();
+  expect(consoleErrors).toEqual([]);
+});
+
 describe("card payment fixtures", () => {
   it("uses fictional format-valid numbers labeled as test data", () => {
     const source = fs.readFileSync(path.resolve("src/cardPayment/mock/fixtures.ts"), "utf8");
@@ -278,6 +295,10 @@ describe("payer flow", () => {
 
   it("logs out and clears the number when the deadline refetch returns 401", async () => {
     resetCardPaymentReauthForTests();
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const logSpies = (["log", "info", "warn", "debug"] as const).map((m) =>
+      vi.spyOn(console, m).mockImplementation(() => undefined),
+    );
     const logout = vi.fn(async () => undefined);
     const onReauth = vi.fn();
     let reads = 0;
@@ -293,12 +314,19 @@ describe("payer flow", () => {
     };
     render(<CardPaymentScreen paymentId="TEST_pay" api={api} onLogout={logout} onReauth={onReauth} />);
     expect(await screen.findByText(TEST_PAN)).toBeInTheDocument();
+    await waitFor(() => expect(reads).toBe(2));
     await act(async () => { failRefetch(new ApiClientError(`leak ${TEST_PAN}`, "UNAUTHENTICATED", 401)); });
     await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
+    expect(reads).toBe(2);
     expect(onReauth).toHaveBeenCalledWith("/login");
     expect(screen.queryByText(TEST_PAN)).not.toBeInTheDocument();
     expect(readPayment("TEST_pay")).toBeUndefined();
     expect(screen.getByRole("alert").textContent).not.toContain(TEST_PAN);
+    expect(setItem).not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    const logged = logSpies.flatMap((s) => s.mock.calls).map((c) => JSON.stringify(c)).join("\n");
+    expect(logged).not.toContain(TEST_PAN);
   });
 
   it("starts a fresh key, file and tracking on the next payment", async () => {
