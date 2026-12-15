@@ -58,29 +58,20 @@ function ibanValid(iban: string) {
   return rest === 1;
 }
 
-let unhandledRejections: unknown[] = [];
+// File-wide guard: any console.error in ANY test in this file fails that test (N-54-1).
+// Unhandled rejections are left to vitest's native handling, which fails the run (AR-54-1);
+// no custom process/window listener is installed, so that safety net stays intact.
 let consoleErrors: unknown[][] = [];
-let errorSpy: ReturnType<typeof vi.spyOn> | null = null;
-const onProcessUnhandledRejection = (reason: unknown) => { unhandledRejections.push(reason); };
-const onWindowUnhandledRejection = (event: PromiseRejectionEvent) => { unhandledRejections.push(event.reason); };
 
 beforeEach(() => {
-  unhandledRejections = [];
   consoleErrors = [];
-  process.on("unhandledRejection", onProcessUnhandledRejection);
-  window.addEventListener("unhandledrejection", onWindowUnhandledRejection);
-  errorSpy = vi.spyOn(console, "error").mockImplementation((...args) => { consoleErrors.push(args); });
+  vi.spyOn(console, "error").mockImplementation((...args) => { consoleErrors.push(args); });
 });
 
 afterEach(() => {
-  process.off("unhandledRejection", onProcessUnhandledRejection);
-  window.removeEventListener("unhandledrejection", onWindowUnhandledRejection);
-  errorSpy?.mockRestore();
-  errorSpy = null;
   vi.useRealTimers();
   vi.restoreAllMocks();
   resetCardPaymentReauthForTests();
-  expect(unhandledRejections).toEqual([]);
   expect(consoleErrors).toEqual([]);
 });
 
