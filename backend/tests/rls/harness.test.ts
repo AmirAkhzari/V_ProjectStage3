@@ -40,6 +40,8 @@ const HARNESS_TENANT_TABLES = [
   'ordering.order_items',
   'ordering.orders',
   'payment.payments',
+  'payment.wallet_accounts',
+  'payment.wallet_ledger',
   'platform.idempotency_keys',
   'platform.rls_probe',
   'tenancy.distributors',

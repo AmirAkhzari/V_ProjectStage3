@@ -492,8 +492,60 @@ describe('0033_p3_a31_orders_owner_read.sql', () => {
     expect(sql).toMatch(
       /CREATE POLICY order_items_shopkeeper_read ON "ordering"\."order_items"\s+FOR SELECT/,
     );
-    expect(sql).not.toMatch(/current_setting\([^)]+\)::uuid/i);
+    expect(sql).not.toMatch(/current_setting\([^)]+\)[^;\n]*::uuid/i);
     expect(sql).not.toMatch(/\b(GRANT|orders_tenant|order_items_tenant)\b/i);
     expect(sql).not.toMatch(/vproject_/);
+  });
+});
+
+describe('0034_p3_a37_wallet_read.sql', () => {
+  const sql = readFileSync(join(dbDir, 'migrations/0034_p3_a37_wallet_read.sql'), 'utf8');
+  const outsideRoleGuard = sql.replace(/DO \$(\w+)\$[\s\S]*?\$\1\$;/g, '');
+
+  it('guards roles, grants SELECT only to vproject_app, revokes PUBLIC, and enables FORCE RLS', () => {
+    expect(sql).toMatch(/IF EXISTS \(SELECT 1 FROM pg_roles WHERE rolname = 'vproject_migrator'\)/);
+    expect(sql).toMatch(/IF EXISTS \(SELECT 1 FROM pg_roles WHERE rolname = 'vproject_app'\)/);
+    expect(outsideRoleGuard).not.toMatch(/vproject_/);
+    expect(sql).toMatch(/ALTER TABLE payment\.wallet_accounts ENABLE ROW LEVEL SECURITY/);
+    expect(sql).toMatch(/ALTER TABLE payment\.wallet_accounts FORCE ROW LEVEL SECURITY/);
+    expect(sql).toMatch(/ALTER TABLE payment\.wallet_ledger ENABLE ROW LEVEL SECURITY/);
+    expect(sql).toMatch(/ALTER TABLE payment\.wallet_ledger FORCE ROW LEVEL SECURITY/);
+    expect(sql).toMatch(
+      /GRANT SELECT ON TABLE[\s\S]*payment\.wallet_accounts[\s\S]*payment\.wallet_ledger[\s\S]*TO vproject_app/,
+    );
+    expect(sql).not.toMatch(/GRANT [^;]*\b(INSERT|UPDATE|DELETE|TRUNCATE|EXECUTE)\b/i);
+    expect(sql).toMatch(/REVOKE ALL ON TABLE payment\.wallet_accounts FROM PUBLIC/);
+    expect(sql).toMatch(/REVOKE ALL ON TABLE payment\.wallet_ledger FROM PUBLIC/);
+    expect(sql).toMatch(
+      /REVOKE ALL ON FUNCTION payment\.wallet_ledger_append_only\(\) FROM PUBLIC/,
+    );
+  });
+
+  it('uses SELECT-only text-compare RLS without platform/distributor/uuid-cast and enforces append-only triggers for all roles', () => {
+    expect(sql).toMatch(
+      /CREATE POLICY wallet_accounts_shopkeeper_read ON payment\.wallet_accounts\s+FOR SELECT/,
+    );
+    expect(sql).toMatch(
+      /CREATE POLICY wallet_ledger_shopkeeper_read ON payment\.wallet_ledger\s+FOR SELECT/,
+    );
+    expect(sql).not.toMatch(/current_setting\([^)]+\)[^;\n]*::uuid/i);
+    expect(sql).not.toMatch(/app\.(is_platform|distributor_id)|payments_tenant/i);
+    expect(sql).toMatch(/SECURITY INVOKER[\s\S]*SET search_path = pg_catalog/);
+    expect(sql).not.toMatch(/current_user\s*<>/i);
+    expect(sql).toMatch(
+      /CREATE TRIGGER wallet_ledger_no_update_delete\s+BEFORE UPDATE OR DELETE ON payment\.wallet_ledger/,
+    );
+    expect(sql).toMatch(
+      /CREATE TRIGGER wallet_ledger_no_truncate\s+BEFORE TRUNCATE ON payment\.wallet_ledger/,
+    );
+    expect(sql).toMatch(/ADD CONSTRAINT wallet_accounts_balance_safe_check/);
+    expect(sql).toMatch(/ADD CONSTRAINT wallet_ledger_amount_safe_check/);
+    expect(sql).toMatch(/ADD CONSTRAINT wallet_ledger_amount_sign_check/);
+    expect(sql).toMatch(
+      /COMMENT ON COLUMN payment\.wallet_accounts\.balance IS 'Whole Toman \(DL-04\), never negative; cache of the sum of wallet_ledger\.amount\.'/,
+    );
+    expect(sql).toMatch(
+      /COMMENT ON COLUMN payment\.wallet_ledger\.amount IS 'Whole Toman \(DL-04\), signed: credit positive, debit negative\.'/,
+    );
   });
 });
