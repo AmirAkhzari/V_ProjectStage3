@@ -182,6 +182,7 @@ describe('A37 wallet_accounts + wallet_ledger schema, RLS, and append-only ledge
     for (const sql of appDenied) {
       await expect(withTenant(appPool, ctx, (tx) => tx.client.query(sql))).rejects.toMatchObject({
         code: '42501',
+        message: expect.stringMatching(/permission denied for table/),
       });
     }
 
@@ -228,6 +229,392 @@ describe('A37 wallet_accounts + wallet_ledger schema, RLS, and append-only ledge
     ];
     for (const [sql, params, code] of checks) {
       await expect(ownerPool.query(sql, params)).rejects.toMatchObject({ code });
+    }
+  });
+
+  it('locks catalog constraints, nullability, defaults, indexes, comments, NULL key, and X22 delete block (AR-53-1)', async () => {
+    const { rows: constraints } = await ownerPool.query<{
+      tbl: string;
+      conname: string;
+      contype: string;
+      def: string;
+      confdeltype: string;
+    }>(
+      `SELECT conrelid::regclass::text AS tbl, conname, contype, pg_get_constraintdef(oid) AS def, confdeltype
+       FROM pg_constraint
+       WHERE conrelid IN ('payment.wallet_accounts'::regclass, 'payment.wallet_ledger'::regclass)
+       ORDER BY 1, 2`,
+    );
+    expect(constraints).toEqual([
+      {
+        tbl: 'payment.wallet_accounts',
+        conname: 'wallet_accounts_balance_check',
+        contype: 'c',
+        def: 'CHECK ((balance >= 0))',
+        confdeltype: ' ',
+      },
+      {
+        tbl: 'payment.wallet_accounts',
+        conname: 'wallet_accounts_balance_safe_check',
+        contype: 'c',
+        def: "CHECK (((balance >= '-9007199254740991'::bigint) AND (balance <= '9007199254740991'::bigint)))",
+        confdeltype: ' ',
+      },
+      {
+        tbl: 'payment.wallet_accounts',
+        conname: 'wallet_accounts_pkey',
+        contype: 'p',
+        def: 'PRIMARY KEY (shopkeeper_id)',
+        confdeltype: ' ',
+      },
+      {
+        tbl: 'payment.wallet_accounts',
+        conname: 'wallet_accounts_shopkeeper_id_fkey',
+        contype: 'f',
+        def: 'FOREIGN KEY (shopkeeper_id) REFERENCES customers.shopkeepers(id)',
+        confdeltype: 'a',
+      },
+      {
+        tbl: 'payment.wallet_accounts',
+        conname: 'wallet_accounts_version_check',
+        contype: 'c',
+        def: 'CHECK ((version >= 0))',
+        confdeltype: ' ',
+      },
+      {
+        tbl: 'payment.wallet_ledger',
+        conname: 'wallet_ledger_amount_check',
+        contype: 'c',
+        def: 'CHECK ((amount <> 0))',
+        confdeltype: ' ',
+      },
+      {
+        tbl: 'payment.wallet_ledger',
+        conname: 'wallet_ledger_amount_safe_check',
+        contype: 'c',
+        def: "CHECK (((amount >= '-9007199254740991'::bigint) AND (amount <= '9007199254740991'::bigint)))",
+        confdeltype: ' ',
+      },
+      {
+        tbl: 'payment.wallet_ledger',
+        conname: 'wallet_ledger_amount_sign_check',
+        contype: 'c',
+        def: "CHECK ((((kind = ANY (ARRAY['topup'::text, 'refund'::text])) AND (amount > 0)) OR ((kind = 'order'::text) AND (amount < 0)) OR ((kind = 'adjustment'::text) AND (amount <> 0))))",
+        confdeltype: ' ',
+      },
+      {
+        tbl: 'payment.wallet_ledger',
+        conname: 'wallet_ledger_idempotency_key_check',
+        contype: 'c',
+        def: 'CHECK (((length(idempotency_key) >= 16) AND (length(idempotency_key) <= 128)))',
+        confdeltype: ' ',
+      },
+      {
+        tbl: 'payment.wallet_ledger',
+        conname: 'wallet_ledger_idempotency_key_key',
+        contype: 'u',
+        def: 'UNIQUE (idempotency_key)',
+        confdeltype: ' ',
+      },
+      {
+        tbl: 'payment.wallet_ledger',
+        conname: 'wallet_ledger_kind_check',
+        contype: 'c',
+        def: "CHECK ((kind = ANY (ARRAY['topup'::text, 'order'::text, 'adjustment'::text, 'refund'::text])))",
+        confdeltype: ' ',
+      },
+      {
+        tbl: 'payment.wallet_ledger',
+        conname: 'wallet_ledger_payment_id_fkey',
+        contype: 'f',
+        def: 'FOREIGN KEY (payment_id) REFERENCES payment.payments(id)',
+        confdeltype: 'a',
+      },
+      {
+        tbl: 'payment.wallet_ledger',
+        conname: 'wallet_ledger_pkey',
+        contype: 'p',
+        def: 'PRIMARY KEY (id)',
+        confdeltype: ' ',
+      },
+      {
+        tbl: 'payment.wallet_ledger',
+        conname: 'wallet_ledger_shopkeeper_id_fkey',
+        contype: 'f',
+        def: 'FOREIGN KEY (shopkeeper_id) REFERENCES payment.wallet_accounts(shopkeeper_id)',
+        confdeltype: 'a',
+      },
+    ]);
+    for (const c of constraints.filter((r) => r.contype === 'f')) expect(c.confdeltype).toBe('a');
+
+    const { rows: columns } = await ownerPool.query<{
+      table_name: string;
+      column_name: string;
+      is_nullable: string;
+      column_default: string | null;
+    }>(
+      `SELECT table_name, column_name, is_nullable, column_default
+       FROM information_schema.columns
+       WHERE table_schema = 'payment' AND table_name IN ('wallet_accounts', 'wallet_ledger')
+       ORDER BY table_name, ordinal_position`,
+    );
+    expect(columns).toEqual([
+      {
+        table_name: 'wallet_accounts',
+        column_name: 'shopkeeper_id',
+        is_nullable: 'NO',
+        column_default: null,
+      },
+      {
+        table_name: 'wallet_accounts',
+        column_name: 'balance',
+        is_nullable: 'NO',
+        column_default: '0',
+      },
+      {
+        table_name: 'wallet_accounts',
+        column_name: 'version',
+        is_nullable: 'NO',
+        column_default: '0',
+      },
+      {
+        table_name: 'wallet_accounts',
+        column_name: 'created_at',
+        is_nullable: 'NO',
+        column_default: 'now()',
+      },
+      {
+        table_name: 'wallet_accounts',
+        column_name: 'updated_at',
+        is_nullable: 'NO',
+        column_default: 'now()',
+      },
+      { table_name: 'wallet_ledger', column_name: 'id', is_nullable: 'NO', column_default: null },
+      {
+        table_name: 'wallet_ledger',
+        column_name: 'shopkeeper_id',
+        is_nullable: 'NO',
+        column_default: null,
+      },
+      {
+        table_name: 'wallet_ledger',
+        column_name: 'amount',
+        is_nullable: 'NO',
+        column_default: null,
+      },
+      { table_name: 'wallet_ledger', column_name: 'kind', is_nullable: 'NO', column_default: null },
+      {
+        table_name: 'wallet_ledger',
+        column_name: 'idempotency_key',
+        is_nullable: 'NO',
+        column_default: null,
+      },
+      {
+        table_name: 'wallet_ledger',
+        column_name: 'payment_id',
+        is_nullable: 'YES',
+        column_default: null,
+      },
+      {
+        table_name: 'wallet_ledger',
+        column_name: 'order_id',
+        is_nullable: 'YES',
+        column_default: null,
+      },
+      {
+        table_name: 'wallet_ledger',
+        column_name: 'note',
+        is_nullable: 'YES',
+        column_default: null,
+      },
+      {
+        table_name: 'wallet_ledger',
+        column_name: 'actor_id',
+        is_nullable: 'YES',
+        column_default: null,
+      },
+      {
+        table_name: 'wallet_ledger',
+        column_name: 'created_at',
+        is_nullable: 'NO',
+        column_default: 'now()',
+      },
+    ]);
+
+    const { rows: indexes } = await ownerPool.query<{ indexname: string; indexdef: string }>(
+      `SELECT indexname, indexdef FROM pg_indexes
+       WHERE schemaname = 'payment' AND tablename IN ('wallet_accounts', 'wallet_ledger')
+       ORDER BY indexname`,
+    );
+    expect(indexes).toEqual([
+      {
+        indexname: 'wallet_accounts_pkey',
+        indexdef:
+          'CREATE UNIQUE INDEX wallet_accounts_pkey ON payment.wallet_accounts USING btree (shopkeeper_id)',
+      },
+      {
+        indexname: 'wallet_ledger_idempotency_key_key',
+        indexdef:
+          'CREATE UNIQUE INDEX wallet_ledger_idempotency_key_key ON payment.wallet_ledger USING btree (idempotency_key)',
+      },
+      {
+        indexname: 'wallet_ledger_pkey',
+        indexdef:
+          'CREATE UNIQUE INDEX wallet_ledger_pkey ON payment.wallet_ledger USING btree (id)',
+      },
+      {
+        indexname: 'wallet_ledger_shopkeeper_created_idx',
+        indexdef:
+          'CREATE INDEX wallet_ledger_shopkeeper_created_idx ON payment.wallet_ledger USING btree (shopkeeper_id, created_at DESC, id DESC)',
+      },
+    ]);
+
+    const { rows: comments } = await ownerPool.query<{ bal: string | null; amt: string | null }>(
+      `SELECT
+         col_description('payment.wallet_accounts'::regclass, (SELECT attnum FROM pg_attribute WHERE attrelid = 'payment.wallet_accounts'::regclass AND attname = 'balance')) AS bal,
+         col_description('payment.wallet_ledger'::regclass, (SELECT attnum FROM pg_attribute WHERE attrelid = 'payment.wallet_ledger'::regclass AND attname = 'amount')) AS amt`,
+    );
+    expect(comments[0]).toEqual({
+      bal: 'Whole Toman (DL-04), never negative; cache of the sum of wallet_ledger.amount.',
+      amt: 'Whole Toman (DL-04), signed: credit positive, debit negative.',
+    });
+
+    await expect(
+      ownerPool.query(
+        `INSERT INTO payment.wallet_ledger (id, shopkeeper_id, amount, kind, idempotency_key)
+         VALUES (gen_random_uuid(), $1, 100, 'topup', NULL)`,
+        [S1],
+      ),
+    ).rejects.toMatchObject({ code: '23502' });
+
+    const orphanShop = uid('a1b2c3d4', '99');
+    const cx = await ownerPool.connect();
+    try {
+      await cx.query('BEGIN');
+      await cx.query(
+        `INSERT INTO customers.shopkeepers (id, account_id, phone, name, primary_distributor_id, status, created_at)
+         VALUES ($1, $1, '09120000099', 'Shop X22', $2, 'active', now())`,
+        [orphanShop, D1],
+      );
+      await cx.query(`INSERT INTO payment.wallet_accounts (shopkeeper_id) VALUES ($1)`, [
+        orphanShop,
+      ]);
+      await expect(
+        cx.query(`DELETE FROM customers.shopkeepers WHERE id = $1`, [orphanShop]),
+      ).rejects.toMatchObject({ code: '23503' });
+      await cx.query('ROLLBACK');
+    } finally {
+      await cx.query('ROLLBACK').catch(() => undefined);
+      cx.release();
+    }
+  });
+
+  it('enforces role privilege matrix (A-53-1), sign rules (A-53-4), and safe-integer bounds (A-53-3)', async () => {
+    const { rows: roles } = await ownerPool.query<{ rolname: string }>(
+      `SELECT rolname FROM pg_roles WHERE rolname IN ('vproject_app', 'vproject_worker', 'vproject_identity') ORDER BY rolname`,
+    );
+    expect(roles.map((r) => r.rolname)).toEqual([
+      'vproject_app',
+      'vproject_identity',
+      'vproject_worker',
+    ]);
+
+    const tables = ['payment.wallet_accounts', 'payment.wallet_ledger'] as const;
+    const privs = [
+      'SELECT',
+      'INSERT',
+      'UPDATE',
+      'DELETE',
+      'TRUNCATE',
+      'REFERENCES',
+      'TRIGGER',
+    ] as const;
+    for (const tbl of tables) {
+      for (const priv of privs) {
+        const { rows } = await ownerPool.query<{ ok: boolean }>(
+          `SELECT has_table_privilege('vproject_app', $1, $2) AS ok`,
+          [tbl, priv],
+        );
+        expect(rows[0]?.ok, `vproject_app ${tbl} ${priv}`).toBe(priv === 'SELECT');
+      }
+      for (const cPriv of ['INSERT', 'UPDATE'] as const) {
+        const { rows } = await ownerPool.query<{ ok: boolean }>(
+          `SELECT has_any_column_privilege('vproject_app', $1, $2) AS ok`,
+          [tbl, cPriv],
+        );
+        expect(rows[0]?.ok, `vproject_app col ${tbl} ${cPriv}`).toBe(false);
+      }
+      for (const role of ['vproject_worker', 'vproject_identity', 'public'] as const) {
+        for (const priv of privs) {
+          const { rows } = await ownerPool.query<{ ok: boolean }>(
+            `SELECT has_table_privilege($1, $2, $3) AS ok`,
+            [role, tbl, priv],
+          );
+          expect(rows[0]?.ok, `${role} ${tbl} ${priv}`).toBe(false);
+        }
+        for (const cPriv of ['SELECT', 'INSERT', 'UPDATE'] as const) {
+          const { rows } = await ownerPool.query<{ ok: boolean }>(
+            `SELECT has_any_column_privilege($1, $2, $3) AS ok`,
+            [role, tbl, cPriv],
+          );
+          expect(rows[0]?.ok, `${role} col ${tbl} ${cPriv}`).toBe(false);
+        }
+      }
+    }
+
+    for (const [kind, amt, key] of [
+      ['topup', '-1', 'sign-reject-topup-01'],
+      ['refund', '-1', 'sign-reject-refund-1'],
+      ['order', '1', 'sign-reject-order-01'],
+    ] as const) {
+      await expect(
+        ownerPool.query(
+          `INSERT INTO payment.wallet_ledger (id, shopkeeper_id, amount, kind, idempotency_key)
+           VALUES (gen_random_uuid(), $1, $2::bigint, $3, $4)`,
+          [S1, amt, kind, key],
+        ),
+      ).rejects.toMatchObject({ code: '23514' });
+    }
+
+    for (const [sql, params] of [
+      [
+        `INSERT INTO payment.wallet_accounts (shopkeeper_id, balance) VALUES ($1, '9007199254740992'::bigint)`,
+        [S3],
+      ],
+      [
+        `INSERT INTO payment.wallet_ledger (id, shopkeeper_id, amount, kind, idempotency_key) VALUES (gen_random_uuid(), $1, '9007199254740992'::bigint, 'topup', 'safe-max-topup-00001')`,
+        [S1],
+      ],
+      [
+        `INSERT INTO payment.wallet_ledger (id, shopkeeper_id, amount, kind, idempotency_key) VALUES (gen_random_uuid(), $1, '-9007199254740992'::bigint, 'adjustment', 'safe-min-adj-0000001')`,
+        [S1],
+      ],
+      [
+        `INSERT INTO payment.wallet_ledger (id, shopkeeper_id, amount, kind, idempotency_key) VALUES (gen_random_uuid(), $1, '-9223372036854775808'::bigint, 'adjustment', 'safe-int64-min-00001')`,
+        [S1],
+      ],
+    ] as Array<[string, unknown[]]>) {
+      await expect(ownerPool.query(sql, params)).rejects.toMatchObject({ code: '23514' });
+    }
+
+    const cb = await ownerPool.connect();
+    try {
+      await cb.query('BEGIN');
+      await cb.query(
+        `INSERT INTO payment.wallet_ledger (id, shopkeeper_id, amount, kind, idempotency_key)
+         VALUES (gen_random_uuid(), $1, '1'::bigint, 'adjustment', 'sign-adj-pos-0000001'),
+                (gen_random_uuid(), $1, '-1'::bigint, 'adjustment', 'sign-adj-neg-0000001'),
+                (gen_random_uuid(), $1, '9007199254740991'::bigint, 'topup', 'safe-max-ok-00000001')`,
+        [S1],
+      );
+      await cb.query(
+        `INSERT INTO payment.wallet_accounts (shopkeeper_id, balance) VALUES ($1, '9007199254740991'::bigint)`,
+        [S3],
+      );
+      await cb.query('ROLLBACK');
+    } finally {
+      await cb.query('ROLLBACK').catch(() => undefined);
+      cb.release();
     }
   });
 

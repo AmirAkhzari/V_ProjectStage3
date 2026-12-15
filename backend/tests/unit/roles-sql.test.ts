@@ -538,5 +538,14 @@ describe('0034_p3_a37_wallet_read.sql', () => {
     expect(sql).toMatch(
       /CREATE TRIGGER wallet_ledger_no_truncate\s+BEFORE TRUNCATE ON payment\.wallet_ledger/,
     );
+    expect(sql).toMatch(/ADD CONSTRAINT wallet_accounts_balance_safe_check/);
+    expect(sql).toMatch(/ADD CONSTRAINT wallet_ledger_amount_safe_check/);
+    expect(sql).toMatch(/ADD CONSTRAINT wallet_ledger_amount_sign_check/);
+    expect(sql).toMatch(
+      /COMMENT ON COLUMN payment\.wallet_accounts\.balance IS 'Whole Toman \(DL-04\), never negative; cache of the sum of wallet_ledger\.amount\.'/,
+    );
+    expect(sql).toMatch(
+      /COMMENT ON COLUMN payment\.wallet_ledger\.amount IS 'Whole Toman \(DL-04\), signed: credit positive, debit negative\.'/,
+    );
   });
 });

@@ -90,3 +90,21 @@ $a37$;
 
 REVOKE ALL ON TABLE payment.wallet_accounts FROM PUBLIC;
 REVOKE ALL ON TABLE payment.wallet_ledger FROM PUBLIC;
+
+ALTER TABLE payment.wallet_accounts
+  ADD CONSTRAINT wallet_accounts_balance_safe_check
+  CHECK (balance BETWEEN -9007199254740991 AND 9007199254740991);
+
+ALTER TABLE payment.wallet_ledger
+  ADD CONSTRAINT wallet_ledger_amount_safe_check
+  CHECK (amount BETWEEN -9007199254740991 AND 9007199254740991);
+
+ALTER TABLE payment.wallet_ledger
+  ADD CONSTRAINT wallet_ledger_amount_sign_check CHECK (
+    (kind IN ('topup', 'refund') AND amount > 0)
+    OR (kind = 'order' AND amount < 0)
+    OR (kind = 'adjustment' AND amount <> 0)
+  );
+
+COMMENT ON COLUMN payment.wallet_accounts.balance IS 'Whole Toman (DL-04), never negative; cache of the sum of wallet_ledger.amount.';
+COMMENT ON COLUMN payment.wallet_ledger.amount IS 'Whole Toman (DL-04), signed: credit positive, debit negative.';
