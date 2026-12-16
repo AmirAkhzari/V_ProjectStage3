@@ -21,6 +21,7 @@ export const CLOSED_REASON_LABELS: Record<DeliveryClosedReason, string> = {
   order_cancelled: "سفارش لغو شد",
   reassigned: "به راننده دیگر سپرده شد",
   unassigned: "از راننده برداشته شد",
+  admin_cancelled: "توسط مدیر لغو شد",
 };
 
 /** Order statuses in which a driver can be (re)assigned. Mirrors the backend rule. */

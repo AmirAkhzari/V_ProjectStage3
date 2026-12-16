@@ -81,11 +81,11 @@ async function refreshTokens() {
       writeBundle(null);
       return false;
     }
-    const data = (await res.json()) as { accessToken: string; refreshToken: string };
+    const data = (await res.json()) as { accessToken: string; refreshToken?: string };
     writeBundle({
       ...bundle,
       accessToken: data.accessToken,
-      refreshToken: data.refreshToken,
+      refreshToken: data.refreshToken ?? bundle.refreshToken,
       session: { ...bundle.session, token: data.accessToken },
     });
     return true;
@@ -95,11 +95,27 @@ async function refreshTokens() {
   return refreshInflight;
 }
 
+export function extractErrorCode(data: unknown): string | undefined {
+  if (!data || typeof data !== "object") return undefined;
+  if ("code" in data && typeof (data as { code?: unknown }).code === "string") {
+    return (data as { code: string }).code;
+  }
+  if ("error" in data) {
+    const err = (data as { error: unknown }).error;
+    if (typeof err === "string") return err;
+    if (err && typeof err === "object" && "code" in err && typeof (err as { code?: unknown }).code === "string") {
+      return (err as { code: string }).code;
+    }
+  }
+  return undefined;
+}
+
 export async function apiFetch<T>(
   path: string,
   init: RequestInit & { json?: unknown; idempotency?: boolean; scope?: boolean } = {},
 ): Promise<T> {
   const { json, idempotency, scope: withScope, headers: extra, ...rest } = init;
+  const idempotencyKey = idempotency ? crypto.randomUUID() : undefined;
   const run = async (retried: boolean): Promise<T> => {
     const bundle = readBundle();
     const headers = new Headers(extra);
@@ -107,7 +123,7 @@ export async function apiFetch<T>(
     if (bundle?.accessToken) headers.set("Authorization", `Bearer ${bundle.accessToken}`);
     const scope = readScope();
     if (withScope !== false && scope) headers.set("X-Scope-Distributor", scope);
-    if (idempotency) headers.set("Idempotency-Key", crypto.randomUUID());
+    if (idempotencyKey) headers.set("Idempotency-Key", idempotencyKey);
     const res = await fetch(`${apiBase()}${path}`, {
       ...rest,
       headers,
@@ -120,13 +136,9 @@ export async function apiFetch<T>(
     if (res.status === 204) return undefined as T;
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const code =
-        data && typeof data === "object" && "code" in data && typeof (data as { code?: unknown }).code === "string"
-          ? (data as { code: string }).code
-          : undefined;
       throw new ApiClientError(
         errorMessage(data, `HTTP ${res.status}`),
-        code,
+        extractErrorCode(data),
         res.status,
         res.headers.get("Retry-After"),
       );

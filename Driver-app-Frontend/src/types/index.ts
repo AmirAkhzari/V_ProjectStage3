@@ -13,7 +13,7 @@ export type OrderStatus = "pending" | "confirmed" | "packing" | "shipped" | "del
  */
 export type DeliveryStatus = "assigned" | "awaiting_confirmation" | "confirmed" | "rejected" | "cancelled";
 
-export type DeliveryClosedReason = "order_cancelled" | "reassigned" | "unassigned";
+export type DeliveryClosedReason = "order_cancelled" | "reassigned" | "unassigned" | "admin_cancelled";
 
 export type VehicleInfo = {
   type: string;
@@ -34,6 +34,7 @@ export type DriverProfile = {
 export type DriverSession = {
   token: string;
   driver: DriverProfile;
+  mustChangePassword?: boolean;
 };
 
 export type ShopInfo = {

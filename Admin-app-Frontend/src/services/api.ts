@@ -189,6 +189,7 @@ export interface AdminApi {
   dispatchRoute(driverId: string): Promise<ApiResult<{ shipped: number }>>;
   confirmDelivery(deliveryId: string): Promise<ApiResult<Delivery>>;
   rejectDelivery(deliveryId: string, reason: string): Promise<ApiResult<Delivery>>;
+  cancelDelivery?(deliveryId: string, reason: string): Promise<ApiResult<Delivery>>;
 
   // operational notifications
   getAdminNotifications(): Promise<AdminNotification[]>;

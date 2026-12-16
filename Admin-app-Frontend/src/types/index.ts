@@ -167,7 +167,7 @@ export type Order = {
  * The order itself only becomes `delivered` when an admin confirms an `awaiting_confirmation` delivery.
  */
 export type DeliveryStatus = "assigned" | "awaiting_confirmation" | "confirmed" | "rejected" | "cancelled";
-export type DeliveryClosedReason = "order_cancelled" | "reassigned" | "unassigned";
+export type DeliveryClosedReason = "order_cancelled" | "reassigned" | "unassigned" | "admin_cancelled";
 
 export type VehicleInfo = { type: string; plate: string };
 

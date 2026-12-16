@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseCorsAllowedOrigins } from './http/cors.js';
 
 const booleanString = z
   .enum(['true', 'false'])
@@ -83,6 +84,13 @@ const processShared = {
   OUTBOX_LAG_THRESHOLD_MS: z.coerce.number().int().min(1000).max(600_000).default(30_000),
   READY_RETRY_AFTER_SECONDS: z.coerce.number().int().min(1).max(60).default(5),
   OPENAPI_DOCS_ENABLED: booleanString,
+  /** Comma-separated allowed browser origins (`http(s)://host[:port]`). No wildcards allowed. */
+  CORS_ALLOWED_ORIGINS: z
+    .string()
+    .optional()
+    .refine((value) => value === undefined || parseCorsAllowedOrigins(value) !== null, {
+      message: 'CORS_ALLOWED_ORIGINS must be comma-separated http/https origins without * or paths',
+    }),
   SESSION_TTL_SHOPKEEPER_SLIDING_DAYS: z.coerce.number().int().min(1).max(30).default(30),
   SESSION_TTL_SHOPKEEPER_ABSOLUTE_DAYS: z.coerce.number().int().min(1).max(90).default(90),
   SESSION_TTL_STAFF_ABSOLUTE_DAYS: z.coerce.number().int().min(1).max(7).default(7),

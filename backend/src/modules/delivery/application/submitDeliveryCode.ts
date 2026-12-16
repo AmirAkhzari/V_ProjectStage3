@@ -102,25 +102,38 @@ async function apply(
               END,
               updated_at = now()
         WHERE id = $1
+          AND status = 'assigned'
+          AND verification_code IS NOT NULL
         RETURNING verification_locked_until`,
       [row.id, next, MAX_VERIFICATION_ATTEMPTS, VERIFICATION_LOCK_MINUTES],
     );
+    if (updated.rowCount !== 1) {
+      const latest = (await client.query<TaskRow>(TASK_SELECT, [row.id, driverId])).rows[0];
+      return latest ? (earlierOutcome(latest) ?? failed('not_assigned')) : failed('not_assigned');
+    }
     const lockedUntil = updated.rows[0]?.verification_locked_until ?? null;
     return next >= MAX_VERIFICATION_ATTEMPTS
       ? failed('rate_limited', 0, lockedUntil?.toISOString() ?? null)
       : failed('invalid', MAX_VERIFICATION_ATTEMPTS - next);
   }
 
-  await client.query(
+  const submitted = await client.query<{ id: string }>(
     `UPDATE delivery.assignments
         SET status = 'awaiting_confirmation',
             submitted_at = now(),
             verification_attempts = 0,
             verification_locked_until = NULL,
             updated_at = now()
-      WHERE id = $1`,
-    [row.id],
+      WHERE id = $1
+        AND status = 'assigned'
+        AND verification_code = $2
+      RETURNING id`,
+    [row.id, code],
   );
+  if (submitted.rowCount !== 1) {
+    const latest = (await client.query<TaskRow>(TASK_SELECT, [row.id, driverId])).rows[0];
+    return latest ? (earlierOutcome(latest) ?? failed('not_assigned')) : failed('not_assigned');
+  }
   const fresh = (await client.query<TaskRow>(TASK_SELECT, [row.id, driverId])).rows[0] ?? row;
   const items = await client.query<DeliveryItemRow>(ORDER_ITEMS_SELECT, [row.order_id]);
   return { ok: true, outcome: 'valid', task: taskOf(fresh, items.rows) };
@@ -153,12 +166,14 @@ export async function submitDeliveryCode(
 
   try {
     return await withTenant(pool, tenant, async ({ client }) => {
-      // Two different keys for one delivery must not race the counter; the row stays RLS-scoped.
+      const normalizedId = UUID.test(deliveryId) ? deliveryId.toLowerCase() : deliveryId;
+      // Serialize C8 per delivery with B10/B67/B69/B70/B81 and other C8 attempts so a cancelled
+      // assignment cannot be moved back to awaiting_confirmation (and vice versa).
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-        `${scope}:${deliveryId}`,
+        `delivery:${normalizedId}`,
       ]);
-      const row = UUID.test(deliveryId)
-        ? (await client.query<TaskRow>(TASK_SELECT, [deliveryId, driverId])).rows[0]
+      const row = UUID.test(normalizedId)
+        ? (await client.query<TaskRow>(TASK_SELECT, [normalizedId, driverId])).rows[0]
         : undefined;
       const result = row ? await apply(client, row, driverId, code) : failed('not_assigned');
       await idempotency.complete(
