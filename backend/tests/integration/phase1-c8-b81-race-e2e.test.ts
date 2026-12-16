@@ -208,7 +208,8 @@ describe('Phase 1 PG16 E2E (Client/Admin/Driver Login -> Delivery) and C8/B81 ra
     const shopId = shopSession.user!.id;
     await ownerPool.query(
       `INSERT INTO customers.shopkeepers (id, account_id, phone, name, primary_distributor_id, status, created_at)
-       VALUES ($1, $1, $2, NULL, NULL, 'active', now())`,
+       VALUES ($1, $1, $2, NULL, NULL, 'active', now())
+       ON CONFLICT (id) DO NOTHING`,
       [shopId, SHOP_A_PHONE],
     );
 
@@ -307,7 +308,7 @@ describe('Phase 1 PG16 E2E (Client/Admin/Driver Login -> Delivery) and C8/B81 ra
     });
     expect(dispatch.statusCode).toBe(200);
 
-    // Driver logs in (C1) + exercises refresh (C2) + verifies code (C8).
+    // Driver logs in (C1), clears mustChangePassword via C11, exercises refresh (C2), and verifies (C8).
     const driverLogin = await app.inject({
       method: 'POST',
       url: '/v1/driver/auth/login',
@@ -316,7 +317,30 @@ describe('Phase 1 PG16 E2E (Client/Admin/Driver Login -> Delivery) and C8/B81 ra
     });
     await afterRespond;
     expect(driverLogin.statusCode).toBe(200);
-    const dSess = driverLogin.json() as { accessToken: string; refreshToken: string };
+    const dInitial = driverLogin.json() as {
+      accessToken: string;
+      refreshToken: string;
+      mustChangePassword: boolean;
+    };
+    expect(dInitial.mustChangePassword).toBe(true);
+
+    const dPwd = await app.inject({
+      method: 'POST',
+      url: '/v1/driver/auth/password',
+      headers: {
+        authorization: `Bearer ${dInitial.accessToken}`,
+        'x-forwarded-for': '198.51.100.20',
+      },
+      payload: { currentPassword: 'DriverPassword99!', newPassword: 'DriverUpdated99!' },
+    });
+    await afterRespond;
+    expect(dPwd.statusCode).toBe(200);
+    const dSess = dPwd.json() as {
+      accessToken: string;
+      refreshToken: string;
+      mustChangePassword: boolean;
+    };
+    expect(dSess.mustChangePassword).toBe(false);
 
     const dRefresh = await app.inject({
       method: 'POST',
@@ -414,7 +438,17 @@ describe('Phase 1 PG16 E2E (Client/Admin/Driver Login -> Delivery) and C8/B81 ra
     });
     await afterRespond;
     expect(driverLogin.statusCode).toBe(200);
-    const driverTok = (driverLogin.json() as { accessToken: string }).accessToken;
+    const driverInitialTok = (driverLogin.json() as { accessToken: string }).accessToken;
+
+    const driverPwd = await app.inject({
+      method: 'POST',
+      url: '/v1/driver/auth/password',
+      headers: { authorization: `Bearer ${driverInitialTok}`, 'x-forwarded-for': '198.51.100.21' },
+      payload: { currentPassword: 'RacePassword99!', newPassword: 'RaceUpdated99!' },
+    });
+    await afterRespond;
+    expect(driverPwd.statusCode).toBe(200);
+    const driverTok = (driverPwd.json() as { accessToken: string }).accessToken;
 
     const shopId = randomUUID();
     await ownerPool.query(
