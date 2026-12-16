@@ -31,13 +31,6 @@ export class UnauthorizedError extends Error {
 export type ChangePasswordError =
   "CURRENT_PASSWORD_INVALID" | "PASSWORD_TOO_SHORT" | "PASSWORD_REUSED" | "PASSWORD_BREACHED" | "VALIDATION_FAILED";
 
-export type ChangePasswordError =
-  | "CURRENT_PASSWORD_INVALID"
-  | "PASSWORD_TOO_SHORT"
-  | "PASSWORD_REUSED"
-  | "PASSWORD_BREACHED"
-  | "VALIDATION_FAILED";
-
 /**
  * Driver API contract. Every call is scoped server-side to the authenticated driver
  * and their distributor; the client never sends a driver or distributor id.
@@ -45,10 +38,6 @@ export type ChangePasswordError =
 export interface DriverApi {
   login(username: string, password: string): Promise<ApiResult<DriverSession, LoginError>>;
   changePassword?(currentPassword: string, newPassword: string): Promise<ApiResult<DriverSession, ChangePasswordError>>;
-  changePassword?(
-    currentPassword: string,
-    newPassword: string,
-  ): Promise<ApiResult<DriverSession, ChangePasswordError>>;
   logout(): Promise<void>;
   getSession(): DriverSession | null;
 
