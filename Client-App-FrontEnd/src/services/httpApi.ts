@@ -14,14 +14,13 @@ function fail(error: string): ApiError {
 }
 
 /**
- * Customer operations the backend does not serve yet (PENDING in the OpenAPI contract).
+ * Customer operations gated during integration. Some backend reads are live but remain gated
+ * until their dependent flows are ready.
  * Reads fall back to mock data. Writes fail closed: a mock success would look like a paid order.
  * Flip an entry to true only when its route is live on the backend.
  */
 const LIVE = {
-  A6: false, // GET /config
   A15: false, // POST /me/subscription/checkout
-  A19: false, // GET /distributors/{id}/catalog
   A20: false, // GET /distributors/{id}/slots
   A21: false, // GET /search
   A22: false, // GET /deals
@@ -30,7 +29,6 @@ const LIVE = {
   A31: false, // GET /me/orders
   A32: false, // GET /me/orders/{id}
   A34: false, // GET /payments/{id}
-  A37: false, // GET /me/wallet
   A38: false, // POST /me/wallet/topups
 } as const;
 
@@ -305,7 +303,6 @@ export const httpApi: VisitorApi = {
   },
 
   async getConfig() {
-    if (!LIVE.A6) return mockApi.getConfig();
     const row = await apiFetch<{
       minOrder?: number;
       walletMin?: number;
@@ -355,8 +352,7 @@ export const httpApi: VisitorApi = {
   },
 
   async getCatalog(distributorId) {
-    if (!LIVE.A19) return mockApi.getCatalog(distributorId);
-    const row = await apiFetch<{ products: Record<string, unknown>[]; categories?: unknown[] }>(`/distributors/${distributorId}/catalog`);
+    const row = await apiFetch<{ products: Record<string, unknown>[]; categories?: unknown[] }>(`/distributors/${encodeURIComponent(distributorId)}/catalog`);
     const products = (row.products ?? []).map(toProduct);
     const fromApi = readCatalogCategories(row.categories);
     const fromProducts = [...new Set(products.map((product) => product.category).filter(Boolean))];
@@ -402,7 +398,7 @@ export const httpApi: VisitorApi = {
   },
 
   async getSlots(distributorId) {
-    if (!LIVE.A20) return mockApi.getSlots(distributorId);
+    if (!LIVE.A20) notLiveYet();
     return apiFetch<SlotDay[]>(`/distributors/${distributorId}/slots`);
   },
 
@@ -558,18 +554,10 @@ export const httpApi: VisitorApi = {
   },
 
   async getWallet() {
-    if (!LIVE.A37) return mockApi.getWallet();
     const row = await apiFetch<{
       balance: number;
-      transactions: Array<{ id: string; amount: number; createdAt: string; kind: string }>;
+      transactions: WalletTransaction[];
     }>("/me/wallet");
-    const transactions: WalletTransaction[] = row.transactions.map((tx) => ({
-      id: tx.id,
-      amount: tx.amount,
-      createdAt: tx.createdAt,
-      status: "success",
-      kind: "topup",
-    }));
-    return { balance: row.balance, transactions };
+    return { balance: row.balance, transactions: row.transactions };
   },
 };

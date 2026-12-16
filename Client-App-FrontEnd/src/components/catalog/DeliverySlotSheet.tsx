@@ -20,12 +20,14 @@ export default function DeliverySlotSheet({
 }) {
   const [days, setDays] = useState<SlotDay[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [dayKey, setDayKey] = useState(saved?.dayKey ?? "");
   const [time, setTime] = useState(saved?.time ?? "");
 
   useEffect(() => {
     let live = true;
     setLoading(true);
+    setLoadError(false);
     void api.getSlots(distributorId).then((next) => {
       if (!live) return;
       setDays(next);
@@ -37,6 +39,9 @@ export default function DeliverySlotSheet({
     }).catch(() => {
       if (live) {
         setDays([]);
+        setDayKey("");
+        setTime("");
+        setLoadError(true);
         setLoading(false);
       }
     });
@@ -49,7 +54,7 @@ export default function DeliverySlotSheet({
   const slots: DeliveryTimeSlot[] = selectedDay?.times ?? [];
 
   const confirm = () => {
-    if (!selectedDay || !time || !selectedDay.available) return;
+    if (loading || loadError || !selectedDay || !time || !selectedDay.available || !slots.some((slot) => slot.time === time)) return;
     onSave({
       distributorId,
       dayKey: selectedDay.key,
@@ -85,7 +90,10 @@ export default function DeliverySlotSheet({
 
         <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-2.5">
           {loading && <p className="text-center text-[13px] text-text-secondary py-8">در حال بارگذاری بازه‌ها...</p>}
-          {!loading && slots.length === 0 && (
+          {!loading && loadError && (
+            <p role="alert" className="text-center text-[13px] text-text-secondary py-8">دریافت زمان‌های تحویل در حال حاضر امکان‌پذیر نیست. لطفاً بعداً دوباره تلاش کنید.</p>
+          )}
+          {!loading && !loadError && slots.length === 0 && (
             <p className="text-center text-[13px] text-text-secondary py-8">برای این روز بازه تحویل فعالی نمانده است.</p>
           )}
           {slots.map((slot) => {
@@ -112,7 +120,7 @@ export default function DeliverySlotSheet({
         </div>
 
         <div className="px-4 pt-2 pb-5 shrink-0">
-          <Button disabled={!time} onClick={confirm}>تایید و ذخیره</Button>
+          <Button disabled={loading || loadError || !selectedDay?.available || !slots.some((slot) => slot.time === time)} onClick={confirm}>تایید و ذخیره</Button>
           <button type="button" onClick={onClose} className="w-full h-11 mt-1 text-text-secondary">بازگشت</button>
         </div>
       </div>

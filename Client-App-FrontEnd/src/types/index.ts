@@ -98,7 +98,10 @@ export type WalletTransaction = {
   amount: number;
   createdAt: string;
   status: "success" | "failed";
-  kind: "topup";
+  kind: "topup" | "order" | "adjustment" | "refund";
+  note?: string | null;
+  paymentId?: string | null;
+  orderId?: string | null;
 };
 
 export type PendingPayment = {

@@ -117,7 +117,7 @@ export default function ProfilePage() {
           <div className="font-semibold mb-2">تاریخچه کیف پول</div>
           {walletTx.slice(0, 3).map((tx) => (
             <div key={tx.id} className="flex justify-between py-2.5 border-t border-separator text-[13px]">
-              <span className="text-accent font-medium">+{toFaNum(tx.amount)} تومان</span>
+              <span className="text-accent font-medium">{tx.amount > 0 ? "+" : ""}{toFaNum(tx.amount)} تومان</span>
               <span className="text-text-secondary">{tx.createdAt}</span>
             </div>
           ))}
