@@ -100,7 +100,7 @@ describe('production-bootstrap.sql (PB-1, C2R-2, A-36-5, PB-2, PB-6)', () => {
   });
 
   it('asserts that no runtime role is a member of any role, and that PUBLIC has no CONNECT or TEMP (PB-2, PB-5)', () => {
-    expect(bootstrap).toMatch(/a runtime role .* must not be a member of any role/);
+    expect(bootstrap).toMatch(/a runtime or plan role .* must not be a member of any role/);
     expect(bootstrap).toMatch(/PUBLIC must have no CONNECT and no TEMP/);
     expect(bootstrap).toMatch(/REVOKE ALL ON DATABASE %I FROM PUBLIC, vproject_app/);
   });

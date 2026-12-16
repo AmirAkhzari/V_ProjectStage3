@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { parseCorsAllowedOrigins } from './http/cors.js';
 
 const booleanString = z
   .enum(['true', 'false'])
@@ -84,13 +83,6 @@ const processShared = {
   OUTBOX_LAG_THRESHOLD_MS: z.coerce.number().int().min(1000).max(600_000).default(30_000),
   READY_RETRY_AFTER_SECONDS: z.coerce.number().int().min(1).max(60).default(5),
   OPENAPI_DOCS_ENABLED: booleanString,
-  /** Comma-separated allowed browser origins (`http(s)://host[:port]`). No wildcards allowed. */
-  CORS_ALLOWED_ORIGINS: z
-    .string()
-    .optional()
-    .refine((value) => value === undefined || parseCorsAllowedOrigins(value) !== null, {
-      message: 'CORS_ALLOWED_ORIGINS must be comma-separated http/https origins without * or paths',
-    }),
   SESSION_TTL_SHOPKEEPER_SLIDING_DAYS: z.coerce.number().int().min(1).max(30).default(30),
   SESSION_TTL_SHOPKEEPER_ABSOLUTE_DAYS: z.coerce.number().int().min(1).max(90).default(90),
   SESSION_TTL_STAFF_ABSOLUTE_DAYS: z.coerce.number().int().min(1).max(7).default(7),
@@ -102,6 +94,12 @@ const processShared = {
    * Production must set this explicitly. The API port is reachable only through the LB.
    */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+  /**
+   * Comma-separated exact browser origins allowed to call the API (for example
+   * `https://admin.example.ir,https://client.example.ir`). Unset = no CORS headers at all.
+   * Parsed and validated by `parseCorsOrigins` when the app is built.
+   */
+  CORS_ALLOWED_ORIGINS: z.string().optional(),
   /**
    * Required when NODE_ENV=production: exactly `production` or `staging`.
    * Ignored outside production. `prod`, `Staging`, and surrounding space are invalid.

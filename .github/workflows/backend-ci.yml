@@ -57,7 +57,17 @@ jobs:
       - name: Drizzle kit check
         run: pnpm db:check
       - name: Test (unit + Testcontainers)
-        run: pnpm vitest run --project unit --project integration
+        run: pnpm vitest run --project unit --project integration --reporter=default --reporter=json --outputFile.json=test-results/unit-integration.json
+      - name: Skip guard (no unexpected skipped or todo tests)
+        run: node scripts/check-test-skips.mjs test-results/unit-integration.json
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: backend-test-results
+          path: backend/test-results/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Timing tests (serial, isolated)
         run: pnpm vitest run --project timing --no-file-parallelism --maxWorkers=1
       - name: Build

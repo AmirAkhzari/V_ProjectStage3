@@ -143,7 +143,15 @@ export const mockApi: DriverApi = {
     if (!driver.active) return { ok: false, error: "inactive" };
     delete db.loginAttempts[key];
     const { password: _password, active: _active, ...profile } = driver;
-    db.session = { token: createId("drvtok"), driver: profile };
+    const now = Date.now();
+    db.session = {
+      accessToken: createId("drvtok"),
+      accessTokenExpiresAt: new Date(now + 15 * 60 * 1000).toISOString(),
+      absoluteExpiresAt: new Date(now + 10 * 60 * 60 * 1000).toISOString(),
+      tokenType: "Bearer",
+      mustChangePassword: false,
+      driver: profile,
+    };
     writeDb(db);
     return { ok: true, data: db.session };
   },

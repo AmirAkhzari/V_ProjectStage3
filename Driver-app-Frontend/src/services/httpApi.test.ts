@@ -9,13 +9,35 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
+// The body the backend's C1 returns (`DriverAuthSession`), copied field-for-field.
+const C1_BODY = {
+  accessToken: "eyJhbGciOi.test-access",
+  accessTokenExpiresAt: "2026-12-04T10:15:00.000Z",
+  absoluteExpiresAt: "2026-12-04T20:00:00.000Z",
+  tokenType: "Bearer" as const,
+  mustChangePassword: false,
+  refreshToken: "r".repeat(64),
+  refreshExpiresAt: "2026-12-04T20:00:00.000Z",
+  driver: {
+    id: "d1",
+    name: "راننده",
+    phone: "09120000000",
+    distributorId: "dist-1",
+    distributorName: "پخش",
+    distributorPhone: "02100000000",
+    vehicle: null,
+  },
+};
+
 describe("Driver httpApi backend parity", () => {
   beforeEach(() => {
     localStorage.clear();
+    vi.stubGlobal("navigator", { onLine: true });
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     localStorage.clear();
   });
 
@@ -30,7 +52,7 @@ describe("Driver httpApi backend parity", () => {
     expect(await httpApi.login("ali.rezaei", "wrong")).toEqual({ ok: false, error: "too_many_attempts" });
   });
 
-  it("logs in via C1 DriverAuthSession, hydrates C4 profile with nulls normalized, and sends empty C3 logout", async () => {
+  it("logs in via C1 DriverAuthSession, normalizes C4 profile nulls, and sends empty C3 logout", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -63,24 +85,26 @@ describe("Driver httpApi backend parity", () => {
     const login = await httpApi.login("ali.rezaei", "pass1234");
     expect(login.ok).toBe(true);
     if (login.ok) {
-      expect(login.data.token).toBe("drv-acc-1");
+      expect(login.data.accessToken).toBe("drv-acc-1");
       expect(login.data.mustChangePassword).toBe(true);
-      expect(login.data.driver).toEqual({
-        id: "d-1",
-        username: "ali.rezaei",
-        name: "ali.rezaei",
-        phone: "",
-        distributorId: "dist-1",
-        distributorName: "پخش البرز",
-        distributorPhone: "",
-        vehicle: null,
-      });
     }
-    expect(httpApi.getSession()?.token).toBe("drv-acc-1");
+    expect(httpApi.getSession()?.accessToken).toBe("drv-acc-1");
+
+    const profile = await httpApi.getMe();
+    expect(profile).toEqual({
+      id: "d-1",
+      username: "ali.rezaei",
+      name: "ali.rezaei",
+      phone: "",
+      distributorId: "dist-1",
+      distributorName: "پخش البرز",
+      distributorPhone: "",
+      vehicle: null,
+    });
 
     await httpApi.logout();
     const logoutInit = fetchMock.mock.calls[2]?.[1];
-    expect(fetchMock.mock.calls[2]?.[0]).toBe("http://localhost:8787/v1/driver/auth/logout");
+    expect(fetchMock.mock.calls[2]?.[0]).toBe("/v1/driver/auth/logout");
     expect(logoutInit?.body).toBeUndefined();
     expect(new Headers(logoutInit?.headers).has("Content-Type")).toBe(false);
     expect(readBundle()).toBeNull();
@@ -89,6 +113,9 @@ describe("Driver httpApi backend parity", () => {
   it("refreshes via C2 keeping refreshToken on grace replay and preserves Idempotency-Key across retry", async () => {
     writeBundle({
       accessToken: "expired-tok",
+      accessTokenExpiresAt: "2026-12-09T10:15:00.000Z",
+      absoluteExpiresAt: "2026-12-09T20:00:00.000Z",
+      tokenType: "Bearer",
       refreshToken: "grace-rt-1".repeat(6),
       mustChangePassword: false,
       driver: {
@@ -156,7 +183,7 @@ describe("Driver httpApi backend parity", () => {
       expect(res.task.shop.phone).toBe("");
       expect(res.task.shop.city).toBe("");
     }
-    expect(fetchMock.mock.calls[1]?.[0]).toBe("http://localhost:8787/v1/driver/auth/refresh");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/v1/driver/auth/refresh");
     expect(readBundle()?.refreshToken).toBe("grace-rt-1".repeat(6));
     expect(new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get("Authorization")).toBe("Bearer fresh-tok");
     expect(new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get("Idempotency-Key")).toBe("idem-key-0123456789abcdef");
@@ -165,6 +192,9 @@ describe("Driver httpApi backend parity", () => {
   it("supports C11 changePassword and detects 403 driver_inactive from error.code", async () => {
     writeBundle({
       accessToken: "drv-acc",
+      accessTokenExpiresAt: "2026-12-09T10:15:00.000Z",
+      absoluteExpiresAt: "2026-12-09T20:00:00.000Z",
+      tokenType: "Bearer",
       refreshToken: "drv-ref".repeat(7),
       mustChangePassword: true,
       driver: {
@@ -198,5 +228,33 @@ describe("Driver httpApi backend parity", () => {
 
     await expect(httpApi.getToday()).rejects.toEqual(new UnauthorizedError("inactive"));
     expect(readBundle()).toBeNull();
+  });
+
+  it("stores the backend session as sent and sends its accessToken as the Bearer credential", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(C1_BODY), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(C1_BODY.driver), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await httpApi.login("driver", "pw");
+    expect(result.ok).toBe(true);
+
+    const stored = JSON.parse(localStorage.getItem("visitor-driver:session:v1") ?? "null");
+    expect(stored).toEqual(C1_BODY);
+    expect(httpApi.getSession()?.accessToken).toBe(C1_BODY.accessToken);
+
+    await httpApi.getMe();
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe("/v1/driver/me");
+    expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${C1_BODY.accessToken}`);
+  });
+
+  it("sends no Authorization header when no session is stored", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await httpApi.getMe();
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
   });
 });

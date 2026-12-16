@@ -14,7 +14,6 @@ const bundle = {
   accessToken: "access-token",
   refreshToken: "refresh-token",
   session: {
-    token: "access-token",
     staff: {
       id: "staff-1",
       name: "Admin",

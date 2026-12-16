@@ -39,6 +39,12 @@ export interface MySubscriptionView {
   history: SubscriptionHistoryView[];
 }
 
+export interface ShopkeeperEntitlement {
+  plan: SubscriptionPlan;
+  primaryDistributorId: string | null;
+  subscriptionExpiresAt: string | null;
+}
+
 export interface SubscriptionRow {
   id: string;
   plan: string;
@@ -52,6 +58,26 @@ export const MY_SUBSCRIPTION_PERIODS_SELECT = `SELECT id, plan, starts_at, expir
         WHERE shopkeeper_id = $1
         ORDER BY expires_at DESC, id DESC
         LIMIT $2`;
+
+/** Live entitlement expiry only (A6): at most the single furthest future period. */
+export const MY_LIVE_SUBSCRIPTION_EXPIRY_SELECT = `SELECT expires_at
+         FROM membership.subscriptions
+        WHERE shopkeeper_id = $1 AND expires_at > now()
+        ORDER BY expires_at DESC, id DESC
+        LIMIT 1`;
+
+async function readActiveShopkeeperOwner(
+  client: pg.PoolClient,
+  shopkeeperId: string,
+): Promise<{ primary_distributor_id: string | null } | null> {
+  const shop = await client.query<{ status: string; primary_distributor_id: string | null }>(
+    `SELECT status, primary_distributor_id FROM customers.shopkeepers WHERE id = $1`,
+    [shopkeeperId],
+  );
+  const owner = shop.rows[0];
+  if (!owner || owner.status !== 'active') return null;
+  return { primary_distributor_id: owner.primary_distributor_id };
+}
 
 export function toSubscriptionHistoryView(
   rows: readonly SubscriptionRow[],
@@ -89,12 +115,8 @@ export async function getMySubscription(
   const shopkeeperId = tenant.shopkeeperId;
   if (!shopkeeperId) return null;
   return withTenant(pool, tenant, async (tx) => {
-    const shop = await tx.client.query<{ status: string; primary_distributor_id: string | null }>(
-      `SELECT status, primary_distributor_id FROM customers.shopkeepers WHERE id = $1`,
-      [shopkeeperId],
-    );
-    const owner = shop.rows[0];
-    if (!owner || owner.status !== 'active') return null;
+    const owner = await readActiveShopkeeperOwner(tx.client, shopkeeperId);
+    if (!owner) return null;
 
     const periods = await tx.client.query<SubscriptionRow>(MY_SUBSCRIPTION_PERIODS_SELECT, [
       shopkeeperId,
@@ -103,5 +125,31 @@ export async function getMySubscription(
     // One clock for the whole answer, so the plan flag and the history statuses cannot disagree.
     const now = new Date();
     return toMySubscriptionView(owner.primary_distributor_id, periods.rows, now);
+  });
+}
+
+/**
+ * A6: caller's own `{ plan, primaryDistributorId, subscriptionExpiresAt }` read under RLS.
+ * Missing or inactive shopkeepers return `null` (uniform 404 at the HTTP layer).
+ */
+export async function getEntitlement(
+  pool: pg.Pool,
+  tenant: TenantContext,
+): Promise<ShopkeeperEntitlement | null> {
+  const shopkeeperId = tenant.shopkeeperId;
+  if (!shopkeeperId) return null;
+  return withTenant(pool, tenant, async (tx) => {
+    const owner = await readActiveShopkeeperOwner(tx.client, shopkeeperId);
+    if (!owner) return null;
+
+    const live = await tx.client.query<{ expires_at: Date }>(MY_LIVE_SUBSCRIPTION_EXPIRY_SELECT, [
+      shopkeeperId,
+    ]);
+    const activePeriod = live.rows[0] ?? null;
+    return {
+      plan: activePeriod ? 'pro' : 'free',
+      primaryDistributorId: owner.primary_distributor_id,
+      subscriptionExpiresAt: activePeriod ? activePeriod.expires_at.toISOString() : null,
+    };
   });
 }

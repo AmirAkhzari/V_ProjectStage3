@@ -24,7 +24,6 @@ import type { AdminSession, Permission } from "@/types";
 function session(role: "super_admin" | "distributor_admin", distributorId?: string): AdminSession {
   const permissions: Permission[] = role === "super_admin" ? ["products.manage"] : ["stock.manage"];
   return {
-    token: "demo",
     staff: { id: "st", name: "نمونه", phone: "09000000000", role, roleLabel: "نمونه", distributorId, active: true },
     permissions,
   };

@@ -60,4 +60,25 @@ describe('TEN-05-PLAT / SCOPE-SA-01 tenant mapping', () => {
       principalToTenant({ sub: 'other', typ: 'driver', sid: 's3', sv: 0 }, sa, undefined),
     ).toThrow(/mismatch/);
   });
+
+  it('N-50-1: never assigns distributorId or isPlatform to a shopkeeper even if snapshot carries distributorId and X-Scope-Distributor', () => {
+    const sk = principalToTenant(
+      { sub: 'sk-1', typ: 'shopkeeper', sid: 's4', sv: 0 },
+      {
+        ...sa,
+        sid: 's4',
+        accountId: 'sk-1',
+        typ: 'shopkeeper',
+        staffRole: null,
+        distributorId: '11111111-1111-1111-1111-111111111111',
+      },
+      '22222222-2222-2222-2222-222222222222',
+    );
+    expect(sk.tenant).toEqual({
+      subjectType: 'shopkeeper',
+      shopkeeperId: 'sk-1',
+      isPlatform: false,
+    });
+    expect(sk.tenant.distributorId).toBeUndefined();
+  });
 });

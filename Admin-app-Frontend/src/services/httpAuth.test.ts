@@ -81,7 +81,7 @@ describe("Admin httpApi auth, refresh, and contract parity", () => {
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBeUndefined();
 
     await httpApi.logout();
-    expect(fetchMock.mock.calls[1]?.[0]).toBe("http://localhost:8787/v1/admin/auth/logout");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/v1/admin/auth/logout");
     expect(fetchMock.mock.calls[1]?.[1]?.body).toBeUndefined();
     expect(readBundle()).toBeNull();
   });
@@ -91,7 +91,6 @@ describe("Admin httpApi auth, refresh, and contract parity", () => {
       accessToken: "expired-acc",
       refreshToken: "grace-ref-tok",
       session: {
-        token: "expired-acc",
         staff: {
           id: "st-1",
           name: "مدیر",
@@ -133,7 +132,6 @@ describe("Admin httpApi auth, refresh, and contract parity", () => {
       accessToken: "adm-acc",
       refreshToken: "adm-ref",
       session: {
-        token: "adm-acc",
         staff: {
           id: "st-1",
           name: "مدیر",

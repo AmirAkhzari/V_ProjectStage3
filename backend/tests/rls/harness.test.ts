@@ -27,6 +27,8 @@ const IDENTITY_UNSCOPED = [
 ] as const;
 /** Fail-closed: every non-exempt, non-unscoped table in GATE_SCHEMAS must appear here. */
 const HARNESS_TENANT_TABLES = [
+  'catalog.categories',
+  'catalog.distributor_products',
   'customers.addresses',
   'customers.shopkeepers',
   'customers.shops',
@@ -38,6 +40,8 @@ const HARNESS_TENANT_TABLES = [
   'ordering.order_items',
   'ordering.orders',
   'payment.payments',
+  'payment.wallet_accounts',
+  'payment.wallet_ledger',
   'platform.idempotency_keys',
   'platform.rls_probe',
   'tenancy.distributors',

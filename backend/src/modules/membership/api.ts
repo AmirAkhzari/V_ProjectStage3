@@ -1,4 +1,9 @@
+import type pg from 'pg';
+import type { TenantContext } from '../../platform/db/tenant.js';
+import { getEntitlement, type ShopkeeperEntitlement } from './application/getSubscription.js';
 import { PRO_MONTHLY_PRICE_TOMAN } from './domain/plan.js';
+
+export type { ShopkeeperEntitlement };
 
 /**
  * Public synchronous API of the `membership` module (§9.3 rules 1 and 5). Together with `events.ts` this
@@ -10,8 +15,12 @@ import { PRO_MONTHLY_PRICE_TOMAN } from './domain/plan.js';
  */
 export interface MembershipApi {
   readonly monthlyPrice: number;
+  getEntitlement(pool: pg.Pool, tenant: TenantContext): Promise<ShopkeeperEntitlement | null>;
 }
 
 export function createMembershipApi(): MembershipApi {
-  return { monthlyPrice: PRO_MONTHLY_PRICE_TOMAN };
+  return {
+    monthlyPrice: PRO_MONTHLY_PRICE_TOMAN,
+    getEntitlement,
+  };
 }

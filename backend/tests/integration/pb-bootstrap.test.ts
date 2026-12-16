@@ -144,8 +144,7 @@ beforeAll(async () => {
     adminUrl = container.getConnectionUri();
   }
   await asAdmin(
-    `CREATE ROLE ${OWNER} LOGIN NOSUPERUSER CREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS;
-     CREATE ROLE ${PLAN} NOLOGIN;`,
+    `CREATE ROLE ${OWNER} LOGIN NOSUPERUSER CREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS;`,
   );
   await asAdmin(`CREATE DATABASE ${DATABASE} OWNER ${OWNER}`);
   const url = new URL(adminUrl);

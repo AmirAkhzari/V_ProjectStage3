@@ -10,12 +10,21 @@ import type {
 } from "@/types";
 import { NetworkError, UnauthorizedError, type ChangePasswordError, type DriverApi } from "./api";
 
+/**
+ * Dev: relative `/v1`, which the Vite dev server proxies to the backend (see vite.config.ts), so
+ * the browser stays same-origin. Production: `VITE_API_BASE_URL` must be the backend's public
+ * `/v1` base, and the backend must list this app's origin in `CORS_ALLOWED_ORIGINS`.
+ */
+const configuredBase = import.meta.env.VITE_API_BASE_URL as string | undefined;
+if (import.meta.env.PROD && import.meta.env.VITE_API_MODE === "http" && !configuredBase) {
+  throw new Error("VITE_API_BASE_URL is required for a production build with VITE_API_MODE=http");
+}
+const BASE = (configuredBase ?? "/v1").replace(/\/$/, "");
 const SESSION_KEY = "visitor-driver:session:v1";
 const TIMEOUT_MS = 15_000;
 
 export function apiBase(): string {
-  const raw = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:8787/v1";
-  return raw.replace(/\/$/, "");
+  return BASE;
 }
 
 type DriverAuthResponse = {
@@ -24,19 +33,12 @@ type DriverAuthResponse = {
   refreshToken?: string;
   refreshExpiresAt?: string;
   absoluteExpiresAt?: string;
+  tokenType?: "Bearer";
   mustChangePassword?: boolean;
-  driver: { id: string; username: string; distributorId: string };
+  driver: Partial<DriverProfile> & { id: string; distributorId: string; username?: string };
 };
 
-type StoredDriverBundle = {
-  accessToken: string;
-  refreshToken?: string;
-  accessTokenExpiresAt?: string;
-  refreshExpiresAt?: string;
-  absoluteExpiresAt?: string;
-  mustChangePassword?: boolean;
-  driver: DriverProfile;
-};
+type StoredDriverBundle = DriverSession;
 
 type BackendErrorEnvelope = {
   code?: unknown;
@@ -56,18 +58,17 @@ export function extractErrorCode(data: unknown): string | undefined {
   return undefined;
 }
 
-function normalizeDriverProfile(
-  raw: Partial<DriverProfile> & { id: string; username: string; distributorId: string },
-): DriverProfile {
+function normalizeDriverProfile(raw: Partial<DriverProfile> | undefined): DriverProfile {
+  const username = raw?.username ?? "";
   return {
-    id: raw.id,
-    username: raw.username,
-    name: raw.name ?? raw.username,
-    phone: raw.phone ?? "",
-    distributorId: raw.distributorId,
-    distributorName: raw.distributorName ?? "",
-    distributorPhone: raw.distributorPhone ?? "",
-    vehicle: raw.vehicle ?? null,
+    id: raw?.id ?? "",
+    username: username || (raw?.name ?? ""),
+    name: raw?.name ?? (username || ""),
+    phone: raw?.phone ?? "",
+    distributorId: raw?.distributorId ?? "",
+    distributorName: raw?.distributorName ?? "",
+    distributorPhone: raw?.distributorPhone ?? "",
+    vehicle: raw?.vehicle ?? null,
   };
 }
 
@@ -95,17 +96,18 @@ export function readBundle(): StoredDriverBundle | null {
   try {
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<StoredDriverBundle> & Partial<DriverSession>;
+    const parsed = JSON.parse(raw) as Partial<StoredDriverBundle> & { token?: string };
     const accessToken = parsed.accessToken ?? parsed.token;
     if (!accessToken || !parsed.driver) return null;
     return {
       accessToken,
-      refreshToken: parsed.refreshToken,
-      accessTokenExpiresAt: parsed.accessTokenExpiresAt,
-      refreshExpiresAt: parsed.refreshExpiresAt,
-      absoluteExpiresAt: parsed.absoluteExpiresAt,
-      mustChangePassword: parsed.mustChangePassword,
-      driver: normalizeDriverProfile(parsed.driver),
+      accessTokenExpiresAt: parsed.accessTokenExpiresAt ?? "",
+      absoluteExpiresAt: parsed.absoluteExpiresAt ?? "",
+      tokenType: parsed.tokenType ?? "Bearer",
+      mustChangePassword: parsed.mustChangePassword ?? false,
+      ...(parsed.refreshToken !== undefined ? { refreshToken: parsed.refreshToken } : {}),
+      ...(parsed.refreshExpiresAt !== undefined ? { refreshExpiresAt: parsed.refreshExpiresAt } : {}),
+      driver: parsed.driver as DriverProfile,
     };
   } catch {
     return null;
@@ -118,13 +120,7 @@ export function writeBundle(bundle: StoredDriverBundle | null): void {
 }
 
 function readSession(): DriverSession | null {
-  const bundle = readBundle();
-  if (!bundle) return null;
-  return {
-    token: bundle.accessToken,
-    driver: bundle.driver,
-    ...(bundle.mustChangePassword !== undefined ? { mustChangePassword: bundle.mustChangePassword } : {}),
-  };
+  return readBundle();
 }
 
 let refreshInflight: Promise<boolean> | null = null;
@@ -146,17 +142,20 @@ async function refreshDriverSession(): Promise<boolean> {
     const data = (await res.json()) as DriverAuthResponse;
     writeBundle({
       accessToken: data.accessToken,
-      refreshToken: data.refreshToken ?? bundle.refreshToken,
       accessTokenExpiresAt: data.accessTokenExpiresAt ?? bundle.accessTokenExpiresAt,
-      refreshExpiresAt: data.refreshExpiresAt ?? bundle.refreshExpiresAt,
       absoluteExpiresAt: data.absoluteExpiresAt ?? bundle.absoluteExpiresAt,
+      tokenType: data.tokenType ?? bundle.tokenType ?? "Bearer",
       mustChangePassword: data.mustChangePassword ?? bundle.mustChangePassword,
+      ...((data.refreshToken ?? bundle.refreshToken) ? { refreshToken: data.refreshToken ?? bundle.refreshToken } : {}),
+      ...((data.refreshExpiresAt ?? bundle.refreshExpiresAt)
+        ? { refreshExpiresAt: data.refreshExpiresAt ?? bundle.refreshExpiresAt }
+        : {}),
       driver: {
         ...bundle.driver,
-        id: data.driver.id,
-        username: data.driver.username,
-        distributorId: data.driver.distributorId,
-      },
+        ...data.driver,
+        id: data.driver.id ?? bundle.driver.id,
+        distributorId: data.driver.distributorId ?? bundle.driver.distributorId,
+      } as DriverProfile,
     });
     return true;
   })().finally(() => {
@@ -169,6 +168,22 @@ type RequestOptions = RequestInit & {
   skipAuth?: boolean;
 };
 
+function mergeHeaders(
+  extra: HeadersInit | undefined,
+  extras: Record<string, string | undefined>,
+): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (extra) {
+    new Headers(extra).forEach((value, key) => {
+      result[key] = value;
+    });
+  }
+  for (const [key, value] of Object.entries(extras)) {
+    if (value !== undefined) result[key] = value;
+  }
+  return result;
+}
+
 async function request<T>(path: string, init: RequestOptions = {}): Promise<{ status: number; body: T }> {
   if (typeof navigator !== "undefined" && !navigator.onLine) throw new NetworkError("offline");
   const { skipAuth, ...fetchInit } = init;
@@ -177,13 +192,11 @@ async function request<T>(path: string, init: RequestOptions = {}): Promise<{ st
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     const bundle = readBundle();
-    const headers = new Headers(fetchInit.headers);
-    if (fetchInit.body !== undefined && !headers.has("Content-Type")) {
-      headers.set("Content-Type", "application/json");
-    }
-    if (!skipAuth && bundle?.accessToken) {
-      headers.set("Authorization", `Bearer ${bundle.accessToken}`);
-    }
+    const hasContentType = fetchInit.headers !== undefined && new Headers(fetchInit.headers).has("Content-Type");
+    const headers = mergeHeaders(fetchInit.headers, {
+      "Content-Type": fetchInit.body !== undefined && !hasContentType ? "application/json" : undefined,
+      Authorization: !skipAuth && bundle?.accessToken ? `Bearer ${bundle.accessToken}` : undefined,
+    });
     try {
       const res = await fetch(`${apiBase()}${path}`, {
         ...fetchInit,
@@ -238,31 +251,18 @@ export const httpApi: DriverApi = {
     if (status !== 200 || !("accessToken" in body)) {
       return { ok: false, error: "invalid_credentials" };
     }
-    let profile = normalizeDriverProfile(body.driver);
-    writeBundle({
+    const session: DriverSession = {
       accessToken: body.accessToken,
-      refreshToken: body.refreshToken,
-      accessTokenExpiresAt: body.accessTokenExpiresAt,
-      refreshExpiresAt: body.refreshExpiresAt,
-      absoluteExpiresAt: body.absoluteExpiresAt,
-      mustChangePassword: body.mustChangePassword,
-      driver: profile,
-    });
-    try {
-      profile = await this.getMe();
-      const latest = readBundle();
-      if (latest) writeBundle({ ...latest, driver: profile });
-    } catch {
-      /* login succeeded; profile hydration can retry via useMe */
-    }
-    return {
-      ok: true,
-      data: {
-        token: body.accessToken,
-        driver: profile,
-        ...(body.mustChangePassword !== undefined ? { mustChangePassword: body.mustChangePassword } : {}),
-      },
+      accessTokenExpiresAt: body.accessTokenExpiresAt ?? "",
+      absoluteExpiresAt: body.absoluteExpiresAt ?? "",
+      tokenType: body.tokenType ?? "Bearer",
+      mustChangePassword: body.mustChangePassword ?? false,
+      ...(body.refreshToken !== undefined ? { refreshToken: body.refreshToken } : {}),
+      ...(body.refreshExpiresAt !== undefined ? { refreshExpiresAt: body.refreshExpiresAt } : {}),
+      driver: body.driver.name !== undefined ? (body.driver as DriverProfile) : normalizeDriverProfile(body.driver),
     };
+    writeBundle(session);
+    return { ok: true, data: session };
   },
 
   async changePassword(currentPassword, newPassword) {
@@ -284,30 +284,27 @@ export const httpApi: DriverApi = {
     }
     const existing = readBundle();
     const driver = existing
-      ? {
+      ? normalizeDriverProfile({
           ...existing.driver,
-          id: body.driver.id,
-          username: body.driver.username,
-          distributorId: body.driver.distributorId,
-        }
+          ...body.driver,
+        })
       : normalizeDriverProfile(body.driver);
-    writeBundle({
+    const session: DriverSession = {
       accessToken: body.accessToken,
-      refreshToken: body.refreshToken,
-      accessTokenExpiresAt: body.accessTokenExpiresAt,
-      refreshExpiresAt: body.refreshExpiresAt,
-      absoluteExpiresAt: body.absoluteExpiresAt,
-      mustChangePassword: body.mustChangePassword,
+      accessTokenExpiresAt: body.accessTokenExpiresAt ?? existing?.accessTokenExpiresAt ?? "",
+      absoluteExpiresAt: body.absoluteExpiresAt ?? existing?.absoluteExpiresAt ?? "",
+      tokenType: body.tokenType ?? existing?.tokenType ?? "Bearer",
+      mustChangePassword: body.mustChangePassword ?? false,
+      ...((body.refreshToken ?? existing?.refreshToken)
+        ? { refreshToken: body.refreshToken ?? existing?.refreshToken }
+        : {}),
+      ...((body.refreshExpiresAt ?? existing?.refreshExpiresAt)
+        ? { refreshExpiresAt: body.refreshExpiresAt ?? existing?.refreshExpiresAt }
+        : {}),
       driver,
-    });
-    return {
-      ok: true,
-      data: {
-        token: body.accessToken,
-        driver,
-        ...(body.mustChangePassword !== undefined ? { mustChangePassword: body.mustChangePassword } : {}),
-      },
     };
+    writeBundle(session);
+    return { ok: true, data: session };
   },
 
   async logout() {

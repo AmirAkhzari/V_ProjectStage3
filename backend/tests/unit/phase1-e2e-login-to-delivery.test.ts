@@ -461,7 +461,7 @@ describe('Phase 1 E2E HTTP lifecycle and C8/B81 lock guard', () => {
   it('completes CORS preflight -> B10 -> B67 -> C5 -> C7 -> C8 -> B68 -> B69 -> delivered', async () => {
     const h = createE2eHarness();
     const app: App = await buildApp({
-      config: testConfig(),
+      config: testConfig({ CORS_ALLOWED_ORIGINS: 'http://localhost:8445' }),
       healthChecks: [],
       verifier,
       sessionAuthority: authority,
@@ -568,7 +568,7 @@ describe('Phase 1 E2E HTTP lifecycle and C8/B81 lock guard', () => {
   it('prevents C8 from overwriting a concurrently cancelled delivery even if B81 committed right before UPDATE', async () => {
     const h = createE2eHarness({ simulateConcurrentCancelBeforeC8Update: true });
     const app: App = await buildApp({
-      config: testConfig(),
+      config: testConfig({ CORS_ALLOWED_ORIGINS: 'http://localhost:8445' }),
       healthChecks: [],
       verifier,
       sessionAuthority: authority,

@@ -70,7 +70,6 @@ function persistSession(data: {
   const permissions = data.permissions ?? data.staff.permissions ?? [];
   const roleLabel = data.staff.roleLabel || ROLE_LABELS[data.staff.role];
   const session: AdminSession = {
-    token: data.accessToken,
     staff: {
       id: data.staff.id,
       name: data.staff.name ?? roleLabel,

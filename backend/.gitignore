@@ -4,3 +4,4 @@ coverage/
 .env
 *.log
 src/modules/**/__boundary_violation__.ts
+test-results/

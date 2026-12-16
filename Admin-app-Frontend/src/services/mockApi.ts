@@ -207,7 +207,6 @@ function audit(db: Db, action: string, entity: string, entityId?: string) {
 
 function sessionFor(staff: Staff): AdminSession {
   return {
-    token: createId("tok"),
     staff,
     permissions: ROLE_PERMISSIONS[staff.role],
   };

@@ -66,6 +66,13 @@ export default defineConfig(({ mode }) => {
       port: parseInt(process.env.PORT || '8443'),
       strictPort: true,
       watch: { ignored: ['**/.figma/**'] },
+      // Dev only: the browser calls same-origin `/v1`; the dev server forwards it to the backend.
+      proxy: {
+        '/v1': {
+          target: process.env.VITE_DEV_API_TARGET ?? 'http://localhost:8787',
+          changeOrigin: true,
+        },
+      },
     },
     preview: {
       host: process.env.FIGMA_DEV_SERVER_HOST || '0.0.0.0',
