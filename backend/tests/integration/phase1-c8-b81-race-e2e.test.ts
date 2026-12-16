@@ -28,6 +28,8 @@ const DIST_A = '88000000-0000-4000-8000-0000000000d1';
 const SHOP_A_PHONE = '+989120008801';
 const STAFF_A_PHONE = '+989120008802';
 const STAFF_A_ID = '88000000-0000-4000-8000-0000000000a1';
+const STAFF_B_PHONE = '+989120008803';
+const STAFF_B_ID = '88000000-0000-4000-8000-0000000000a2';
 
 describe('Phase 1 PG16 E2E (Client/Admin/Driver Login -> Delivery) and C8/B81 race condition', () => {
   let pgRoles: StartedPostgresRoles;
@@ -130,30 +132,29 @@ describe('Phase 1 PG16 E2E (Client/Admin/Driver Login -> Delivery) and C8/B81 ra
        VALUES ($1, 'پخش یکپارچه', 'active', now())`,
       [DIST_A],
     );
+    const staffPerms = [
+      'drivers.view',
+      'drivers.manage',
+      'orders.view',
+      'orders.update',
+      'orders.cancel',
+      'deliveries.view',
+      'deliveries.assign',
+      'deliveries.confirm',
+      'deliveries.reject',
+      'deliveries.cancel',
+    ];
     await ownerPool.query(
       `INSERT INTO identity.accounts (id, typ, phone, status, session_version, must_change_password, created_at)
-       VALUES ($1, 'staff', $2, 'active', 0, false, now())`,
-      [STAFF_A_ID, STAFF_A_PHONE],
+       VALUES ($1, 'staff', $2, 'active', 0, false, now()),
+              ($3, 'staff', $4, 'active', 0, false, now())`,
+      [STAFF_A_ID, STAFF_A_PHONE, STAFF_B_ID, STAFF_B_PHONE],
     );
     await ownerPool.query(
       `INSERT INTO identity.staff_memberships (account_id, role, distributor_id, permissions)
-       VALUES ($1, 'distributor_admin', $2, $3::text[])`,
-      [
-        STAFF_A_ID,
-        DIST_A,
-        [
-          'drivers.view',
-          'drivers.manage',
-          'orders.view',
-          'orders.update',
-          'orders.cancel',
-          'deliveries.view',
-          'deliveries.assign',
-          'deliveries.confirm',
-          'deliveries.reject',
-          'deliveries.cancel',
-        ],
-      ],
+       VALUES ($1, 'distributor_admin', $2, $3::text[]),
+              ($4, 'distributor_admin', $2, $3::text[])`,
+      [STAFF_A_ID, DIST_A, staffPerms, STAFF_B_ID],
     );
 
     app = await buildApp({
@@ -176,11 +177,11 @@ describe('Phase 1 PG16 E2E (Client/Admin/Driver Login -> Delivery) and C8/B81 ra
     await pgRoles?.postgres.stop();
   });
 
-  async function loginOtp(group: 'app' | 'admin', phone: string) {
+  async function loginOtp(group: 'app' | 'admin', phone: string, ip = '198.51.100.10') {
     const send = await app.inject({
       method: 'POST',
       url: `/v1/${group}/auth/otp/send`,
-      headers: { 'x-forwarded-for': '198.51.100.10' },
+      headers: { 'x-forwarded-for': ip },
       payload: { phone },
     });
     await afterRespond;
@@ -190,7 +191,7 @@ describe('Phase 1 PG16 E2E (Client/Admin/Driver Login -> Delivery) and C8/B81 ra
     const verify = await app.inject({
       method: 'POST',
       url: `/v1/${group}/auth/otp/verify`,
-      headers: { 'x-forwarded-for': '198.51.100.10' },
+      headers: { 'x-forwarded-for': ip },
       payload: { phone, code },
     });
     await afterRespond;
@@ -413,7 +414,7 @@ describe('Phase 1 PG16 E2E (Client/Admin/Driver Login -> Delivery) and C8/B81 ra
   }, 60_000);
 
   it('serializes C8 and B81 in real PG16 without lost updates or state corruption', async () => {
-    const adminSession = await loginOtp('admin', STAFF_A_PHONE);
+    const adminSession = await loginOtp('admin', STAFF_B_PHONE, '198.51.100.12');
     const driverCreate = await app.inject({
       method: 'POST',
       url: '/v1/admin/drivers',
