@@ -53,28 +53,86 @@ export interface OrderLockRow {
   deliveryDate: string;
 }
 
-interface OrderReadRow {
+export interface AdminOrderReadRow {
   id: string;
   number: string;
   status: string;
   created_at: Date;
   delivery_date: string;
   delivery_slot: string;
+  subtotal?: string | number | null;
+  discount?: string | number | null;
+  delivery_fee?: string | number | null;
+  total?: string | number | null;
+  address_label?: string | null;
+  distributor_name?: string | null;
   cancel_reason: string | null;
   distributor_id: string;
-  distributor_name: string;
   shop_id: string;
+  shopkeeper_id?: string | null;
   shop_name: string;
   shop_phone: string | null;
   shop_city: string | null;
   shop_address: string;
 }
 
-interface OrderItemRow {
+export interface AdminOrderItemReadRow {
   id: string;
+  order_id?: string;
   name: string;
   qty: number;
   units_per_carton: number;
+  unit_price?: string | number | null;
+}
+
+function toIntOrZero(value: string | number | null | undefined): number {
+  if (value === undefined || value === null) return 0;
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isSafeInteger(n) && n >= 0 ? n : 0;
+}
+
+export function assembleAdminOrderView(
+  row: AdminOrderReadRow,
+  items: readonly AdminOrderItemReadRow[],
+  delivery: AdminOrderDeliverySummary | null,
+): AdminOrderView {
+  return {
+    id: row.id,
+    number: row.number,
+    status: row.status,
+    createdAt:
+      row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+    deliveryDate: row.delivery_date,
+    deliverySlot: row.delivery_slot,
+    subtotal: toIntOrZero(row.subtotal),
+    discount: toIntOrZero(row.discount),
+    deliveryFee: toIntOrZero(row.delivery_fee),
+    total: toIntOrZero(row.total),
+    distributorId: row.distributor_id,
+    distributorName: row.distributor_name ?? '',
+    retailerId: row.shopkeeper_id ?? row.shop_id,
+    retailerName: row.shop_name,
+    retailerPhone: row.shop_phone ?? '',
+    addressLabel:
+      row.address_label && row.address_label.length > 0 ? row.address_label : row.shop_address,
+    city: row.shop_city ?? '',
+    items: items.map((item) => {
+      const unitPrice = toIntOrZero(item.unit_price);
+      return {
+        productId: item.id,
+        name: item.name,
+        qty: item.qty,
+        unitsPerCarton: item.units_per_carton,
+        unitPrice,
+        lineTotal: unitPrice * item.qty,
+      };
+    }),
+    paymentMethod: 'gateway',
+    paymentStatus: 'pending',
+    events: [],
+    ...(row.cancel_reason ? { cancelReason: row.cancel_reason } : {}),
+    delivery,
+  };
 }
 
 /**
@@ -130,11 +188,12 @@ export async function readAdminOrderView(
   client: pg.PoolClient,
   input: { orderId: string; delivery: AdminOrderDeliverySummary | null },
 ): Promise<AdminOrderView | undefined> {
-  const found = await client.query<OrderReadRow>(
+  const found = await client.query<AdminOrderReadRow>(
     `SELECT o.id, o.number, o.status, o.created_at,
             o.delivery_date::text AS delivery_date, o.delivery_slot, o.cancel_reason,
-            o.distributor_id, d.name AS distributor_name,
-            s.id AS shop_id, s.name AS shop_name, s.phone AS shop_phone,
+            o.subtotal, o.discount, o.delivery_fee, o.total, o.address_label,
+            o.distributor_id, COALESCE(NULLIF(o.distributor_name, ''), d.name) AS distributor_name,
+            o.shop_id, o.shopkeeper_id, s.name AS shop_name, s.phone AS shop_phone,
             s.city AS shop_city, s.address AS shop_address
        FROM ordering.orders o
        JOIN tenancy.distributors d ON d.id = o.distributor_id
@@ -145,44 +204,13 @@ export async function readAdminOrderView(
   const row = found.rows[0];
   if (!row) return undefined;
 
-  const itemsRes = await client.query<OrderItemRow>(
-    `SELECT id, name, qty, units_per_carton
+  const itemsRes = await client.query<AdminOrderItemReadRow>(
+    `SELECT id, name, qty, units_per_carton, unit_price
        FROM ordering.order_items
       WHERE order_id = $1
       ORDER BY name, id`,
     [input.orderId],
   );
 
-  return {
-    id: row.id,
-    number: row.number,
-    status: row.status,
-    createdAt: row.created_at.toISOString(),
-    deliveryDate: row.delivery_date,
-    deliverySlot: row.delivery_slot,
-    subtotal: 0,
-    discount: 0,
-    deliveryFee: 0,
-    total: 0,
-    distributorId: row.distributor_id,
-    distributorName: row.distributor_name,
-    retailerId: row.shop_id,
-    retailerName: row.shop_name,
-    retailerPhone: row.shop_phone ?? '',
-    addressLabel: row.shop_address,
-    city: row.shop_city ?? '',
-    items: itemsRes.rows.map((item) => ({
-      productId: item.id,
-      name: item.name,
-      qty: item.qty,
-      unitsPerCarton: item.units_per_carton,
-      unitPrice: 0,
-      lineTotal: 0,
-    })),
-    paymentMethod: 'gateway',
-    paymentStatus: 'pending',
-    events: [],
-    ...(row.cancel_reason ? { cancelReason: row.cancel_reason } : {}),
-    delivery: input.delivery,
-  };
+  return assembleAdminOrderView(row, itemsRes.rows, input.delivery);
 }

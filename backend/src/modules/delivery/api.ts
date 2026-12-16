@@ -4,7 +4,9 @@ import {
   closeActiveDeliveryForOrderCancel,
   ensureVerificationCodeOnOrderShipped,
   getOrderDeliverySummaryRow,
+  getOrderDeliverySummaryRows,
   hasActiveDelivery,
+  resolveDeliveryDriverNames,
   resolveSummaryDriverName,
   type OrderDeliverySummaryRow,
 } from './application/manageDeliveries.js';
@@ -30,11 +32,20 @@ export interface DeliveryApi {
     client: pg.PoolClient,
     input: { orderId: string },
   ): Promise<OrderDeliverySummaryRow | null>;
+  getOrderDeliverySummaryRows(
+    client: pg.PoolClient,
+    input: { orderIds: readonly string[] },
+  ): Promise<Map<string, OrderDeliverySummaryRow>>;
   resolveSummaryDriverName(
     identityPool: pg.Pool | undefined,
     tenant: TenantContext,
     summary: OrderDeliverySummaryRow | null,
   ): Promise<(OrderDeliverySummaryRow & { driverName: string }) | null>;
+  resolveDeliveryDriverNames(
+    identityPool: pg.Pool | undefined,
+    tenant: TenantContext,
+    summaries: readonly OrderDeliverySummaryRow[],
+  ): Promise<Map<string, string>>;
 }
 
 export function createDeliveryApi(): DeliveryApi {
@@ -43,6 +54,8 @@ export function createDeliveryApi(): DeliveryApi {
     closeActiveDeliveryForOrderCancel,
     ensureVerificationCodeOnOrderShipped,
     getOrderDeliverySummaryRow,
+    getOrderDeliverySummaryRows,
     resolveSummaryDriverName,
+    resolveDeliveryDriverNames,
   };
 }
