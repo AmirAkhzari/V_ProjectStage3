@@ -99,6 +99,18 @@ export interface OrderDeliverySummaryRow {
   rejectionReason: string | null;
 }
 
+function toSummaryRow(row: SummaryRow): OrderDeliverySummaryRow {
+  return {
+    id: row.id,
+    driverId: row.driver_id,
+    status: row.status,
+    sequence: row.sequence,
+    submittedAt: row.submitted_at?.toISOString() ?? null,
+    confirmedAt: row.confirmed_at?.toISOString() ?? null,
+    rejectionReason: row.rejection_reason,
+  };
+}
+
 export async function getOrderDeliverySummaryRow(
   client: pg.PoolClient,
   input: { orderId: string },
@@ -114,16 +126,30 @@ export async function getOrderDeliverySummaryRow(
     [input.orderId],
   );
   const row = found.rows[0];
-  if (!row) return null;
-  return {
-    id: row.id,
-    driverId: row.driver_id,
-    status: row.status,
-    sequence: row.sequence,
-    submittedAt: row.submitted_at?.toISOString() ?? null,
-    confirmedAt: row.confirmed_at?.toISOString() ?? null,
-    rejectionReason: row.rejection_reason,
-  };
+  return row ? toSummaryRow(row) : null;
+}
+
+export async function getOrderDeliverySummaryRows(
+  client: pg.PoolClient,
+  input: { orderIds: readonly string[] },
+): Promise<Map<string, OrderDeliverySummaryRow>> {
+  const result = new Map<string, OrderDeliverySummaryRow>();
+  if (input.orderIds.length === 0) return result;
+  const found = await client.query<SummaryRow & { order_id: string }>(
+    `SELECT DISTINCT ON (order_id)
+            order_id, id, driver_id, status, sequence, submitted_at, confirmed_at, rejection_reason
+       FROM delivery.assignments
+      WHERE order_id = ANY($1::uuid[])
+      ORDER BY order_id,
+               (status IN ('assigned', 'awaiting_confirmation')) DESC,
+               assigned_at DESC,
+               id DESC`,
+    [input.orderIds],
+  );
+  for (const row of found.rows) {
+    result.set(row.order_id, toSummaryRow(row));
+  }
+  return result;
 }
 
 export async function resolveSummaryDriverName(
@@ -137,6 +163,15 @@ export async function resolveSummaryDriverName(
     ...summary,
     driverName: names.get(summary.driverId) ?? '',
   };
+}
+
+export async function resolveDeliveryDriverNames(
+  identityPool: pg.Pool | undefined,
+  tenant: TenantContext,
+  summaries: readonly OrderDeliverySummaryRow[],
+): Promise<Map<string, string>> {
+  if (summaries.length === 0) return new Map();
+  return resolveDriverNames(identityPool, tenant, [...new Set(summaries.map((s) => s.driverId))]);
 }
 
 export async function hasActiveDelivery(

@@ -71,6 +71,7 @@ const NO_STORE_OPERATION_IDS: ReadonlySet<string> = new Set([
   'A31',
   'A32',
   'A34',
+  'A37',
   'C4',
   'C5',
   'C6',
@@ -79,9 +80,12 @@ const NO_STORE_OPERATION_IDS: ReadonlySet<string> = new Set([
   'C9',
   'C11',
   'B83',
-  // B9/B10/B61-B64/B68-B70/B81 carry driver PII or retailer/order details.
+  // B7/B8/B9/B10/B37/B61-B64/B68-B70/B81 carry driver PII or retailer/order details.
+  'B7',
+  'B8',
   'B9',
   'B10',
+  'B37',
   'B61',
   'B62',
   'B63',
@@ -118,7 +122,8 @@ export function createRouteGroup(spec: RouteGroupSpec): FastifyPluginAsync<Route
           operationId === 'A6' ||
           operationId === 'A19' ||
           operationId === 'A31' ||
-          operationId === 'A32';
+          operationId === 'A32' ||
+          operationId === 'A37';
         void reply.header('cache-control', privateNoStore ? 'private, no-store' : 'no-store');
         if (privateNoStore) {
           void reply.header('x-content-type-options', 'nosniff');
