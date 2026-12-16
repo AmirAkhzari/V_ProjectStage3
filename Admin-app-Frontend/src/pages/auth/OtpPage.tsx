@@ -10,7 +10,8 @@ import { toAsciiDigits, toFaDigits } from "@/lib/format";
 import { DEMO_OTP } from "@/types";
 import OtpSlots from "@/components/ui/OtpSlots";
 
-const LENGTH = 5;
+const isHttp = import.meta.env.VITE_API_MODE === "http";
+const LENGTH = isHttp ? 6 : DEMO_OTP.length;
 
 export default function OtpPage() {
   const navigate = useNavigate();
@@ -87,7 +88,7 @@ export default function OtpPage() {
       <div>
         <h1 className="text-[22px] font-semibold">کد تایید</h1>
         <p className="mt-1 text-[13px] text-label-secondary">
-          کد ۵ رقمی ارسال‌شده به{" "}
+          کد {toFaDigits(LENGTH)} رقمی ارسال‌شده به{" "}
           <span className="ltr inline-block font-semibold text-foreground">{formatPhoneDisplay(phone)}</span> را وارد
           کنید.
         </p>
@@ -103,9 +104,9 @@ export default function OtpPage() {
       />
       {error ? (
         <p className="text-[12px] text-destructive">{error}</p>
-      ) : (
+      ) : !isHttp ? (
         <p className="text-[12px] text-label-tertiary">کد نمایشی: {toFaDigits(DEMO_OTP)}</p>
-      )}
+      ) : null}
 
       <Button
         size="lg"

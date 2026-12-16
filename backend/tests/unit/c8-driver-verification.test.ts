@@ -93,6 +93,13 @@ async function withApp(
       return { rows: [{ verification_locked_until: lockedUntil }] };
     }
     if (sql.includes("SET status = 'awaiting_confirmation'")) {
+      if (
+        !state.row ||
+        state.row['status'] !== 'assigned' ||
+        state.row['verification_code'] !== params?.[1]
+      ) {
+        return { rows: [] };
+      }
       state.approvals += 1;
       state.row = {
         ...state.row,
@@ -102,7 +109,7 @@ async function withApp(
         verification_locked_until: null,
         locked: false,
       };
-      return { rows: [] };
+      return { rows: [{ id: DELIVERY_ID }] };
     }
     if (sql.includes('FROM ordering.order_items')) return { rows: ITEMS };
     return { rows: [] };

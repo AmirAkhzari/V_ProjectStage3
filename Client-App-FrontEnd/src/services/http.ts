@@ -93,8 +93,12 @@ async function refreshTokens() {
       writeBundle(null);
       return false;
     }
-    const data = (await res.json()) as { accessToken: string; refreshToken: string };
-    writeBundle({ ...bundle, accessToken: data.accessToken, refreshToken: data.refreshToken });
+    const data = (await res.json()) as { accessToken: string; refreshToken?: string };
+    writeBundle({
+      ...bundle,
+      accessToken: data.accessToken,
+      refreshToken: data.refreshToken ?? bundle.refreshToken,
+    });
     return true;
   })().finally(() => {
     refreshInflight = null;
@@ -104,12 +108,13 @@ async function refreshTokens() {
 
 export async function apiFetch<T>(path: string, init: RequestInit & { json?: unknown; idempotency?: boolean } = {}): Promise<T> {
   const { json, idempotency, headers: extra, ...rest } = init;
+  const idempotencyKey = idempotency ? crypto.randomUUID() : undefined;
   const run = async (retried: boolean): Promise<T> => {
     const bundle = readBundle();
     const headers = new Headers(extra);
     if (json !== undefined) headers.set("Content-Type", "application/json");
     if (bundle?.accessToken) headers.set("Authorization", `Bearer ${bundle.accessToken}`);
-    if (idempotency) headers.set("Idempotency-Key", crypto.randomUUID());
+    if (idempotencyKey) headers.set("Idempotency-Key", idempotencyKey);
     const res = await fetch(`${appApiBase()}${path}`, {
       ...rest,
       headers,
@@ -122,7 +127,13 @@ export async function apiFetch<T>(path: string, init: RequestInit & { json?: unk
     if (res.status === 204) return undefined as T;
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new ApiClientError(errorMessage(data, `HTTP ${res.status}`), errorCode(data), res.status, data);
+      throw new ApiClientError(
+        errorMessage(data, `HTTP ${res.status}`),
+        errorCode(data),
+        res.status,
+        data,
+        res.headers.get("Retry-After") ?? undefined,
+      );
     }
     return data as T;
   };

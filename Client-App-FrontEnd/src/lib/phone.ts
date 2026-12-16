@@ -12,6 +12,12 @@ export function isValidIranMobile(raw: string) {
   return /^09\d{9}$/.test(normalizePhone(raw));
 }
 
+export function toE164IranPhone(raw: string): string | null {
+  const local = normalizePhone(raw);
+  if (!/^09\d{9}$/.test(local)) return null;
+  return `+98${local.slice(1)}`;
+}
+
 export function formatPhoneDisplay(raw: string) {
   const phone = normalizePhone(raw);
   return phone.replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);

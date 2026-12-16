@@ -9,12 +9,15 @@ import { toAsciiDigits, toFaDigits } from "@/lib/format";
 import { formatPhoneDisplay } from "@/lib/phone";
 import { DEMO_OTP } from "@/types";
 import { api } from "@/services/client";
+import { shouldUseHttpApi } from "@/services/http";
 import { useAppStore } from "@/store/useAppStore";
 
 export default function OtpPage() {
   const navigate = useNavigate();
   const phone = (useLocation().state as { phone?: string } | null)?.phone;
-  const [digits, setDigits] = useState(["", "", "", "", ""]);
+  const isHttp = shouldUseHttpApi();
+  const otpLength = isHttp ? 6 : DEMO_OTP.length;
+  const [digits, setDigits] = useState<string[]>(() => Array(otpLength).fill(""));
   const [seconds, setSeconds] = useState(119);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -39,16 +42,16 @@ export default function OtpPage() {
   const handleDigit = (i: number, val: string) => {
     const only = toAsciiDigits(val).replace(/\D/g, "");
     if (only.length > 1) {
-      const next = ["", "", "", "", ""];
-      only.slice(0, 5).split("").forEach((ch, idx) => { next[idx] = ch; });
+      const next = Array(otpLength).fill("");
+      only.slice(0, otpLength).split("").forEach((ch, idx) => { next[idx] = ch; });
       setDigits(next);
-      refs.current[Math.min(only.length - 1, 4)]?.focus();
+      refs.current[Math.min(only.length - 1, otpLength - 1)]?.focus();
       return;
     }
     const next = [...digits];
     next[i] = only.slice(-1);
     setDigits(next);
-    if (only && i < 4) refs.current[i + 1]?.focus();
+    if (only && i < otpLength - 1) refs.current[i + 1]?.focus();
   };
 
   const submit = async () => {
@@ -59,7 +62,7 @@ export default function OtpPage() {
       const res = await api.verifyOtp(phone, code);
       if (!res.ok) {
         setError(res.error);
-        setDigits(["", "", "", "", ""]);
+        setDigits(Array(otpLength).fill(""));
         refs.current[0]?.focus();
         return;
       }
@@ -85,7 +88,7 @@ export default function OtpPage() {
           <span className="text-accent"><IconCheck size={40} /></span>
           <h1 className="text-[26px] font-extrabold mt-4 mb-2">تایید شماره</h1>
           <p className="text-[15px] leading-8">کد تایید به <strong>{formatPhoneDisplay(phone ?? "")}</strong> ارسال شد</p>
-          <p className="text-[12px] text-text-secondary mt-1">کد آزمایشی: {toFaDigits(DEMO_OTP)}</p>
+          {!isHttp && <p className="text-[12px] text-text-secondary mt-1">کد آزمایشی: {toFaDigits(DEMO_OTP)}</p>}
           <button type="button" onClick={() => navigate("/login")} className="text-text-link text-[13px] font-semibold mt-1">ویرایش شماره</button>
         </div>
         <label className="text-[13px] font-semibold mb-3"><span className="text-error">*</span> کد پیامک شده را وارد کنید</label>

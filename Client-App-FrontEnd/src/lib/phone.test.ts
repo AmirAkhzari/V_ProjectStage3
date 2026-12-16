@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isValidIranMobile, normalizePhone } from '@/lib/phone'
+import { isValidIranMobile, normalizePhone, toE164IranPhone } from '@/lib/phone'
 import { cartTotal } from '@/services/api'
 import { MIN_ORDER } from '@/types'
 
@@ -7,12 +7,16 @@ describe('phone validation', () => {
   it('accepts Iranian mobile numbers with Persian digits', () => {
     expect(isValidIranMobile('۰۹۱۲۳۴۵۶۷۸۹')).toBe(true)
     expect(normalizePhone('09123456789')).toBe('09123456789')
+    expect(toE164IranPhone('۰۹۱۲۳۴۵۶۷۸۹')).toBe('+989123456789')
+    expect(toE164IranPhone('+989123456789')).toBe('+989123456789')
+    expect(toE164IranPhone('00989123456789')).toBe('+989123456789')
   })
 
   it('rejects short or landline numbers', () => {
     expect(isValidIranMobile('0912')).toBe(false)
     expect(isValidIranMobile('02191000000')).toBe(false)
     expect(isValidIranMobile('')).toBe(false)
+    expect(toE164IranPhone('02191000000')).toBeNull()
   })
 })
 

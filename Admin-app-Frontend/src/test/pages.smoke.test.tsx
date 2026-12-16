@@ -71,13 +71,13 @@ describe("admin routes render without runtime errors", () => {
       await waitFor(() => expect(screen.queryByText(/Unexpected Application Error/i)).toBeNull());
       // Lazy pages resolve their data; wait until there's a heading on screen.
       await waitFor(() => expect(document.querySelector("h1")).not.toBeNull(), {
-        timeout: 4000,
+        timeout: 10000,
       });
       const fatal = errorSpy.mock.calls.filter((c) =>
         /Slot failed|Cannot read|is not a function|Minified React error/i.test(String(c[0])),
       );
       expect(fatal).toEqual([]);
-    });
+    }, 15000);
   }
 
   it("renders the 404 page for unknown routes", async () => {

@@ -63,9 +63,11 @@ describe('CORS on the built app', () => {
     });
     expect(res.statusCode).toBe(204);
     expect(res.headers['access-control-allow-origin']).toBe(CLIENT);
+    expect(res.headers['access-control-expose-headers']).toBe('Retry-After');
     expect(res.headers['access-control-allow-methods']).toContain('POST');
     expect(res.headers['access-control-allow-headers']).toContain('idempotency-key');
     expect(res.headers['access-control-allow-headers']).toContain('authorization');
+    expect(res.headers['access-control-allow-headers']).toContain('x-scope-distributor');
     expect(res.headers['access-control-max-age']).toBe('600');
   });
 

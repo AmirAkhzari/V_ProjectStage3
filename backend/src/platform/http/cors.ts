@@ -2,8 +2,9 @@ import type { FastifyInstance } from 'fastify';
 
 /** Methods the three frontends use. Anything else is not offered to a browser. */
 const ALLOWED_METHODS = 'GET,POST,PUT,PATCH,DELETE';
-/** Request headers a browser may send. Authorization carries the bearer token. */
-const ALLOWED_HEADERS = 'authorization,content-type,idempotency-key';
+/** Request headers a browser may send. Authorization carries the bearer token; X-Scope-Distributor scopes Admin requests. */
+const ALLOWED_HEADERS = 'authorization,content-type,idempotency-key,x-scope-distributor';
+const EXPOSE_HEADERS = 'Retry-After';
 const PREFLIGHT_MAX_AGE_SECONDS = '600';
 
 /**
@@ -48,6 +49,7 @@ export function registerCors(app: FastifyInstance, origins: readonly string[]): 
     const origin = request.headers.origin;
     if (typeof origin !== 'string' || !allowed.has(origin)) return;
     reply.header('access-control-allow-origin', origin);
+    reply.header('access-control-expose-headers', EXPOSE_HEADERS);
     reply.header('vary', 'Origin');
     if (request.method === 'OPTIONS' && request.headers['access-control-request-method']) {
       reply.header('access-control-allow-methods', ALLOWED_METHODS);

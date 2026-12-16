@@ -38,7 +38,9 @@ import type {
   SubscriptionFilters,
 } from "./api";
 import { apiFetch, readBundle, writeBundle, writeScope } from "./http";
+import { toAsciiDigits } from "@/lib/format";
 import { ROLE_LABELS } from "@/lib/permissions";
+import { normalizePhone, toE164IranPhone } from "@/lib/phone";
 
 function ok<T>(data: T): ApiOk<T> {
   return { ok: true, data };
@@ -47,18 +49,38 @@ function fail(error: string): ApiError {
   return { ok: false, error };
 }
 
+type StaffResponseShape = {
+  id: string;
+  phone: string;
+  role: AdminSession["staff"]["role"];
+  distributorId?: string | null;
+  permissions?: Permission[];
+  name?: string | null;
+  roleLabel?: string;
+  lastLoginAt?: string;
+  active?: boolean;
+};
+
 function persistSession(data: {
   accessToken: string;
   refreshToken: string;
-  staff: AdminSession["staff"];
-  permissions: Permission[];
+  staff: StaffResponseShape;
+  permissions?: Permission[];
 }): AdminSession {
+  const permissions = data.permissions ?? data.staff.permissions ?? [];
+  const roleLabel = data.staff.roleLabel || ROLE_LABELS[data.staff.role];
   const session: AdminSession = {
     staff: {
-      ...data.staff,
-      roleLabel: data.staff.roleLabel || ROLE_LABELS[data.staff.role],
+      id: data.staff.id,
+      name: data.staff.name ?? roleLabel,
+      phone: data.staff.phone,
+      role: data.staff.role,
+      roleLabel,
+      ...(data.staff.distributorId ? { distributorId: data.staff.distributorId } : {}),
+      ...(data.staff.lastLoginAt ? { lastLoginAt: data.staff.lastLoginAt } : {}),
+      active: data.staff.active !== false,
     },
-    permissions: data.permissions,
+    permissions,
   };
   writeBundle({ accessToken: data.accessToken, refreshToken: data.refreshToken, session });
   if (session.staff.role === "distributor_admin" && session.staff.distributorId) {
@@ -136,7 +158,16 @@ function mapOrder(row: Record<string, unknown>): Order {
     paymentMethod: (row.paymentMethod as Order["paymentMethod"]) ?? "gateway",
     paymentStatus: (row.paymentStatus as Order["paymentStatus"]) ?? "pending",
     couponCode: row.couponCode as string | undefined,
-    events: (Array.isArray(row.events) ? row.events : []) as Order["events"],
+    events: (Array.isArray(row.events) ? row.events : []).map((ev, idx) => {
+      const event = ev as Partial<Order["events"][number]>;
+      return {
+        id: event.id ?? `${String(row.id)}-${idx}`,
+        status: event.status ?? status,
+        at: event.at ?? String(row.createdAt ?? ""),
+        actorName: event.actorName ?? "",
+        ...(event.note !== undefined ? { note: event.note } : {}),
+      };
+    }),
     cancelReason: row.cancelReason as string | undefined,
     delivery: (row.delivery as Order["delivery"]) ?? null,
   };
@@ -215,21 +246,31 @@ export const httpApi: AdminApi = {
   },
 
   async sendOtp(phone) {
+    const e164 = toE164IranPhone(phone);
+    if (!e164) return fail("شماره موبایل معتبر وارد کنید (مثال ۰۹۱۲۳۴۵۶۷۸۹)");
     try {
-      return ok(await apiFetch<{ phone: string }>("/admin/auth/otp/send", { method: "POST", json: { phone } }));
+      await apiFetch<{ status: string; expiresInSeconds: number; resendAfterSeconds: number }>("/admin/auth/otp/send", {
+        method: "POST",
+        scope: false,
+        json: { phone: e164 },
+      });
+      return ok({ phone: normalizePhone(phone) });
     } catch (e) {
       return fail(e instanceof Error ? e.message : "ارسال کد ناموفق بود");
     }
   },
 
   async verifyOtp(phone, code) {
+    const e164 = toE164IranPhone(phone);
+    if (!e164) return fail("شماره موبایل معتبر نیست");
+    const normalizedCode = toAsciiDigits(code).trim();
     try {
       const data = await apiFetch<{
         accessToken: string;
         refreshToken: string;
-        staff: AdminSession["staff"];
-        permissions: Permission[];
-      }>("/admin/auth/otp/verify", { method: "POST", json: { phone, code } });
+        staff: StaffResponseShape;
+        permissions?: Permission[];
+      }>("/admin/auth/otp/verify", { method: "POST", scope: false, json: { phone: e164, code: normalizedCode } });
       return ok(persistSession(data));
     } catch (e) {
       return fail(e instanceof Error ? e.message : "کد تایید نادرست است");
@@ -237,21 +278,19 @@ export const httpApi: AdminApi = {
   },
 
   async loginDemo(role) {
+    void role;
     const data = await apiFetch<{
       accessToken: string;
       refreshToken: string;
-      staff: AdminSession["staff"];
-      permissions: Permission[];
-    }>("/admin/auth/demo", { method: "POST", json: { role } });
+      staff: StaffResponseShape;
+      permissions?: Permission[];
+    }>("/admin/auth/demo", { method: "POST", scope: false });
     return ok(persistSession(data));
   },
 
   async logout() {
-    const bundle = readBundle();
     try {
-      if (bundle?.refreshToken) {
-        await apiFetch("/admin/auth/logout", { method: "POST", json: { refreshToken: bundle.refreshToken } });
-      }
+      await apiFetch("/admin/auth/logout", { method: "POST", scope: false });
     } catch {
       /* ignore */
     }
@@ -378,15 +417,21 @@ export const httpApi: AdminApi = {
   },
 
   async saveDistributor(input) {
+    if (input.id) {
+      // B27 accepts strictly `{ name }`.
+      const row = await apiFetch<Record<string, unknown>>(`/admin/distributors/${input.id}`, {
+        method: "PUT",
+        json: { name: input.name },
+      });
+      return mapDistributor(row);
+    }
     const fee = input.deliveryFee === "free" ? 0 : Number(input.deliveryFee);
     const body = {
       ...input,
       acceptingOrders: input.status !== "full",
       deliveryFee: fee,
     };
-    const row = input.id
-      ? await apiFetch<Record<string, unknown>>(`/admin/distributors/${input.id}`, { method: "PUT", json: body })
-      : await apiFetch<Record<string, unknown>>("/admin/distributors", { method: "POST", json: body });
+    const row = await apiFetch<Record<string, unknown>>("/admin/distributors", { method: "POST", json: body });
     const saved = mapDistributor(row);
     if (input.cities?.length) {
       const cities = await apiFetch<Array<{ id: string; name: string }>>("/admin/cities");
@@ -554,6 +599,7 @@ export const httpApi: AdminApi = {
       const res = await apiFetch<{ ok?: boolean; data?: WalletAccount }>(`/admin/wallets/${retailerId}/adjust`, {
         method: "POST",
         json: { amount, note },
+        idempotency: true,
       });
       return ok(res.data ?? (res as unknown as WalletAccount));
     } catch (e) {
@@ -633,8 +679,7 @@ export const httpApi: AdminApi = {
     await apiFetch("/admin/dev/reset-demo", { method: "POST" });
   },
 
-  // Driver/delivery endpoints are specified in ../Driver-FrontEnd/docs/DRIVER_DESIGN_PROPOSAL.md §18;
-  // the backend does not implement them yet.
+  // Live driver/delivery endpoints (B10, B61–B70, B81).
   async getDrivers(opts) {
     const qs = new URLSearchParams();
     if (opts?.activeOnly) qs.set("active", "true");
@@ -710,6 +755,16 @@ export const httpApi: AdminApi = {
   async rejectDelivery(deliveryId, reason) {
     return guarded(() =>
       apiFetch<Delivery>(`/admin/deliveries/${deliveryId}/reject`, {
+        method: "POST",
+        json: { reason },
+        idempotency: true,
+      }),
+    );
+  },
+
+  async cancelDelivery(deliveryId, reason) {
+    return guarded(() =>
+      apiFetch<Delivery>(`/admin/deliveries/${deliveryId}/cancel`, {
         method: "POST",
         json: { reason },
         idempotency: true,

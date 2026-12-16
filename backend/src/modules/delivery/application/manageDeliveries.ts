@@ -275,6 +275,24 @@ export async function assignDriverToOrder(
         [orderId],
       );
       const active = activeRes.rows[0];
+      if (active) {
+        // Lock order -> delivery consistently with B81/B69/B70/C8 before re-checking awaiting status.
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+          `delivery:${active.id}`,
+        ]);
+        const latestActive = await client.query<{ id: string; driver_id: string; status: string }>(
+          `SELECT id, driver_id, status
+             FROM delivery.assignments
+            WHERE id = $1 AND status IN ('assigned', 'awaiting_confirmation')
+            FOR UPDATE`,
+          [active.id],
+        );
+        const latest = latestActive.rows[0];
+        if (latest) {
+          active.status = latest.status;
+          active.driver_id = latest.driver_id;
+        }
+      }
       if (active?.status === 'awaiting_confirmation') throw awaitingConfirmation();
 
       if (driverId === null) {
