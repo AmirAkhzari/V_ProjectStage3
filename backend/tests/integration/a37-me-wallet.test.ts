@@ -106,7 +106,7 @@ describe('A37 GET /v1/app/me/wallet (PG16 + Redis + EdDSA)', () => {
     );
     await ownerPool.query(
       `INSERT INTO payment.payments (id, shopkeeper_id, kind, amount, status, provider, idempotency_key, paid_at, created_at, updated_at)
-       VALUES ($1, $2, 'wallet', 8000000000, 'paid', 'mock', 'wallet-seed-pay-key-0001', now(), now(), now())`,
+       VALUES ($1, $2, 'subscription', 8000000000, 'paid', 'mock', 'wallet-seed-pay-key-0001', now(), now(), now())`,
       [PAY_1, S1],
     );
     await ownerPool.query(
