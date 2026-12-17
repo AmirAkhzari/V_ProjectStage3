@@ -1,6 +1,8 @@
 import type { Address, AppConfig, CartItem, Distributor, HomeBanner, Order, PendingPayment, Product, RetailerMe, RetailerSubscription, Session, SubscriptionHistoryItem, User, WalletTransaction } from "@/types";
 import type { CityDeal, PriceCompareRow } from "@/lib/deals";
 import { isMarketplaceRequiresPro } from "@/lib/apiError";
+import { fuzzyScore } from "@/lib/search";
+import { toE164IranPhone } from "@/lib/phone";
 import { MIN_ORDER, PRO_MONTHLY_PRICE, WALLET_MAX, WALLET_MIN } from "@/types";
 import type { ApiError, ApiOk, SlotDay, VisitorApi } from "./api";
 import { apiFetch, readBundle, writeBundle } from "./http";
@@ -186,7 +188,9 @@ const jalaliToGregorian = {
 export const httpApi: VisitorApi = {
   async sendOtp(phone) {
     try {
-      const data = await apiFetch<{ phone: string }>("/auth/otp/send", { method: "POST", json: { phone } });
+      const normalized = toE164IranPhone(phone);
+      if (!normalized) throw new Error("شماره موبایل معتبر نیست");
+      const data = await apiFetch<{ phone: string }>("/auth/otp/send", { method: "POST", json: { phone: normalized } });
       return ok(data);
     } catch (e) {
       return fail(e instanceof Error ? e.message : "ارسال کد ناموفق بود");
@@ -195,9 +199,11 @@ export const httpApi: VisitorApi = {
 
   async verifyOtp(phone, code) {
     try {
+      const normalized = toE164IranPhone(phone);
+      if (!normalized) throw new Error("شماره موبایل معتبر نیست");
       const data = await apiFetch<{ accessToken: string; refreshToken: string; user: User }>("/auth/otp/verify", {
         method: "POST",
-        json: { phone, code },
+        json: { phone: normalized, code },
       });
       return ok(persistAuth(data));
     } catch (e) {
@@ -415,7 +421,17 @@ export const httpApi: VisitorApi = {
   },
 
   async searchProducts(query, distributorId) {
-    if (!LIVE.A21) return mockApi.searchProducts(query, distributorId);
+    if (!LIVE.A21) {
+      if (!query.trim()) return [];
+      if (!distributorId) notLiveYet();
+      // A19 is entitlement-checked, but capped at 1,000 offers; this is not a replacement for A21.
+      const { products } = await this.getCatalog(distributorId);
+      return products
+        .map((product) => ({ product, score: Math.max(fuzzyScore(query, product.name), fuzzyScore(query, product.sku), fuzzyScore(query, product.brand)) }))
+        .filter(({ score }) => score > 0)
+        .sort((a, b) => b.score - a.score)
+        .map(({ product }) => product);
+    }
     const qs = new URLSearchParams({ q: query });
     if (distributorId) qs.set("distributorId", distributorId);
     const rows = await apiFetch<Product[]>(`/search?${qs}`);

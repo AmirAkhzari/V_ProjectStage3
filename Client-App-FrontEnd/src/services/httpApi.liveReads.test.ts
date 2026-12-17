@@ -9,6 +9,15 @@ beforeEach(() => { writeBundle(token); });
 afterEach(() => { writeBundle(null); vi.unstubAllGlobals(); });
 
 describe("live customer reads", () => {
+  it("sends normalized phone numbers for both OTP requests", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ status: "sent" })).mockResolvedValueOnce(json({ accessToken: "new", refreshToken: "new-refresh", user: { id: "u", name: "User", phone: "+989120000099" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await httpApi.sendOtp("۰۹۱۲۰۰۰۰۰۹۹")).ok).toBe(true);
+    expect((await httpApi.verifyOtp("09120000099", "123456")).ok).toBe(true);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({ phone: "+989120000099" });
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1].body))).toEqual({ phone: "+989120000099", code: "123456" });
+  });
+
   it("reads authenticated config including intentionally empty lists", async () => {
     const config = { minOrder: 500000, walletMin: 10000, walletMax: 10000000, proMonthlyPrice: 1490000, cities: [], categories: [], banners: [], plan: "pro", primaryDistributorId: null, subscriptionExpiresAt: null };
     const fetchMock = vi.fn().mockResolvedValue(json(config));
@@ -26,6 +35,30 @@ describe("live customer reads", () => {
     expect(catalog.products[0]).toMatchObject(product);
     expect(catalog.categories).toEqual(["Food"]);
     expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/v1\/app\/distributors\/distributor-id\/catalog$/);
+  });
+
+  it("searches only the selected distributor's real catalog", async () => {
+    const product = { id: "p1", name: "Milk", brand: "Dairy", sku: "ABC", price: 120, category: "Food", available: true };
+    const fetchMock = vi.fn().mockResolvedValue(json({ products: [product], categories: ["Food"] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const found = await httpApi.searchProducts("milk", "distributor-id");
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject(product);
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/distributors\/distributor-id\/catalog$/);
+    expect(new Headers(fetchMock.mock.calls[0][1].headers).get("Authorization")).toBe("Bearer access");
+  });
+
+  it("does not use demo data or call the network for blank or unscoped searches", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await httpApi.searchProducts(" ", "d")).toEqual([]);
+    await expect(httpApi.searchProducts("milk")).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("propagates catalog authorization failures during search", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ error: { code: "MARKETPLACE_REQUIRES_PRO", message: "denied" } }, 403)));
+    await expect(httpApi.searchProducts("milk", "foreign")).rejects.toMatchObject({ status: 403, code: "MARKETPLACE_REQUIRES_PRO" });
   });
 
   it("preserves wallet ledger kinds, signed amounts and references", async () => {
