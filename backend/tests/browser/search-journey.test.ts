@@ -124,19 +124,18 @@ describe('browser: OTP login and distributor catalog search', () => {
         stdio: 'ignore',
       },
     );
-    await expect
-      .poll(
-        async () => {
-          if (vite.exitCode !== null) throw new Error('Vite exited before startup');
-          try {
-            return (await fetch(clientUrl)).status;
-          } catch {
-            return 0;
-          }
-        },
-        { timeout: 60_000, interval: 200 },
-      )
-      .toBe(200);
+    const deadline = Date.now() + 60_000;
+    let ready = false;
+    while (Date.now() < deadline && !ready) {
+      if (vite.exitCode !== null) throw new Error('Vite exited before startup');
+      try {
+        ready = (await fetch(clientUrl)).status === 200;
+      } catch {
+        // The server is still starting.
+      }
+      if (!ready) await new Promise((resolveWait) => setTimeout(resolveWait, 200));
+    }
+    if (!ready) throw new Error('Vite did not become ready');
     const executablePath = process.env['BROWSER_EXECUTABLE_PATH'];
     browser = await chromium.launch({
       headless: true,
