@@ -246,6 +246,13 @@
       "when": 1796100000000,
       "tag": "0034_p3_a37_wallet_read",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796200000000,
+      "tag": "0035_b18_admin_categories",
+      "breakpoints": true
     }
   ]
 }

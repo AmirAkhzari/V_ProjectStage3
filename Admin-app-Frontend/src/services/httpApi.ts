@@ -425,24 +425,8 @@ export const httpApi: AdminApi = {
       });
       return mapDistributor(row);
     }
-    const fee = input.deliveryFee === "free" ? 0 : Number(input.deliveryFee);
-    const body = {
-      ...input,
-      acceptingOrders: input.status !== "full",
-      deliveryFee: fee,
-    };
-    const row = await apiFetch<Record<string, unknown>>("/admin/distributors", { method: "POST", json: body });
-    const saved = mapDistributor(row);
-    if (input.cities?.length) {
-      const cities = await apiFetch<Array<{ id: string; name: string }>>("/admin/cities");
-      const cityIds = input.cities
-        .map((name) => cities.find((c) => c.name === name)?.id)
-        .filter((id): id is string => Boolean(id));
-      if (cityIds.length) {
-        await apiFetch(`/admin/distributors/${saved.id}/cities`, { method: "PUT", json: { cityIds } });
-      }
-    }
-    return saved;
+    // B26 is pending. Do not send a request or claim that unsupported profile fields were saved.
+    throw new Error("ایجاد شرکت پخش هنوز در دسترس نیست");
   },
 
   async getRetailers(_filters?: RetailerFilters) {

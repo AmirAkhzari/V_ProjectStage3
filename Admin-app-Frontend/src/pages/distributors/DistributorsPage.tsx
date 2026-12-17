@@ -23,6 +23,7 @@ export default function DistributorsPage() {
   const { data: orders } = useOrders();
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
+  const creationAvailable = import.meta.env.VITE_API_MODE !== "http";
 
   const gmv = useMemo(() => {
     const m = new Map<string, { gmv: number; orders: number }>();
@@ -137,9 +138,12 @@ export default function DistributorsPage() {
         description={`${toFaNum(distributors?.length ?? 0)} شرکت پخش فعال در پلتفرم`}
         actions={
           canManage ? (
-            <Button onClick={() => setCreating(true)}>
-              <Plus /> شرکت پخش جدید
-            </Button>
+            <div className="flex flex-col items-end gap-1">
+              <Button disabled={!creationAvailable} onClick={() => setCreating(true)}>
+                <Plus /> شرکت پخش جدید
+              </Button>
+              {!creationAvailable && <p className="text-xs text-label-secondary">ایجاد شرکت پخش هنوز در دسترس نیست.</p>}
+            </div>
           ) : null
         }
       />
