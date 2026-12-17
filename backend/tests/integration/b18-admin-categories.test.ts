@@ -133,7 +133,7 @@ describe('B18 admin category taxonomy', () => {
     attachPgTeardownGuard(appPool);
     attachPgTeardownGuard(ownerPool);
     await ownerPool.query(
-      `INSERT INTO tenancy.distributors (id, name, status) VALUES ($1, 'One', 'active'), ($2, 'Two', 'active')`,
+      `INSERT INTO tenancy.distributors (id, name, status, created_at) VALUES ($1, 'One', 'active', now()), ($2, 'Two', 'active', now())`,
       [DIST_1, DIST_2],
     );
     await ownerPool.query(
