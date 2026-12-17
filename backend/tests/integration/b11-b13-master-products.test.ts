@@ -281,6 +281,30 @@ describe('B11/B12/B13 master products', () => {
       ).statusCode,
     ).toBe(400);
   });
+  it('binds idempotency rows to both staff subject and tenant scope', async () => {
+    const client = await appPool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        "SELECT set_config('app.subject_type', 'staff', true), set_config('app.subject_id', 'staff-sid-da1-manage', true), set_config('app.distributor_id', $1, true)",
+        [DIST_2],
+      );
+      const hidden = await client.query(
+        'SELECT scope FROM platform.idempotency_keys WHERE scope = $1',
+        [`B13:${DIST_1}`],
+      );
+      expect(hidden.rows).toHaveLength(0);
+      await expect(
+        client.query(
+          "INSERT INTO platform.idempotency_keys (scope, subject_id, key, request_hash, created_at) VALUES ($1, 'staff-sid-da1-manage', 'cross-tenant-key', 'hash', now())",
+          [`B13:${DIST_1}`],
+        ),
+      ).rejects.toThrow();
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
   it('denies writes and reads to unscoped or shopkeeper database contexts', async () => {
     const client = await appPool.connect();
     try {
