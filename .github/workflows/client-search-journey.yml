@@ -32,9 +32,10 @@ jobs:
       - name: Install client dependencies
         working-directory: Client-App-FrontEnd
         run: pnpm install --frozen-lockfile
-      - name: Install Chromium
-        working-directory: backend
-        run: pnpm exec playwright install --with-deps chromium
+      - name: Check runner Chrome
+        run: google-chrome --version
       - name: Real browser login and catalog search
+        env:
+          BROWSER_EXECUTABLE_PATH: /usr/bin/google-chrome
         working-directory: backend
         run: pnpm exec vitest run --config vitest.browser.config.ts

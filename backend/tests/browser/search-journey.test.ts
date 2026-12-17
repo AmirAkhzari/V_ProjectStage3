@@ -137,7 +137,11 @@ describe('browser: OTP login and distributor catalog search', () => {
         { timeout: 60_000, interval: 200 },
       )
       .toBe(200);
-    browser = await chromium.launch({ headless: true });
+    const executablePath = process.env['BROWSER_EXECUTABLE_PATH'];
+    browser = await chromium.launch({
+      headless: true,
+      ...(executablePath ? { executablePath } : {}),
+    });
   }, 180_000);
 
   afterAll(async () => {
