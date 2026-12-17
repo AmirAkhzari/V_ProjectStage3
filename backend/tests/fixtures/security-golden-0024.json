@@ -1,6 +1,7 @@
 {
   "policies": [
     "catalog|categories|categories_shopkeeper_read|PERMISSIVE|public|SELECT|((current_setting('app.shopkeeper_id'::text, true) IS NOT NULL) AND (current_setting('app.shopkeeper_id'::text, true) IS DISTINCT FROM ''::text))|",
+    "catalog|categories|categories_staff_read|PERMISSIVE|public|SELECT|((COALESCE(current_setting('app.subject_type'::text, true), ''::text) = 'staff'::text) AND ((COALESCE(current_setting('app.is_platform'::text, true), ''::text) = 'true'::text) OR ((current_setting('app.distributor_id'::text, true) IS NOT NULL) AND (current_setting('app.distributor_id'::text, true) IS DISTINCT FROM ''::text))))|",
     "catalog|distributor_products|distributor_products_shopkeeper_read|PERMISSIVE|public|SELECT|((is_published = true) AND (EXISTS ( SELECT 1\n   FROM tenancy.distributors d\n  WHERE ((d.id = distributor_products.distributor_id) AND (d.status = 'active'::text)))) AND (current_setting('app.shopkeeper_id'::text, true) IS NOT NULL) AND (current_setting('app.shopkeeper_id'::text, true) IS DISTINCT FROM ''::text) AND ((COALESCE(current_setting('app.catalog_scope'::text, true), 'none'::text) = 'all'::text) OR ((COALESCE(current_setting('app.catalog_scope'::text, true), 'none'::text) = 'primary'::text) AND (NOT (current_setting('app.primary_distributor_id'::text, true) IS DISTINCT FROM (distributor_id)::text)))))|",
     "customers|addresses|addresses_tenant|PERMISSIVE|public|ALL|((current_setting('app.is_platform'::text, true) = 'true'::text) OR (shopkeeper_id = (NULLIF(current_setting('app.shopkeeper_id'::text, true), ''::text))::uuid))|((current_setting('app.is_platform'::text, true) = 'true'::text) OR (shopkeeper_id = (NULLIF(current_setting('app.shopkeeper_id'::text, true), ''::text))::uuid))",
     "customers|shopkeepers|shopkeepers_staff_read|PERMISSIVE|public|SELECT|((current_setting('app.is_platform'::text, true) = 'true'::text) OR ((current_setting('app.subject_type'::text, true) = 'staff'::text) AND (primary_distributor_id IS NOT NULL) AND (primary_distributor_id = (NULLIF(current_setting('app.distributor_id'::text, true), ''::text))::uuid)))|",
@@ -40,8 +41,8 @@
     "tenancy|distributors|distributors_otp_lookup|PERMISSIVE|vproject_migrator|SELECT|true|",
     "tenancy|distributors|distributors_select|PERMISSIVE|public|SELECT|((current_setting('app.is_platform'::text, true) = 'true'::text) OR (id = (NULLIF(current_setting('app.distributor_id'::text, true), ''::text))::uuid))|",
     "tenancy|distributors|distributors_shopkeeper_read|PERMISSIVE|public|SELECT|((status = 'active'::text) AND (NULLIF(current_setting('app.shopkeeper_id'::text, true), ''::text) IS NOT NULL))|",
-    "tenancy|distributors|distributors_update|PERMISSIVE|public|UPDATE|(current_setting('app.is_platform'::text, true) = 'true'::text)|(current_setting('app.is_platform'::text, true) = 'true'::text)",
     "tenancy|distributors|distributors_update_own|PERMISSIVE|public|UPDATE|(id = (NULLIF(current_setting('app.distributor_id'::text, true), ''::text))::uuid)|(id = (NULLIF(current_setting('app.distributor_id'::text, true), ''::text))::uuid)",
+    "tenancy|distributors|distributors_update|PERMISSIVE|public|UPDATE|(current_setting('app.is_platform'::text, true) = 'true'::text)|(current_setting('app.is_platform'::text, true) = 'true'::text)",
     "tenancy|distributors|distributors_write|PERMISSIVE|public|INSERT||(current_setting('app.is_platform'::text, true) = 'true'::text)"
   ],
   "tableGrants": [
