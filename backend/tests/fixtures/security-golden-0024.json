@@ -41,8 +41,8 @@
     "tenancy|distributors|distributors_otp_lookup|PERMISSIVE|vproject_migrator|SELECT|true|",
     "tenancy|distributors|distributors_select|PERMISSIVE|public|SELECT|((current_setting('app.is_platform'::text, true) = 'true'::text) OR (id = (NULLIF(current_setting('app.distributor_id'::text, true), ''::text))::uuid))|",
     "tenancy|distributors|distributors_shopkeeper_read|PERMISSIVE|public|SELECT|((status = 'active'::text) AND (NULLIF(current_setting('app.shopkeeper_id'::text, true), ''::text) IS NOT NULL))|",
-    "tenancy|distributors|distributors_update_own|PERMISSIVE|public|UPDATE|(id = (NULLIF(current_setting('app.distributor_id'::text, true), ''::text))::uuid)|(id = (NULLIF(current_setting('app.distributor_id'::text, true), ''::text))::uuid)",
     "tenancy|distributors|distributors_update|PERMISSIVE|public|UPDATE|(current_setting('app.is_platform'::text, true) = 'true'::text)|(current_setting('app.is_platform'::text, true) = 'true'::text)",
+    "tenancy|distributors|distributors_update_own|PERMISSIVE|public|UPDATE|(id = (NULLIF(current_setting('app.distributor_id'::text, true), ''::text))::uuid)|(id = (NULLIF(current_setting('app.distributor_id'::text, true), ''::text))::uuid)",
     "tenancy|distributors|distributors_write|PERMISSIVE|public|INSERT||(current_setting('app.is_platform'::text, true) = 'true'::text)"
   ],
   "tableGrants": [
