@@ -5,15 +5,17 @@ import type { Distributor, Product, StockEntry } from "@/types";
 import { keys, useScopeKey } from "./keys";
 
 export function useProducts() {
+  const scope = useScopeKey();
   return useQuery({
-    queryKey: keys.products(),
+    queryKey: keys.products(scope),
     queryFn: () => api.getProducts(),
   });
 }
 
 export function useProduct(id: string | undefined) {
+  const scope = useScopeKey();
   return useQuery({
-    queryKey: keys.product(id ?? ""),
+    queryKey: keys.product(id ?? "", scope),
     queryFn: () => api.getProduct(id!),
     enabled: Boolean(id),
   });
@@ -21,29 +23,32 @@ export function useProduct(id: string | undefined) {
 
 export function useSaveProduct() {
   const qc = useQueryClient();
+  const scope = useScopeKey();
   return useMutation({
     mutationFn: (input: Omit<Product, "id" | "createdAt"> & { id?: string }) => api.saveProduct(input),
     onSuccess: (product) => {
       void qc.invalidateQueries({ queryKey: keys.products() });
       void qc.invalidateQueries({ queryKey: ["stock"] });
-      qc.setQueryData(keys.product(product.id), product);
+      qc.setQueryData(keys.product(product.id, scope), product);
       toast.success("محصول ذخیره شد");
     },
+    onError: () => toast.error("خطا در ذخیره محصول"),
   });
 }
 
 export function useSetProductActive() {
   const qc = useQueryClient();
+  const scope = useScopeKey();
   return useMutation({
     mutationFn: ({ id, active }: { id: string; active: boolean }) => api.setProductActive(id, active),
     onMutate: async ({ id, active }) => {
-      await qc.cancelQueries({ queryKey: keys.products() });
-      const prev = qc.getQueryData<Product[]>(keys.products());
-      qc.setQueryData<Product[]>(keys.products(), (old) => old?.map((p) => (p.id === id ? { ...p, active } : p)));
+      await qc.cancelQueries({ queryKey: keys.products(scope) });
+      const prev = qc.getQueryData<Product[]>(keys.products(scope));
+      qc.setQueryData<Product[]>(keys.products(scope), (old) => old?.map((p) => (p.id === id ? { ...p, active } : p)));
       return { prev };
     },
     onError: (_e, _v, ctx) => {
-      if (ctx?.prev) qc.setQueryData(keys.products(), ctx.prev);
+      if (ctx?.prev) qc.setQueryData(keys.products(scope), ctx.prev);
       toast.error("خطا در به‌روزرسانی");
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: keys.products() }),

@@ -37,6 +37,7 @@
     "0032_p2_a19_catalog.sql": "33b8418f739b31f02e55781322ffa7cf7e51bacf791e8279b1d11eb5b5667785",
     "0033_p3_a31_orders_owner_read.sql": "2c8a5ed092f379045bba7adb92702db0e1ac3d74714dac37226d9e491b37b467",
     "0034_p3_a37_wallet_read.sql": "751268b7543c1ccc52701fa9b0e206af100a0763c6031ce0513dabb7c2962ada",
-    "0035_b18_admin_categories.sql": "ffc086af2935af32e2761dc1f837b6811288888c3da2bec48f8796d419dd8ebc"
+    "0035_b18_admin_categories.sql": "ffc086af2935af32e2761dc1f837b6811288888c3da2bec48f8796d419dd8ebc",
+    "0036_b11_b13_products.sql": "aa75ef02e2c76668b16fe1ee2aa98826cf8834aebbdc1c8f4720525bf9d1161a"
   }
 }

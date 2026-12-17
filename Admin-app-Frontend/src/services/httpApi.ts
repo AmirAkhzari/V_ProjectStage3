@@ -37,7 +37,8 @@ import type {
   Scope,
   SubscriptionFilters,
 } from "./api";
-import { apiFetch, readBundle, writeBundle, writeScope } from "./http";
+import { apiFetch, readBundle, readScope, writeBundle, writeScope } from "./http";
+import { ApiClientError } from "@/lib/adminError";
 import { toAsciiDigits } from "@/lib/format";
 import { ROLE_LABELS } from "@/lib/permissions";
 import { normalizePhone, toE164IranPhone } from "@/lib/phone";
@@ -130,6 +131,7 @@ function mapProduct(row: Record<string, unknown>): Product {
     minOrderQty: Number(row.minOrderQty ?? 1),
     active: row.active !== false,
     createdAt: String(row.createdAt ?? new Date().toISOString()),
+    ownerDistributorId: row.ownerDistributorId == null ? null : String(row.ownerDistributorId),
     description: row.description as string | undefined,
   };
 }
@@ -347,29 +349,70 @@ export const httpApi: AdminApi = {
   },
 
   async getProducts() {
-    const rows = await apiFetch<Record<string, unknown>[]>("/admin/products");
-    return rows.map(mapProduct);
+    const scope = readScope();
+    const rows: Record<string, unknown>[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < 100; page++) {
+      if (readScope() !== scope) throw new Error("محدوده شرکت پخش تغییر کرد؛ دوباره تلاش کنید");
+      const result: { items: Record<string, unknown>[]; hasMore: boolean; nextAfter: string | null } = await apiFetch<{
+        items: Record<string, unknown>[];
+        hasMore: boolean;
+        nextAfter: string | null;
+      }>(`/admin/products?limit=500${after ? `&after=${encodeURIComponent(after)}` : ""}`);
+      if (readScope() !== scope) throw new Error("محدوده شرکت پخش تغییر کرد؛ دوباره تلاش کنید");
+      rows.push(...result.items);
+      if (!result.hasMore) return rows.map(mapProduct);
+      if (!result.nextAfter || result.nextAfter === after) throw new Error("صفحه‌بندی محصولات نامعتبر است");
+      after = result.nextAfter;
+    }
+    throw new Error("تعداد محصولات بیشتر از حد پشتیبانی‌شده است");
   },
 
   async getProduct(id) {
     try {
       return mapProduct(await apiFetch<Record<string, unknown>>(`/admin/products/${id}`));
-    } catch {
-      return null;
+    } catch (error) {
+      if (error instanceof ApiClientError && error.status === 404) return null;
+      throw error;
     }
   },
 
   async saveProduct(product) {
-    const body = {
-      ...product,
-      category: product.category,
-      price: product.price,
-      original: product.original,
-      img: product.img,
-    };
-    const row = product.id
-      ? await apiFetch<Record<string, unknown>>(`/admin/products/${product.id}`, { method: "PUT", json: body })
-      : await apiFetch<Record<string, unknown>>("/admin/products", { method: "POST", json: body });
+    if (product.id) throw new Error("ویرایش محصول هنوز در دسترس نیست");
+    const {
+      name,
+      brand,
+      sku,
+      category,
+      subCategory,
+      size,
+      img,
+      description,
+      price,
+      original,
+      unitsPerCarton,
+      minOrderQty,
+      active,
+    } = product;
+    const row = await apiFetch<Record<string, unknown>>("/admin/products", {
+      method: "POST",
+      idempotency: true,
+      json: {
+        name,
+        brand,
+        sku,
+        category,
+        subCategory,
+        size,
+        img,
+        description,
+        price,
+        original,
+        unitsPerCarton,
+        minOrderQty,
+        active,
+      },
+    });
     return mapProduct(row);
   },
 
