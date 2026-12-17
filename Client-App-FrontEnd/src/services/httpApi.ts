@@ -2,6 +2,7 @@ import type { Address, AppConfig, CartItem, Distributor, HomeBanner, Order, Pend
 import type { CityDeal, PriceCompareRow } from "@/lib/deals";
 import { isMarketplaceRequiresPro } from "@/lib/apiError";
 import { fuzzyScore } from "@/lib/search";
+import { toE164IranPhone } from "@/lib/phone";
 import { MIN_ORDER, PRO_MONTHLY_PRICE, WALLET_MAX, WALLET_MIN } from "@/types";
 import type { ApiError, ApiOk, SlotDay, VisitorApi } from "./api";
 import { apiFetch, readBundle, writeBundle } from "./http";
@@ -187,7 +188,9 @@ const jalaliToGregorian = {
 export const httpApi: VisitorApi = {
   async sendOtp(phone) {
     try {
-      const data = await apiFetch<{ phone: string }>("/auth/otp/send", { method: "POST", json: { phone } });
+      const normalized = toE164IranPhone(phone);
+      if (!normalized) throw new Error("شماره موبایل معتبر نیست");
+      const data = await apiFetch<{ phone: string }>("/auth/otp/send", { method: "POST", json: { phone: normalized } });
       return ok(data);
     } catch (e) {
       return fail(e instanceof Error ? e.message : "ارسال کد ناموفق بود");
@@ -196,9 +199,11 @@ export const httpApi: VisitorApi = {
 
   async verifyOtp(phone, code) {
     try {
+      const normalized = toE164IranPhone(phone);
+      if (!normalized) throw new Error("شماره موبایل معتبر نیست");
       const data = await apiFetch<{ accessToken: string; refreshToken: string; user: User }>("/auth/otp/verify", {
         method: "POST",
-        json: { phone, code },
+        json: { phone: normalized, code },
       });
       return ok(persistAuth(data));
     } catch (e) {

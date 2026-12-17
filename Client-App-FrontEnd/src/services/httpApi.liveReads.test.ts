@@ -9,6 +9,15 @@ beforeEach(() => { writeBundle(token); });
 afterEach(() => { writeBundle(null); vi.unstubAllGlobals(); });
 
 describe("live customer reads", () => {
+  it("sends normalized phone numbers for both OTP requests", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ status: "sent" })).mockResolvedValueOnce(json({ accessToken: "new", refreshToken: "new-refresh", user: { id: "u", name: "User", phone: "+989120000099" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await httpApi.sendOtp("۰۹۱۲۰۰۰۰۰۹۹")).ok).toBe(true);
+    expect((await httpApi.verifyOtp("09120000099", "123456")).ok).toBe(true);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({ phone: "+989120000099" });
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1].body))).toEqual({ phone: "+989120000099", code: "123456" });
+  });
+
   it("reads authenticated config including intentionally empty lists", async () => {
     const config = { minOrder: 500000, walletMin: 10000, walletMax: 10000000, proMonthlyPrice: 1490000, cities: [], categories: [], banners: [], plan: "pro", primaryDistributorId: null, subscriptionExpiresAt: null };
     const fetchMock = vi.fn().mockResolvedValue(json(config));

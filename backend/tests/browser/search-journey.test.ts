@@ -161,7 +161,11 @@ describe('browser: OTP login and distributor catalog search', () => {
     try {
       await page.goto(`${clientUrl}/login`);
       await page.getByPlaceholder('مثلا ۰۹۱۲۳۴۵۶۷۸۹').fill('09120000099');
+      const sendResponse = page.waitForResponse(
+        (res) => res.url().endsWith('/auth/otp/send') && res.request().method() === 'POST',
+      );
       await page.getByRole('button', { name: 'ادامه', exact: true }).click();
+      expect((await sendResponse).status()).toBe(200);
       await page.waitForURL('**/otp');
       await expect
         .poll(async () => {
