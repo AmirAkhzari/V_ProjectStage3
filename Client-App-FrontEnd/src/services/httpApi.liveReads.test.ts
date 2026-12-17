@@ -28,6 +28,30 @@ describe("live customer reads", () => {
     expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/v1\/app\/distributors\/distributor-id\/catalog$/);
   });
 
+  it("searches only the selected distributor's real catalog", async () => {
+    const product = { id: "p1", name: "Milk", brand: "Dairy", sku: "ABC", price: 120, category: "Food", available: true };
+    const fetchMock = vi.fn().mockResolvedValue(json({ products: [product], categories: ["Food"] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const found = await httpApi.searchProducts("milk", "distributor-id");
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject(product);
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/distributors\/distributor-id\/catalog$/);
+    expect(new Headers(fetchMock.mock.calls[0][1].headers).get("Authorization")).toBe("Bearer access");
+  });
+
+  it("does not use demo data or call the network for blank or unscoped searches", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await httpApi.searchProducts(" ", "d")).toEqual([]);
+    await expect(httpApi.searchProducts("milk")).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("propagates catalog authorization failures during search", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ error: { code: "MARKETPLACE_REQUIRES_PRO", message: "denied" } }, 403)));
+    await expect(httpApi.searchProducts("milk", "foreign")).rejects.toMatchObject({ status: 403, code: "MARKETPLACE_REQUIRES_PRO" });
+  });
+
   it("preserves wallet ledger kinds, signed amounts and references", async () => {
     const transactions = [
       { id: "a", amount: 500, createdAt: "2026-01-01T00:00:00.000Z", kind: "topup", status: "success", note: null, paymentId: "pay", orderId: null },

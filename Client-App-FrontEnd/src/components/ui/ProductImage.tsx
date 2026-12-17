@@ -11,7 +11,7 @@ export default function ProductImage({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
-  if (failed) {
+  if (failed || !src) {
     return (
       <div className={cn("bg-brand-tint flex items-center justify-center text-secondary font-black", className)}>
         {alt.slice(0, 1)}

@@ -21,7 +21,6 @@ describe("customer operations not yet live on the backend", () => {
     // behaviour, so each read may settle either way; the assertion is that none touches fetch.
     const settle = (p: Promise<unknown>) => p.catch(() => null);
     await settle(httpApi.getProducts());
-    await settle(httpApi.searchProducts("milk"));
     await settle(httpApi.getDeals("tehran"));
     await settle(httpApi.getCompare("a", "b"));
     await settle(httpApi.getOrders());
@@ -34,6 +33,7 @@ describe("customer operations not yet live on the backend", () => {
   it("writes fail closed with a clear message and never return mock data", async () => {
     const fetchMock = stubFetch();
 
+    await expect(httpApi.searchProducts("milk")).rejects.toThrow(NOT_LIVE_MESSAGE);
     await expect(httpApi.getSlots("d1")).rejects.toThrow(NOT_LIVE_MESSAGE);
     await expect(httpApi.checkoutSubscription()).rejects.toThrow(NOT_LIVE_MESSAGE);
     await expect(httpApi.createPayment("subscription", 0)).rejects.toThrow(NOT_LIVE_MESSAGE);
