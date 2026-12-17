@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { buildApp, type App } from '../../src/app.js';
-import {
-  createProduct,
-  readProductInput,
-} from '../../src/modules/catalog/application/masterProducts.js';
 import { SUPER_ADMIN_PERMISSIONS } from '../../src/modules/identity/domain/permissions.js';
 import type { AccessTokenVerifier } from '../../src/platform/auth/jwt.js';
 import type {
@@ -184,16 +180,6 @@ describe('B11/B12/B13 master products', () => {
   });
   it('creates a tenant product with transactional audit and idempotent replay, but no client offer', async () => {
     const first = await request('POST', '/products', 'da1-manage', body);
-    // Surface the underlying database error in CI when the HTTP envelope is 500.
-    if (first.statusCode === 500) {
-      await createProduct(
-        appPool,
-        { subjectType: 'staff', distributorId: DIST_1, isPlatform: false },
-        readProductInput(body),
-        'diagnostic-product-key',
-        { id: 'staff-sid-da1-manage', role: 'distributor_admin', ip: '127.0.0.1' },
-      );
-    }
     expect(first.statusCode, first.body).toBe(200);
     const item = first.json();
     expect(item).toMatchObject({
