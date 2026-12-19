@@ -2,6 +2,11 @@ import type { FastifyPluginAsync } from 'fastify';
 import { requirePermission } from '../../../platform/auth/guards.js';
 import { AppError } from '../../../platform/http/errors.js';
 import { createCity, listCities, parseCity, parseCityPage } from '../application/cities.js';
+import {
+  getDistributorCities,
+  parseCityIds,
+  replaceDistributorCities,
+} from '../application/distributorCities.js';
 import { findDistributor } from '../application/getDistributor.js';
 import { listDistributors, readDistributorListQuery } from '../application/listDistributors.js';
 import {
@@ -72,7 +77,25 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     }
     const distributor = await findDistributor(pool, tenant, id);
     if (!distributor) throw new AppError('NOT_FOUND', 404, 'Resource not found');
-    return distributor;
+    const cities = await getDistributorCities(pool, tenant, id);
+    return { ...distributor, serviceCities: cities };
+  });
+
+  app.put('/distributors/:id/cities', { schema: { operationId: 'B28' } }, async (request) => {
+    requirePermission(request, 'distributors.manage');
+    if (!request.tenant || !request.subject?.sub)
+      throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+    const { id } = request.params as { id: string };
+    const cityIds = parseCityIds(request.body);
+    if (!app.appDb)
+      throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
+        retryAfter: 5,
+      });
+    return replaceDistributorCities(app.appDb, request.tenant, id, cityIds, {
+      id: request.subject.sub,
+      role: request.staffRole ?? 'staff',
+      ip: request.ip,
+    });
   });
 
   app.put('/distributors/:id', { schema: { operationId: 'B27' } }, async (request) => {

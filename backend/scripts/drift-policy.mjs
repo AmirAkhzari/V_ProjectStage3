@@ -28,6 +28,7 @@ export const ALLOWED_TABLES = new Set([
   'identity.otp_challenges',
   'tenancy.distributors',
   'tenancy.cities',
+  'tenancy.distributor_cities',
   'customers.shopkeepers',
   // A9/A10: the shop's own address book.
   'customers.addresses',
