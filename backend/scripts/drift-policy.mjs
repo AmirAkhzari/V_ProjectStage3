@@ -27,6 +27,7 @@ export const ALLOWED_TABLES = new Set([
   'identity.pending_session_denies',
   'identity.otp_challenges',
   'tenancy.distributors',
+  'tenancy.cities',
   'customers.shopkeepers',
   // A9/A10: the shop's own address book.
   'customers.addresses',

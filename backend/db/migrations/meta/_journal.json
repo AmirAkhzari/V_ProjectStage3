@@ -281,6 +281,13 @@
       "when": 1796600000000,
       "tag": "0039_b21_b22_stock_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796700000000,
+      "tag": "0040_b29_b30_cities",
+      "breakpoints": true
     }
   ]
 }

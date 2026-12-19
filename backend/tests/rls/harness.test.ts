@@ -31,6 +31,7 @@ const HARNESS_TENANT_TABLES = [
   'catalog.distributor_products',
   'catalog.products',
   'catalog.stock_drafts',
+  'tenancy.cities',
   'customers.addresses',
   'customers.shopkeepers',
   'customers.shops',
