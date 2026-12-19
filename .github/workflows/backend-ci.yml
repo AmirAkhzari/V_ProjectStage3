@@ -56,11 +56,6 @@ jobs:
         run: pnpm db:drift
       - name: Drizzle kit check
         run: pnpm db:check
-      - name: Capture updated security golden for review
-        run: |
-          UPDATE_SECURITY_GOLDEN=1 pnpm vitest run --project integration tests/rls/security-golden.test.ts
-          node -e "const j=require('./tests/fixtures/security-golden-0024.json'); for(const [k,v] of Object.entries(j)) for(const s of v) if(s.includes('products_staff_update') || (k==='columnGrants' && s.startsWith('catalog|products|'))) console.log('::notice::'+k+'='+s)"
-          git checkout -- tests/fixtures/security-golden-0024.json
       - name: Test (unit + Testcontainers)
         run: pnpm vitest run --project unit --project integration --reporter=default --reporter=json --outputFile.json=test-results/unit-integration.json
       - name: Report failed tests in check annotations
