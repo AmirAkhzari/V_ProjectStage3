@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { requirePermission } from '../../../platform/auth/guards.js';
 import { AppError } from '../../../platform/http/errors.js';
+import { createCity, listCities, parseCity, parseCityPage } from '../application/cities.js';
 import { findDistributor } from '../application/getDistributor.js';
 import { listDistributors, readDistributorListQuery } from '../application/listDistributors.js';
 import {
@@ -16,6 +17,32 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * profile (TEN-404-01, B27).
  */
 export const adminRoutes: FastifyPluginAsync = async (app) => {
+  app.get('/cities', { schema: { operationId: 'B29' } }, async (request) => {
+    requirePermission(request, 'settings.manage');
+    if (!request.tenant) throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+    const page = parseCityPage(request.query);
+    if (!app.appDb)
+      throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
+        retryAfter: 5,
+      });
+    return listCities(app.appDb, request.tenant, page);
+  });
+  app.post('/cities', { schema: { operationId: 'B30' } }, async (request) => {
+    requirePermission(request, 'settings.manage');
+    if (!request.tenant || !request.subject?.sub)
+      throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+    const name = parseCity(request.body);
+    if (!app.appDb)
+      throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
+        retryAfter: 5,
+      });
+    return createCity(app.appDb, request.tenant, name, {
+      id: request.subject.sub,
+      role: request.staffRole ?? 'staff',
+      ip: request.ip,
+    });
+  });
+
   app.get('/distributors', { schema: { operationId: 'B24' } }, async (request) => {
     requirePermission(request, 'distributors.view');
     const tenant = request.tenant;

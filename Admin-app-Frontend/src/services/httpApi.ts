@@ -3,7 +3,6 @@ import type {
   AdminSession,
   AuditEntry,
   Banner,
-  City,
   Coupon,
   DashboardStats,
   Delivery,
@@ -200,15 +199,6 @@ function mapCoupon(row: Record<string, unknown>): Coupon {
     usedCount: Number(row.usedCount ?? 0),
     maxUses: row.maxUses != null ? Number(row.maxUses) : undefined,
     active: row.active !== false,
-  };
-}
-
-function mapCity(row: Record<string, unknown>): City {
-  return {
-    name: String(row.name ?? ""),
-    province: String(row.province ?? ""),
-    lat: Number(row.lat ?? 0),
-    lng: Number(row.lng ?? 0),
   };
 }
 
@@ -694,24 +684,15 @@ export const httpApi: AdminApi = {
   },
 
   async getCities() {
-    const rows = await apiFetch<Record<string, unknown>[]>("/admin/cities");
-    return rows.map(mapCity);
+    throw new Error("City coverage and geographic details are not available yet");
   },
 
-  async saveCity(city) {
-    const rows = await apiFetch<Array<{ id: string; name: string }>>("/admin/cities");
-    const existing = rows.find((c) => c.name === city.name);
-    if (existing) {
-      await apiFetch(`/admin/cities/${existing.id}`, { method: "PUT", json: city });
-    } else {
-      await apiFetch("/admin/cities", { method: "POST", json: city });
-    }
+  async saveCity() {
+    throw new Error("Full city management is not available yet");
   },
 
-  async deleteCity(name) {
-    const rows = await apiFetch<Array<{ id: string; name: string }>>("/admin/cities");
-    const existing = rows.find((c) => c.name === name);
-    if (existing) await apiFetch(`/admin/cities/${existing.id}`, { method: "DELETE" });
+  async deleteCity() {
+    throw new Error("City deletion is not available yet");
   },
 
   async getSettings() {
