@@ -188,7 +188,7 @@ describe('B29/B30 shared city reference', () => {
     for (const query of ['?limit=0', '?limit=501', '?after=bad', '?other=x'])
       expect((await req('GET', 'sa', undefined, query)).statusCode).toBe(400);
   });
-  it('RLS hides cities from tenant staff and shopkeepers', async () => {
+  it('RLS permits staff reference reads but blocks writes and hides cities from shopkeepers', async () => {
     const client = await appPool.connect();
     try {
       for (const type of ['staff', 'shopkeeper']) {
@@ -197,7 +197,9 @@ describe('B29/B30 shared city reference', () => {
           "SELECT set_config('app.subject_type', $1, true), set_config('app.distributor_id', $2, true)",
           [type, DIST_1],
         );
-        expect((await client.query('SELECT * FROM tenancy.cities')).rows).toHaveLength(0);
+        expect((await client.query('SELECT * FROM tenancy.cities')).rows).toHaveLength(
+          type === 'staff' ? 2 : 0,
+        );
         await expect(
           client.query("INSERT INTO tenancy.cities (name) VALUES ('Forbidden')"),
         ).rejects.toThrow();

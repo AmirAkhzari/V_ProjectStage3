@@ -20,6 +20,7 @@ import { formatPhoneDisplay } from "@/lib/phone";
 import { relativeLabel } from "@/lib/jalali";
 import { paths } from "@/routes/paths";
 import DistributorFormDialog from "./components/DistributorFormDialog";
+import ServiceCities from "./components/ServiceCities";
 
 export default function DistributorDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -101,6 +102,8 @@ export default function DistributorDetailPage() {
           </>
         }
       />
+
+      {import.meta.env.VITE_API_MODE === "http" && <ServiceCities distributorId={distributor.id} />}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="فروش" value={<Price value={stats.gmv} />} hint="۳۰ روز اخیر" />
