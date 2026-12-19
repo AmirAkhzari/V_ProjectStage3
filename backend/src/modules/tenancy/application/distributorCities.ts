@@ -74,7 +74,7 @@ export async function replaceDistributorCities(
         );
       await client.query(
         `INSERT INTO platform.audit_log (id, at, actor_type, actor_id, actor_name, distributor_id, action, entity, entity_id, data, ip)
-        VALUES ($1, now(), 'staff', $2, $3, $4, 'distributor_cities_updated', 'distributor', $4, $5, $6)`,
+        VALUES ($1, now(), 'staff', $2, $3, $4::uuid, 'distributor_cities_updated', 'distributor', $4::uuid::text, $5, $6)`,
         [
           randomUUID(),
           actor.id,
