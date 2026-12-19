@@ -176,7 +176,17 @@ export function createRouteGroup(spec: RouteGroupSpec): FastifyPluginAsync<Route
       }
     });
     group.addHook('preValidation', rejectClientIdentity);
-    group.addHook('preValidation', rejectClientPrice);
+    group.addHook('preValidation', async function (request, reply) {
+      // B13/B14 are permission-gated staff operations whose purpose includes setting a master price.
+      // This exception never applies to checkout, shopkeeper or other admin operations.
+      if (
+        spec.group === 'admin' &&
+        ((request.method === 'POST' && routeOperationId(request) === 'B13') ||
+          (request.method === 'PUT' && routeOperationId(request) === 'B14'))
+      )
+        return;
+      await rejectClientPrice.call(this, request, reply);
+    });
 
     for (const mod of modules) {
       const routes = mod.routes[spec.group];

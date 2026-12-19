@@ -13,7 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useProduct, useSaveProduct } from "@/features/catalog";
-import { useCan } from "@/store/useSessionStore";
+import { useActiveDistributorId, useCan, useRole } from "@/store/useSessionStore";
 import { CATEGORIES, SUB_CATEGORIES } from "@/services/seed/catalog";
 import { toAsciiDigits, toFaNum } from "@/lib/format";
 import { paths } from "@/routes/paths";
@@ -48,7 +48,17 @@ export default function ProductFormPage() {
   const isNew = !id;
   const navigate = useNavigate();
   const canManage = useCan("products.manage");
-  const { data: product, isLoading } = useProduct(id);
+  const httpMode = import.meta.env.VITE_API_MODE === "http";
+  const scope = useActiveDistributorId();
+  const role = useRole();
+  const { data: product, isLoading, isError } = useProduct(id);
+  const canEdit =
+    canManage &&
+    (!httpMode ||
+      isNew ||
+      Boolean(
+        product?.revision && ((role === "super_admin" && !scope) || (scope && product.ownerDistributorId === scope)),
+      ));
   const save = useSaveProduct();
 
   const form = useForm<FormValues, unknown, Parsed>({
@@ -87,6 +97,7 @@ export default function ProductFormPage() {
   const disc = original > price && price > 0 ? Math.round(((original - price) / original) * 100) : undefined;
 
   if (!isNew && isLoading) return <Skeleton className="h-96" />;
+  if (!isNew && isError) return <EmptyState title="خطا در دریافت محصول؛ دوباره تلاش کنید" className="py-32" />;
   if (!isNew && !product) {
     return (
       <EmptyState
@@ -102,9 +113,11 @@ export default function ProductFormPage() {
   }
 
   const onSubmit = async (values: Parsed) => {
+    if (!canEdit) return;
     const saved = await save.mutateAsync({
       ...values,
       id,
+      revision: product?.revision,
       original: values.original && values.original > values.price ? values.original : undefined,
       disc,
       description: values.description || undefined,
@@ -113,7 +126,7 @@ export default function ProductFormPage() {
   };
 
   const errors = form.formState.errors;
-  const readOnly = !canManage;
+  const readOnly = !canEdit;
 
   return (
     <form onSubmit={form.handleSubmit(onSubmit)}>
@@ -121,7 +134,7 @@ export default function ProductFormPage() {
         crumbs={[{ label: "محصولات", to: paths.products }, { label: isNew ? "محصول جدید" : product!.name }]}
         title={isNew ? "محصول جدید" : product!.name}
         actions={
-          canManage ? (
+          canEdit ? (
             <>
               <Button type="submit" loading={save.isPending}>
                 {isNew ? "ایجاد محصول" : "ذخیره تغییرات"}
@@ -134,6 +147,15 @@ export default function ProductFormPage() {
         }
       />
 
+      {httpMode && (
+        <p className="mb-4 text-sm text-label-secondary">
+          {isNew
+            ? "این محصول فقط در کاتالوگ مدیریتی ثبت می‌شود و هنوز برای مشتریان منتشر نمی‌شود."
+            : canEdit
+              ? "تغییرات محصول به‌تنهایی موجودی یا پیشنهاد منتشرشده را تغییر نمی‌دهد."
+              : "این محصول در محدوده فعلی فقط قابل مشاهده است."}
+        </p>
+      )}
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="flex flex-col gap-4 lg:col-span-2">
           <Card>

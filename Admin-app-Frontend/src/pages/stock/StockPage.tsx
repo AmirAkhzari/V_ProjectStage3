@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useDistributors, useProducts, useSetPriceMultiplier, useStock, useUpdateStock } from "@/features/catalog";
-import { useCan, useIsDistributorAdmin } from "@/store/useSessionStore";
+import { useActiveDistributorId, useCan, useIsDistributorAdmin } from "@/store/useSessionStore";
 import { CATEGORIES } from "@/services/seed/catalog";
 import { formatMultiplier, normalizePersian, toAsciiDigits, toFaNum } from "@/lib/format";
 import type { StockEntry } from "@/types";
@@ -24,21 +24,24 @@ import { cn } from "@/lib/utils";
 export default function StockPage() {
   const [params] = useSearchParams();
   const isDistributor = useIsDistributorAdmin();
+  const httpMode = import.meta.env.VITE_API_MODE === "http";
+  const scope = useActiveDistributorId();
   const canManage = useCan("stock.manage");
   const { data: distributors, isLoading: loadingDist } = useDistributors();
   const { data: products, isLoading: loadingProd } = useProducts();
-  const { data: stock, isLoading: loadingStock } = useStock();
+  const { data: stock, isLoading: loadingStock, isError: stockError, isFetching: stockFetching } = useStock();
   const update = useUpdateStock();
   const setMultiplier = useSetPriceMultiplier();
 
-  const [distributorId, setDistributorId] = useState<string>("");
+  const [demoDistributorId, setDemoDistributorId] = useState<string>("");
+  const distributorId = httpMode ? (scope ?? "") : demoDistributorId;
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [onlyLow, setOnlyLow] = useState(false);
 
   useEffect(() => {
-    if (!distributorId && distributors?.length) setDistributorId(distributors[0].id);
-  }, [distributors, distributorId]);
+    if (!httpMode && !demoDistributorId && distributors?.length) setDemoDistributorId(distributors[0].id);
+  }, [distributors, demoDistributorId, httpMode]);
 
   const distributor = distributors?.find((d) => d.id === distributorId);
   const highlight = params.get("product");
@@ -51,7 +54,7 @@ export default function StockPage() {
 
   const rows = useMemo(() => {
     const q = normalizePersian(query.trim());
-    return (products ?? []).filter((p) => {
+    return (httpMode && !distributorId ? [] : (products ?? [])).filter((p) => {
       if (category !== "all" && p.category !== category) return false;
       if (q && !normalizePersian(`${p.name} ${p.brand} ${p.sku}`).includes(q)) return false;
       if (onlyLow) {
@@ -60,7 +63,7 @@ export default function StockPage() {
       }
       return true;
     });
-  }, [products, query, category, onlyLow, entries]);
+  }, [products, query, category, onlyLow, entries, httpMode, distributorId]);
 
   const stats = useMemo(() => {
     const list = [...entries.values()];
@@ -71,11 +74,20 @@ export default function StockPage() {
     };
   }, [entries]);
 
-  const loading = loadingDist || loadingProd || loadingStock;
+  const loading = loadingDist || loadingProd || (Boolean(distributorId) && loadingStock);
+  const canChange =
+    canManage && (!httpMode || (Boolean(distributorId) && !stockError && !stockFetching && !update.isPending));
 
   const patch = (productId: string, changes: Partial<StockEntry>) => {
-    if (!canManage || !distributorId) return;
-    update.mutate([{ distributorId, productId, ...changes }]);
+    if (!canChange || !distributorId) return;
+    update.mutate([
+      {
+        distributorId,
+        productId,
+        ...(httpMode ? { revision: entries.get(productId)?.revision ?? 0 } : {}),
+        ...changes,
+      },
+    ]);
   };
 
   const bulk = (available: boolean) => {
@@ -87,9 +99,13 @@ export default function StockPage() {
     <>
       <PageHeader
         title="موجودی و قیمت"
-        description="موجودی، قیمت اختصاصی و ضریب قیمت هر شرکت پخش روی کاتالوگ مشترک"
+        description={
+          httpMode
+            ? "موجودی و قیمت‌های پیش‌نویس هنوز برای مشتریان منتشر نمی‌شوند."
+            : "موجودی، قیمت اختصاصی و ضریب قیمت هر شرکت پخش روی کاتالوگ مشترک"
+        }
         actions={
-          distributor && canManage ? (
+          distributor && canManage && !httpMode ? (
             <Popover>
               <PopoverTrigger asChild>
                 <Button variant="outline">
@@ -114,8 +130,8 @@ export default function StockPage() {
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        {!isDistributor ? (
-          <Select value={distributorId} onValueChange={setDistributorId}>
+        {!isDistributor && !httpMode ? (
+          <Select value={distributorId} onValueChange={setDemoDistributorId}>
             <SelectTrigger className="w-60 bg-card">
               <SelectValue placeholder="شرکت پخش" />
             </SelectTrigger>
@@ -128,7 +144,10 @@ export default function StockPage() {
             </SelectContent>
           </Select>
         ) : (
-          <div className="text-[15px] font-semibold">{distributor?.name}</div>
+          <div className="text-[15px] font-semibold">
+            {distributor?.name ??
+              (httpMode && !distributorId ? "ابتدا شرکت پخش را از انتخابگر بالای صفحه انتخاب کنید." : "")}
+          </div>
         )}
         <div className="flex items-center gap-2 text-[12px] text-label-secondary">
           <Badge variant="neutral">{toFaNum(stats.available)} کالای فعال</Badge>
@@ -159,7 +178,7 @@ export default function StockPage() {
         <label className="flex items-center gap-2 text-[12px]">
           <Switch checked={onlyLow} onCheckedChange={setOnlyLow} /> فقط کمبود موجودی
         </label>
-        {canManage ? (
+        {canManage && !httpMode ? (
           <div className="mr-auto flex gap-1">
             <Button variant="ghost" size="sm" onClick={() => bulk(true)} disabled={!rows.length}>
               فعال کردن همه ({toFaNum(rows.length)})
@@ -171,6 +190,11 @@ export default function StockPage() {
         ) : null}
       </div>
 
+      {httpMode && stockError && (
+        <p role="alert" className="mb-3 text-sm text-destructive">
+          خطا در دریافت موجودی؛ دوباره تلاش کنید.
+        </p>
+      )}
       <Card>
         {loading ? (
           <div className="grid gap-2 p-4">
@@ -200,7 +224,8 @@ export default function StockPage() {
                   available: false,
                   cartonsLeft: 0,
                 };
-                const sell = e.priceOverride ?? Math.round(p.price * (distributor?.priceMultiplier ?? 1));
+                const sell =
+                  e.priceOverride ?? (httpMode ? p.price : Math.round(p.price * (distributor?.priceMultiplier ?? 1)));
                 const low = e.available && e.cartonsLeft <= 5;
                 return (
                   <TableRow key={p.id} className={cn(!e.available && "opacity-60", highlight === p.id && "bg-fill")}>
@@ -235,7 +260,7 @@ export default function StockPage() {
                       <NumberCell
                         value={e.priceOverride ?? ""}
                         placeholder="—"
-                        disabled={!canManage}
+                        disabled={!canChange}
                         width="w-32"
                         onCommit={(v) =>
                           patch(p.id, {
@@ -249,7 +274,7 @@ export default function StockPage() {
                       <div className="flex items-center gap-2">
                         <NumberCell
                           value={e.cartonsLeft}
-                          disabled={!canManage}
+                          disabled={!canChange}
                           width="w-20"
                           onCommit={(v) => patch(p.id, { cartonsLeft: v ?? 0 })}
                         />
@@ -259,7 +284,7 @@ export default function StockPage() {
                     <TableCell>
                       <Switch
                         checked={e.available}
-                        disabled={!canManage}
+                        disabled={!canChange}
                         onCheckedChange={(v) => patch(p.id, { available: v })}
                         aria-label="موجود"
                       />

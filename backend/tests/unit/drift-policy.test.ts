@@ -42,14 +42,18 @@ describe('checkMigrationSql', () => {
     expect(ALLOWED_TABLES.has('delivery.assignments')).toBe(true);
     expect(ALLOWED_TABLES.has('catalog.categories')).toBe(true);
     expect(ALLOWED_TABLES.has('catalog.distributor_products')).toBe(true);
+    expect(ALLOWED_TABLES.has('catalog.products')).toBe(true);
+    expect(ALLOWED_TABLES.has('catalog.stock_drafts')).toBe(true);
     expect(ALLOWED_TABLES.has('payment.wallet_accounts')).toBe(true);
     expect(ALLOWED_TABLES.has('payment.wallet_ledger')).toBe(true);
-    expect(ALLOWED_TABLES.size).toBe(25);
+    expect(ALLOWED_TABLES.size).toBe(27);
   });
 
   it('rejects a domain CREATE TABLE', () => {
-    expect(checkMigrationSql(`${BASE}\nCREATE TABLE catalog.products (id uuid);`)).toEqual(
-      expect.arrayContaining([expect.stringMatching(/forbidden CREATE TABLE catalog.products/)]),
+    expect(checkMigrationSql(`${BASE}\nCREATE TABLE catalog.unapproved_table (id uuid);`)).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/forbidden CREATE TABLE catalog.unapproved_table/),
+      ]),
     );
   });
 

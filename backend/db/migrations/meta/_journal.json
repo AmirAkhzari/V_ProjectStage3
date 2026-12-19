@@ -246,6 +246,41 @@
       "when": 1796100000000,
       "tag": "0034_p3_a37_wallet_read",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796200000000,
+      "tag": "0035_b18_admin_categories",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796300000000,
+      "tag": "0036_b11_b13_products",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796400000000,
+      "tag": "0037_b13_idempotency",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796500000000,
+      "tag": "0038_b14_product_update",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796600000000,
+      "tag": "0039_b21_b22_stock_drafts",
+      "breakpoints": true
     }
   ]
 }

@@ -127,6 +127,26 @@ describe("Admin httpApi auth, refresh, and contract parity", () => {
     expect(new Headers(fetchMock.mock.calls[3]?.[1]?.headers).get("Idempotency-Key")).toBeTruthy();
   });
 
+  it("keeps real distributor creation disabled without making a request", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      httpApi.saveDistributor({
+        name: "New distributor",
+        logoText: "ND",
+        logoTone: "accent",
+        status: "active",
+        deliveryMins: 45,
+        deliveryFee: "free",
+        priceMultiplier: 1,
+        cities: ["تهران"],
+        rating: 4.5,
+        minBasket: 500000,
+      }),
+    ).rejects.toThrow("ایجاد شرکت پخش هنوز در دسترس نیست");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("sends strictly { name } on B27 distributor edit and extracts error.code on ApiClientError", async () => {
     writeBundle({
       accessToken: "adm-acc",

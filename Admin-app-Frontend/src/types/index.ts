@@ -73,6 +73,8 @@ export type Product = {
   active: boolean;
   createdAt: string;
   description?: string;
+  /** Optimistic concurrency version from the real master catalog. */
+  revision?: number;
   /** Null or omitted: global catalog. A distributor id: visible only in that tenant. */
   ownerDistributorId?: string | null;
   /** Soft delete. The row stays for order history. */
@@ -273,6 +275,8 @@ export type Retailer = User & {
 };
 
 export type StockEntry = {
+  /** Draft version; zero means no draft has been created yet. */
+  revision?: number;
   distributorId: string;
   productId: string;
   available: boolean;

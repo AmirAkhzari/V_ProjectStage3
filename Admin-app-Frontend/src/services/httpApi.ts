@@ -37,7 +37,8 @@ import type {
   Scope,
   SubscriptionFilters,
 } from "./api";
-import { apiFetch, readBundle, writeBundle, writeScope } from "./http";
+import { apiFetch, readBundle, readScope, writeBundle, writeScope } from "./http";
+import { ApiClientError } from "@/lib/adminError";
 import { toAsciiDigits } from "@/lib/format";
 import { ROLE_LABELS } from "@/lib/permissions";
 import { normalizePhone, toE164IranPhone } from "@/lib/phone";
@@ -130,6 +131,8 @@ function mapProduct(row: Record<string, unknown>): Product {
     minOrderQty: Number(row.minOrderQty ?? 1),
     active: row.active !== false,
     createdAt: String(row.createdAt ?? new Date().toISOString()),
+    ownerDistributorId: row.ownerDistributorId == null ? null : String(row.ownerDistributorId),
+    revision: typeof row.revision === "number" ? row.revision : undefined,
     description: row.description as string | undefined,
   };
 }
@@ -347,29 +350,75 @@ export const httpApi: AdminApi = {
   },
 
   async getProducts() {
-    const rows = await apiFetch<Record<string, unknown>[]>("/admin/products");
-    return rows.map(mapProduct);
+    const scope = readScope();
+    const rows: Record<string, unknown>[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < 100; page++) {
+      if (readScope() !== scope) throw new Error("محدوده شرکت پخش تغییر کرد؛ دوباره تلاش کنید");
+      const result: { items: Record<string, unknown>[]; hasMore: boolean; nextAfter: string | null } = await apiFetch<{
+        items: Record<string, unknown>[];
+        hasMore: boolean;
+        nextAfter: string | null;
+      }>(`/admin/products?limit=500${after ? `&after=${encodeURIComponent(after)}` : ""}`);
+      if (readScope() !== scope) throw new Error("محدوده شرکت پخش تغییر کرد؛ دوباره تلاش کنید");
+      rows.push(...result.items);
+      if (!result.hasMore) return rows.map(mapProduct);
+      if (!result.nextAfter || result.nextAfter === after) throw new Error("صفحه‌بندی محصولات نامعتبر است");
+      after = result.nextAfter;
+    }
+    throw new Error("تعداد محصولات بیشتر از حد پشتیبانی‌شده است");
   },
 
   async getProduct(id) {
     try {
       return mapProduct(await apiFetch<Record<string, unknown>>(`/admin/products/${id}`));
-    } catch {
-      return null;
+    } catch (error) {
+      if (error instanceof ApiClientError && error.status === 404) return null;
+      throw error;
     }
   },
 
   async saveProduct(product) {
-    const body = {
-      ...product,
-      category: product.category,
-      price: product.price,
-      original: product.original,
-      img: product.img,
-    };
-    const row = product.id
-      ? await apiFetch<Record<string, unknown>>(`/admin/products/${product.id}`, { method: "PUT", json: body })
-      : await apiFetch<Record<string, unknown>>("/admin/products", { method: "POST", json: body });
+    if (product.id && (!Number.isInteger(product.revision) || !product.revision || product.revision < 1))
+      throw new Error("نسخه محصول معتبر نیست؛ صفحه را دوباره بارگذاری کنید");
+    const {
+      name,
+      brand,
+      sku,
+      category,
+      subCategory,
+      size,
+      img,
+      description,
+      price,
+      original,
+      unitsPerCarton,
+      minOrderQty,
+      active,
+    } = product;
+    const row = await apiFetch<Record<string, unknown>>(
+      product.id ? `/admin/products/${encodeURIComponent(product.id)}` : "/admin/products",
+      {
+        method: product.id ? "PUT" : "POST",
+        idempotency: !product.id,
+        json: {
+          ...(product.id ? { revision: product.revision } : {}),
+          name,
+          brand,
+          sku,
+          category,
+          subCategory,
+          size,
+          img,
+          description,
+          price,
+          original,
+          unitsPerCarton,
+          minOrderQty,
+          active,
+        },
+      },
+    );
     return mapProduct(row);
   },
 
@@ -382,11 +431,42 @@ export const httpApi: AdminApi = {
   },
 
   async getStock() {
-    return apiFetch<StockEntry[]>("/admin/stock");
+    const scope = readScope();
+    if (!scope) throw new Error("ابتدا شرکت پخش را انتخاب کنید");
+    const rows: StockEntry[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < 100; page++) {
+      if (readScope() !== scope) throw new Error("محدوده شرکت پخش تغییر کرد؛ دوباره تلاش کنید");
+      const result: { items: StockEntry[]; hasMore: boolean; nextAfter: string | null } = await apiFetch(
+        `/admin/stock?limit=500${after ? `&after=${encodeURIComponent(after)}` : ""}`,
+      );
+      if (readScope() !== scope) throw new Error("محدوده شرکت پخش تغییر کرد؛ دوباره تلاش کنید");
+      rows.push(...result.items);
+      if (!result.hasMore) return rows;
+      if (!result.nextAfter || result.nextAfter === after) throw new Error("صفحه‌بندی موجودی نامعتبر است");
+      after = result.nextAfter;
+    }
+    throw new Error("تعداد موجودی بیشتر از حد پشتیبانی‌شده است");
   },
 
   async updateStock(entries) {
-    await apiFetch("/admin/stock", { method: "PUT", json: entries });
+    const scope = readScope();
+    if (
+      !scope ||
+      entries.some((entry) => entry.distributorId !== scope || !Number.isInteger(entry.revision) || entry.revision! < 0)
+    ) {
+      throw new Error("محدوده یا نسخه موجودی نامعتبر است؛ دوباره بارگذاری کنید");
+    }
+    const patches = entries.map((entry) => ({
+      productId: entry.productId,
+      revision: entry.revision,
+      ...(entry.available !== undefined ? { available: entry.available } : {}),
+      ...(entry.cartonsLeft !== undefined ? { cartonsLeft: entry.cartonsLeft } : {}),
+      ...(Object.prototype.hasOwnProperty.call(entry, "priceOverride")
+        ? { priceOverride: entry.priceOverride ?? null }
+        : {}),
+    }));
+    await apiFetch("/admin/stock", { method: "PUT", json: patches });
   },
 
   async setPriceMultiplier(distributorId, multiplier) {
@@ -425,24 +505,8 @@ export const httpApi: AdminApi = {
       });
       return mapDistributor(row);
     }
-    const fee = input.deliveryFee === "free" ? 0 : Number(input.deliveryFee);
-    const body = {
-      ...input,
-      acceptingOrders: input.status !== "full",
-      deliveryFee: fee,
-    };
-    const row = await apiFetch<Record<string, unknown>>("/admin/distributors", { method: "POST", json: body });
-    const saved = mapDistributor(row);
-    if (input.cities?.length) {
-      const cities = await apiFetch<Array<{ id: string; name: string }>>("/admin/cities");
-      const cityIds = input.cities
-        .map((name) => cities.find((c) => c.name === name)?.id)
-        .filter((id): id is string => Boolean(id));
-      if (cityIds.length) {
-        await apiFetch(`/admin/distributors/${saved.id}/cities`, { method: "PUT", json: { cityIds } });
-      }
-    }
-    return saved;
+    // B26 is pending. Do not send a request or claim that unsupported profile fields were saved.
+    throw new Error("ایجاد شرکت پخش هنوز در دسترس نیست");
   },
 
   async getRetailers(_filters?: RetailerFilters) {

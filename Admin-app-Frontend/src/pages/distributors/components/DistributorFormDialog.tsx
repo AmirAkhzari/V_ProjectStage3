@@ -45,7 +45,7 @@ const schema = z.object({
 type FormValues = z.input<typeof schema>;
 type Parsed = z.output<typeof schema>;
 
-export default function DistributorFormDialog({
+function DemoDistributorFormDialog({
   open,
   onOpenChange,
   distributor,
@@ -226,5 +226,79 @@ export default function DistributorFormDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** B27 only persists the name. Never offer editable fields that the server will discard. */
+function HttpDistributorFormDialog({
+  open,
+  onOpenChange,
+  distributor,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  distributor?: Distributor;
+}) {
+  const save = useSaveDistributor();
+  const form = useForm<{ name: string }>({ defaultValues: { name: "" } });
+  useEffect(() => {
+    if (open) form.reset({ name: distributor?.name ?? "" });
+  }, [open, distributor, form]);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>ویرایش شرکت پخش</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-label-secondary">
+          در حال حاضر فقط نام شرکت قابل ویرایش است؛ تنظیمات دیگر هنوز در دسترس نیستند.
+        </p>
+        {distributor && (
+          <form
+            className="grid gap-4"
+            onSubmit={form.handleSubmit(async ({ name }) => {
+              await save.mutateAsync({ ...distributor, name: name.trim() });
+              onOpenChange(false);
+            })}
+          >
+            <FormField label="نام شرکت" htmlFor="http-d-name" error={form.formState.errors.name?.message}>
+              <Input
+                id="http-d-name"
+                {...form.register("name", {
+                  validate: (value) => {
+                    const name = value.trim();
+                    return (
+                      (name.length > 0 && Array.from(name).length <= 200 && !/\p{Cc}/u.test(name)) ||
+                      "نام معتبر وارد کنید"
+                    );
+                  },
+                })}
+              />
+            </FormField>
+            <DialogFooter>
+              <Button type="submit" loading={save.isPending}>
+                ذخیره
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+                انصراف
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export default function DistributorFormDialog(props: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  distributor?: Distributor;
+}) {
+  return import.meta.env.VITE_API_MODE === "http" ? (
+    <HttpDistributorFormDialog {...props} />
+  ) : (
+    <DemoDistributorFormDialog {...props} />
   );
 }
