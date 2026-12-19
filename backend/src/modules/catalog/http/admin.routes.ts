@@ -7,6 +7,8 @@ import {
   getProduct,
   listProducts,
   readProductInput,
+  readProductUpdate,
+  updateProduct,
 } from '../application/masterProducts.js';
 
 /** B18 reads the shared taxonomy. Product/stock writes remain unregistered until their slices are ready. */
@@ -63,6 +65,24 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         retryAfter: 5,
       });
     return createProduct(app.appDb, request.tenant, input, key, {
+      id: request.subject.sub,
+      role: request.staffRole ?? 'staff',
+      ip: request.ip,
+    });
+  });
+  app.put('/products/:id', { schema: { operationId: 'B14' } }, async (request) => {
+    requirePermission(request, 'products.manage');
+    if (!request.tenant || !request.subject?.sub)
+      throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+    const { id } = request.params as { id: string };
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
+      throw new AppError('NOT_FOUND', 404, 'Resource not found');
+    const { input, revision } = readProductUpdate(request.body);
+    if (!app.appDb)
+      throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
+        retryAfter: 5,
+      });
+    return updateProduct(app.appDb, request.tenant, id, input, revision, {
       id: request.subject.sub,
       role: request.staffRole ?? 'staff',
       ip: request.ip,

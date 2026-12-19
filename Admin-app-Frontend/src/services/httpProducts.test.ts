@@ -69,3 +69,27 @@ describe("HTTP master products", () => {
     await expect(httpApi.getProduct("a")).rejects.toThrow("unavailable");
   });
 });
+
+describe("HTTP master product editing", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+  it("sends a versioned PUT without owner or UI-only fields", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(response({ ...product, id: "a", revision: 2, ownerDistributorId: "d1" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const saved = await httpApi.saveProduct({ ...product, id: "a", revision: 1, ownerDistributorId: "d1", disc: 8 });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/v1/admin/products/a");
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("PUT");
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ ...product, revision: 1 });
+    expect(saved.revision).toBe(2);
+  });
+  it("fails closed when the product has no revision", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(httpApi.saveProduct({ ...product, id: "a" })).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

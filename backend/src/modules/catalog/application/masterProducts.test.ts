@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readProductInput } from './masterProducts.js';
+import { readProductInput, readProductUpdate } from './masterProducts.js';
 
 const valid = {
   name: 'Tea',
@@ -30,5 +30,14 @@ describe('master product validation', () => {
     { name: '\n' },
   ])('rejects %s', (patch) => {
     expect(() => readProductInput({ ...valid, ...patch })).toThrow();
+  });
+});
+
+describe('master product revision validation', () => {
+  it('requires a positive integer revision and preserves the strict input shape', () => {
+    expect(readProductUpdate({ ...valid, revision: 1 }).revision).toBe(1);
+    for (const revision of [undefined, 0, -1, 1.5, '1', 2147483647])
+      expect(() => readProductUpdate({ ...valid, revision })).toThrow();
+    expect(() => readProductUpdate({ ...valid, revision: 1, ownerDistributorId: 'x' })).toThrow();
   });
 });

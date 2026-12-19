@@ -57,9 +57,10 @@ interface Row {
   min_order_qty: number;
   active: boolean;
   created_at: Date;
+  revision: number;
 }
 const columns = `id::text, owner_distributor_id::text, name, brand, sku, category, sub_category, size,
-  image_url, description, price, original, units_per_case, min_order_qty, active, created_at`;
+  image_url, description, price, original, units_per_case, min_order_qty, active, created_at, revision`;
 function product(row: Row) {
   const price = Number(row.price);
   const original = row.original === null ? undefined : Number(row.original);
@@ -84,6 +85,7 @@ function product(row: Row) {
     minOrderQty: row.min_order_qty,
     active: row.active,
     createdAt: row.created_at.toISOString(),
+    revision: row.revision,
   };
 }
 export async function listProducts(
@@ -197,4 +199,77 @@ export async function createProduct(
     );
     throw error;
   }
+}
+
+export function readProductUpdate(body: unknown): { input: ProductInput; revision: number } {
+  if (typeof body !== 'object' || body === null || Array.isArray(body))
+    throw new AppError('VALIDATION_FAILED', 400, 'Request could not be processed');
+  const { revision, ...fields } = body as Record<string, unknown>;
+  if (
+    typeof revision !== 'number' ||
+    !Number.isInteger(revision) ||
+    revision < 1 ||
+    revision > 2147483646
+  )
+    throw new AppError('VALIDATION_FAILED', 400, 'Request could not be processed');
+  return { input: readProductInput(fields), revision };
+}
+
+/** Lock before comparing revisions. A stale PUT cannot silently overwrite a newer edit. */
+export async function updateProduct(
+  pool: pg.Pool,
+  tenant: TenantContext,
+  id: string,
+  input: ProductInput,
+  revision: number,
+  actor: { id: string; role: string; ip: string },
+) {
+  if (tenant.subjectType !== 'staff' || (!tenant.isPlatform && !tenant.distributorId))
+    throw new AppError('FORBIDDEN', 403, 'Forbidden');
+  return withTenant(pool, tenant, async ({ client }) => {
+    const before = (
+      await client.query<Row>(`SELECT ${columns} FROM catalog.products WHERE id = $1 FOR UPDATE`, [
+        id,
+      ])
+    ).rows[0];
+    if (!before) throw new AppError('NOT_FOUND', 404, 'Resource not found');
+    if (before.revision !== revision)
+      throw new AppError('VALIDATION_FAILED', 409, 'Product changed; reload before saving');
+    const params = [
+      id,
+      input.name,
+      input.brand,
+      input.sku,
+      input.category,
+      input.subCategory,
+      input.size,
+      input.img,
+      input.description ?? null,
+      input.price,
+      input.original ?? null,
+      input.unitsPerCarton,
+      input.minOrderQty,
+      input.active,
+    ];
+    const result = await client.query<Row>(
+      `UPDATE catalog.products SET name=$2, brand=$3, sku=$4, category=$5, sub_category=$6, size=$7, image_url=$8, description=$9, price=$10, original=$11, units_per_case=$12, min_order_qty=$13, active=$14, revision=revision+1 WHERE id=$1 RETURNING ${columns}`,
+      params,
+    );
+    if (!result.rows[0]) throw new AppError('NOT_FOUND', 404, 'Resource not found');
+    const updated = product(result.rows[0]);
+    await client.query(
+      `INSERT INTO platform.audit_log (id, at, actor_type, actor_id, actor_name, distributor_id, action, entity, entity_id, data, ip)
+      VALUES ($1, now(), 'staff', $2, $3, $4, 'product_updated', 'product', $5, $6, $7)`,
+      [
+        randomUUID(),
+        actor.id,
+        actor.role,
+        updated.ownerDistributorId,
+        updated.id,
+        JSON.stringify({ before: product(before), after: updated }),
+        actor.ip,
+      ],
+    );
+    return updated;
+  });
 }

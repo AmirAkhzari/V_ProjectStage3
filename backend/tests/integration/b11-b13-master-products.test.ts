@@ -139,7 +139,7 @@ describe('B11/B12/B13 master products', () => {
     active: true,
   };
   const request = (
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'PUT',
     url: string,
     token: string,
     payload?: unknown,
@@ -267,6 +267,83 @@ describe('B11/B12/B13 master products', () => {
       ).statusCode,
     ).toBe(400);
   });
+  it('updates only owned masters, audits once, and rejects stale versions without changing offers', async () => {
+    const items = (await request('GET', '/products', 'da1-manage')).json().items as Array<{
+      id: string;
+      name: string;
+      revision: number;
+    }>;
+    const own = items.find((p) => p.name === 'Tea')!;
+    const global = items.find((p) => p.name === 'Global')!;
+    expect(own.revision).toBe(1);
+    const payload = { ...body, name: 'Edited tea', price: 1100, revision: own.revision };
+    const edited = await request('PUT', `/products/${own.id}`, 'da1-manage', payload);
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect(edited.json()).toMatchObject({
+      name: 'Edited tea',
+      price: 1100,
+      revision: 2,
+      ownerDistributorId: DIST_1,
+    });
+    expect((await request('PUT', `/products/${own.id}`, 'da1-manage', payload)).statusCode).toBe(
+      409,
+    );
+    expect((await request('PUT', `/products/${own.id}`, 'da2-manage', payload)).statusCode).toBe(
+      404,
+    );
+    expect((await request('PUT', `/products/${global.id}`, 'da1-manage', payload)).statusCode).toBe(
+      404,
+    );
+    expect((await request('PUT', `/products/${own.id}`, 'da1-view', payload)).statusCode).toBe(403);
+    expect(
+      (
+        await request('PUT', `/products/${own.id}`, 'da1-manage', {
+          ...payload,
+          revision: 2,
+          ownerDistributorId: DIST_2,
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect((await request('GET', `/products/${own.id}`, 'da1-view')).json()).toMatchObject({
+      name: 'Edited tea',
+      revision: 2,
+    });
+    expect(
+      (
+        await ownerPool.query(
+          "SELECT count(*)::int AS n FROM platform.audit_log WHERE action = 'product_updated'",
+        )
+      ).rows[0].n,
+    ).toBe(1);
+    expect(
+      (await ownerPool.query('SELECT count(*)::int AS n FROM catalog.distributor_products')).rows[0]
+        .n,
+    ).toBe(0);
+    const platformUpdate = await request('PUT', `/products/${global.id}`, 'sa', {
+      ...body,
+      name: 'Global edited',
+      revision: 1,
+    });
+    expect(platformUpdate.statusCode, platformUpdate.body).toBe(200);
+    expect(platformUpdate.json().revision).toBe(2);
+  });
+
+  it('refuses direct owner reassignment even to a privileged tenant', async () => {
+    const client = await appPool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        "SELECT set_config('app.subject_type', 'staff', true), set_config('app.is_platform', 'true', true)",
+      );
+      await expect(
+        client.query('UPDATE catalog.products SET owner_distributor_id = $1', [DIST_2]),
+      ).rejects.toThrow();
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
   it('binds idempotency rows to both staff subject and tenant scope', async () => {
     const client = await appPool.connect();
     try {

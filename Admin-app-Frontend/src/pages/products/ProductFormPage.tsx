@@ -13,7 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useProduct, useSaveProduct } from "@/features/catalog";
-import { useCan } from "@/store/useSessionStore";
+import { useActiveDistributorId, useCan, useRole } from "@/store/useSessionStore";
 import { CATEGORIES, SUB_CATEGORIES } from "@/services/seed/catalog";
 import { toAsciiDigits, toFaNum } from "@/lib/format";
 import { paths } from "@/routes/paths";
@@ -49,8 +49,16 @@ export default function ProductFormPage() {
   const navigate = useNavigate();
   const canManage = useCan("products.manage");
   const httpMode = import.meta.env.VITE_API_MODE === "http";
-  const canEdit = canManage && (!httpMode || isNew);
+  const scope = useActiveDistributorId();
+  const role = useRole();
   const { data: product, isLoading, isError } = useProduct(id);
+  const canEdit =
+    canManage &&
+    (!httpMode ||
+      isNew ||
+      Boolean(
+        product?.revision && ((role === "super_admin" && !scope) || (scope && product.ownerDistributorId === scope)),
+      ));
   const save = useSaveProduct();
 
   const form = useForm<FormValues, unknown, Parsed>({
@@ -105,9 +113,11 @@ export default function ProductFormPage() {
   }
 
   const onSubmit = async (values: Parsed) => {
+    if (!canEdit) return;
     const saved = await save.mutateAsync({
       ...values,
       id,
+      revision: product?.revision,
       original: values.original && values.original > values.price ? values.original : undefined,
       disc,
       description: values.description || undefined,
@@ -141,7 +151,9 @@ export default function ProductFormPage() {
         <p className="mb-4 text-sm text-label-secondary">
           {isNew
             ? "این محصول فقط در کاتالوگ مدیریتی ثبت می‌شود و هنوز برای مشتریان منتشر نمی‌شود."
-            : "ویرایش محصول هنوز در دسترس نیست."}
+            : canEdit
+              ? "تغییرات محصول به‌تنهایی موجودی یا پیشنهاد منتشرشده را تغییر نمی‌دهد."
+              : "این محصول در محدوده فعلی فقط قابل مشاهده است."}
         </p>
       )}
       <div className="grid gap-4 lg:grid-cols-3">

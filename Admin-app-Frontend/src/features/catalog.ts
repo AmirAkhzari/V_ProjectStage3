@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { ApiClientError } from "@/lib/adminError";
 import { api } from "@/services/client";
 import type { Distributor, Product, StockEntry } from "@/types";
 import { keys, useScopeKey } from "./keys";
@@ -32,7 +33,12 @@ export function useSaveProduct() {
       qc.setQueryData(keys.product(product.id, scope), product);
       toast.success("محصول ذخیره شد");
     },
-    onError: () => toast.error("خطا در ذخیره محصول"),
+    onError: (error) =>
+      toast.error(
+        error instanceof ApiClientError && error.status === 409
+          ? "محصول تغییر کرده است؛ صفحه را دوباره بارگذاری کنید."
+          : "خطا در ذخیره محصول",
+      ),
   });
 }
 

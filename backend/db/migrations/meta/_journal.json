@@ -267,6 +267,13 @@
       "when": 1796400000000,
       "tag": "0037_b13_idempotency",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796500000000,
+      "tag": "0038_b14_product_update",
+      "breakpoints": true
     }
   ]
 }

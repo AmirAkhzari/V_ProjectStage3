@@ -132,6 +132,7 @@ function mapProduct(row: Record<string, unknown>): Product {
     active: row.active !== false,
     createdAt: String(row.createdAt ?? new Date().toISOString()),
     ownerDistributorId: row.ownerDistributorId == null ? null : String(row.ownerDistributorId),
+    revision: typeof row.revision === "number" ? row.revision : undefined,
     description: row.description as string | undefined,
   };
 }
@@ -378,7 +379,8 @@ export const httpApi: AdminApi = {
   },
 
   async saveProduct(product) {
-    if (product.id) throw new Error("ویرایش محصول هنوز در دسترس نیست");
+    if (product.id && (!Number.isInteger(product.revision) || !product.revision || product.revision < 1))
+      throw new Error("نسخه محصول معتبر نیست؛ صفحه را دوباره بارگذاری کنید");
     const {
       name,
       brand,
@@ -394,25 +396,29 @@ export const httpApi: AdminApi = {
       minOrderQty,
       active,
     } = product;
-    const row = await apiFetch<Record<string, unknown>>("/admin/products", {
-      method: "POST",
-      idempotency: true,
-      json: {
-        name,
-        brand,
-        sku,
-        category,
-        subCategory,
-        size,
-        img,
-        description,
-        price,
-        original,
-        unitsPerCarton,
-        minOrderQty,
-        active,
+    const row = await apiFetch<Record<string, unknown>>(
+      product.id ? `/admin/products/${encodeURIComponent(product.id)}` : "/admin/products",
+      {
+        method: product.id ? "PUT" : "POST",
+        idempotency: !product.id,
+        json: {
+          ...(product.id ? { revision: product.revision } : {}),
+          name,
+          brand,
+          sku,
+          category,
+          subCategory,
+          size,
+          img,
+          description,
+          price,
+          original,
+          unitsPerCarton,
+          minOrderQty,
+          active,
+        },
       },
-    });
+    );
     return mapProduct(row);
   },
 
