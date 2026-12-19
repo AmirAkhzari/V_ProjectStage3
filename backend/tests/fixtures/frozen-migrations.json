@@ -40,6 +40,7 @@
     "0035_b18_admin_categories.sql": "ffc086af2935af32e2761dc1f837b6811288888c3da2bec48f8796d419dd8ebc",
     "0036_b11_b13_products.sql": "aa75ef02e2c76668b16fe1ee2aa98826cf8834aebbdc1c8f4720525bf9d1161a",
     "0037_b13_idempotency.sql": "7b75cbf7e9752bd65f3a4a0c8d053a4bb720619e210b9e3eb6b079641df468c4",
-    "0038_b14_product_update.sql": "edd78dc96de40387f58843d9fdf4d570c2ca905214e339d4bd6e108cd3f4204e"
+    "0038_b14_product_update.sql": "edd78dc96de40387f58843d9fdf4d570c2ca905214e339d4bd6e108cd3f4204e",
+    "0039_b21_b22_stock_drafts.sql": "9bdbb92bb5ebc12e8929f625cfe9eb51ed960320c1975cdfac3b0686211e5486"
   }
 }

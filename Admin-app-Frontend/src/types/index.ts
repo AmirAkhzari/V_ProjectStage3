@@ -275,6 +275,8 @@ export type Retailer = User & {
 };
 
 export type StockEntry = {
+  /** Draft version; zero means no draft has been created yet. */
+  revision?: number;
   distributorId: string;
   productId: string;
   available: boolean;

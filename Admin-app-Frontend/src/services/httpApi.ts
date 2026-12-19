@@ -431,11 +431,42 @@ export const httpApi: AdminApi = {
   },
 
   async getStock() {
-    return apiFetch<StockEntry[]>("/admin/stock");
+    const scope = readScope();
+    if (!scope) throw new Error("ابتدا شرکت پخش را انتخاب کنید");
+    const rows: StockEntry[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < 100; page++) {
+      if (readScope() !== scope) throw new Error("محدوده شرکت پخش تغییر کرد؛ دوباره تلاش کنید");
+      const result: { items: StockEntry[]; hasMore: boolean; nextAfter: string | null } = await apiFetch(
+        `/admin/stock?limit=500${after ? `&after=${encodeURIComponent(after)}` : ""}`,
+      );
+      if (readScope() !== scope) throw new Error("محدوده شرکت پخش تغییر کرد؛ دوباره تلاش کنید");
+      rows.push(...result.items);
+      if (!result.hasMore) return rows;
+      if (!result.nextAfter || result.nextAfter === after) throw new Error("صفحه‌بندی موجودی نامعتبر است");
+      after = result.nextAfter;
+    }
+    throw new Error("تعداد موجودی بیشتر از حد پشتیبانی‌شده است");
   },
 
   async updateStock(entries) {
-    await apiFetch("/admin/stock", { method: "PUT", json: entries });
+    const scope = readScope();
+    if (
+      !scope ||
+      entries.some((entry) => entry.distributorId !== scope || !Number.isInteger(entry.revision) || entry.revision! < 0)
+    ) {
+      throw new Error("محدوده یا نسخه موجودی نامعتبر است؛ دوباره بارگذاری کنید");
+    }
+    const patches = entries.map((entry) => ({
+      productId: entry.productId,
+      revision: entry.revision,
+      ...(entry.available !== undefined ? { available: entry.available } : {}),
+      ...(entry.cartonsLeft !== undefined ? { cartonsLeft: entry.cartonsLeft } : {}),
+      ...(Object.prototype.hasOwnProperty.call(entry, "priceOverride")
+        ? { priceOverride: entry.priceOverride ?? null }
+        : {}),
+    }));
+    await apiFetch("/admin/stock", { method: "PUT", json: patches });
   },
 
   async setPriceMultiplier(distributorId, multiplier) {

@@ -46,6 +46,8 @@ export const ALLOWED_TABLES = new Set([
   'catalog.distributor_products',
   // B11/B13: scoped master catalog; never published directly to clients.
   'catalog.products',
+  // B21/B22: isolated, unpublished stock preparation.
+  'catalog.stock_drafts',
   // A37 (PR-A): shopkeeper wallet balance cache and append-only ledger.
   'payment.wallet_accounts',
   'payment.wallet_ledger',

@@ -3,6 +3,11 @@ import { requirePermission } from '../../../platform/auth/guards.js';
 import { AppError } from '../../../platform/http/errors.js';
 import { listAdminCategories, readCategoryPage } from '../application/listAdminCategories.js';
 import {
+  listStockDrafts,
+  readStockPatches,
+  updateStockDrafts,
+} from '../application/stockDrafts.js';
+import {
   createProduct,
   getProduct,
   listProducts,
@@ -83,6 +88,31 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         retryAfter: 5,
       });
     return updateProduct(app.appDb, request.tenant, id, input, revision, {
+      id: request.subject.sub,
+      role: request.staffRole ?? 'staff',
+      ip: request.ip,
+    });
+  });
+  app.get('/stock', { schema: { operationId: 'B21' } }, async (request) => {
+    requirePermission(request, 'stock.view');
+    if (!request.tenant) throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+    const page = readCategoryPage(request.query);
+    if (!app.appDb)
+      throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
+        retryAfter: 5,
+      });
+    return listStockDrafts(app.appDb, request.tenant, page);
+  });
+  app.put('/stock', { schema: { operationId: 'B22' } }, async (request) => {
+    requirePermission(request, 'stock.manage');
+    if (!request.tenant || !request.subject?.sub)
+      throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+    const patches = readStockPatches(request.body);
+    if (!app.appDb)
+      throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
+        retryAfter: 5,
+      });
+    return updateStockDrafts(app.appDb, request.tenant, patches, {
       id: request.subject.sub,
       role: request.staffRole ?? 'staff',
       ip: request.ip,

@@ -4,6 +4,7 @@ import { ApiClientError } from "@/lib/adminError";
 import { api } from "@/services/client";
 import type { Distributor, Product, StockEntry } from "@/types";
 import { keys, useScopeKey } from "./keys";
+import { useActiveDistributorId } from "@/store/useSessionStore";
 
 export function useProducts() {
   const scope = useScopeKey();
@@ -75,9 +76,11 @@ export function useDeleteProduct() {
 
 export function useStock() {
   const scope = useScopeKey();
+  const distributorId = useActiveDistributorId();
   return useQuery({
     queryKey: keys.stock(scope),
     queryFn: () => api.getStock(),
+    enabled: import.meta.env.VITE_API_MODE !== "http" || Boolean(distributorId),
   });
 }
 
@@ -102,9 +105,11 @@ export function useUpdateStock() {
       if (ctx?.prev) qc.setQueryData(keys.stock(scope), ctx.prev);
       toast.error("خطا در ذخیره موجودی");
     },
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: ["stock"] });
-      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+    onSettled: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["stock"] }),
+        qc.invalidateQueries({ queryKey: ["dashboard"] }),
+      ]);
     },
   });
 }
