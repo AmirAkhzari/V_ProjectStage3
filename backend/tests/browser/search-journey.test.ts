@@ -158,8 +158,34 @@ describe('browser: OTP login and distributor catalog search', () => {
 
   it('signs in with the real OTP route and displays a real catalog offer', async () => {
     const page = await browser.newPage();
+    // Keep diagnostics intentionally limited to test-only front-end failures: never print
+    // response bodies, storage, headers, form values, or the captured OTP.
+    const failures: string[] = [];
+    const remember = (message: string) => {
+      if (failures.length < 30) failures.push(message.slice(0, 500));
+    };
+    const localAssetPath = (url: string) => {
+      try {
+        const parsed = new URL(url);
+        return parsed.origin === clientUrl && !parsed.pathname.startsWith('/v1/')
+          ? parsed.pathname
+          : null;
+      } catch {
+        return null;
+      }
+    };
+    page.on('pageerror', (error) => remember(`pageerror: ${error.name}`));
+    page.on('requestfailed', (request) => {
+      const path = localAssetPath(request.url());
+      if (path) remember(`requestfailed: ${path} ${request.failure()?.errorText ?? 'unknown'}`);
+    });
+    page.on('response', (response) => {
+      const path = localAssetPath(response.url());
+      if (path && response.status() >= 400) remember(`response: ${path} ${response.status()}`);
+    });
     try {
-      await page.goto(`${clientUrl}/login`);
+      const navigation = await page.goto(`${clientUrl}/login`);
+      expect(navigation?.status()).toBe(200);
       await page.getByPlaceholder('مثلا ۰۹۱۲۳۴۵۶۷۸۹').fill('09120000099');
       const sendResponse = page.waitForResponse(
         (res) => res.url().endsWith('/auth/otp/send') && res.request().method() === 'POST',
@@ -204,6 +230,22 @@ describe('browser: OTP login and distributor catalog search', () => {
         return res.status;
       }, OTHER);
       expect(foreignStatus).toBe(403);
+    } catch (error) {
+      let state: { path: string; readyState: string; rootChildren: number } | string;
+      try {
+        state = {
+          path: new URL(page.url()).pathname,
+          readyState: String(await page.evaluate('document.readyState')),
+          rootChildren: await page.locator('#root > *').count(),
+        };
+      } catch {
+        state = 'page state unavailable';
+      }
+      const message = error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error';
+      throw new Error(
+        `Browser journey failed: ${message}\nDiagnostics: ${JSON.stringify({ state, failures })}`,
+        { cause: error },
+      );
     } finally {
       await page.close();
     }
