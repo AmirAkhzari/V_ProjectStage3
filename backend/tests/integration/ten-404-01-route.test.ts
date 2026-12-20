@@ -175,6 +175,7 @@ describe('TEN-404-01 tenant-scoped 404 uniformity (B25)', () => {
       status: 'active',
       createdAt: expect.any(String),
       serviceCities: [],
+      deliveryDraft: null,
     });
   });
 

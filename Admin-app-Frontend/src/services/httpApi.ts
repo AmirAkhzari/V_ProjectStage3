@@ -98,7 +98,7 @@ function mapDistributor(row: Record<string, unknown>): Distributor {
     name: String(row.name ?? ""),
     logoText: String(row.logoText ?? ""),
     logoTone: (row.logoTone as Distributor["logoTone"]) ?? "accent",
-    status: row.status === "full" || row.acceptingOrders === false ? "full" : "active",
+    status: row.status === "active" && row.acceptingOrders !== false ? "active" : "full",
     deliveryMins: Number(row.deliveryMins ?? 45),
     deliveryFee: row.deliveryFee === "free" || row.deliveryFee === 0 ? "free" : Number(row.deliveryFee ?? 0),
     priceMultiplier: Number(row.priceMultiplier ?? 1),
@@ -488,7 +488,7 @@ export const httpApi: AdminApi = {
 
   async saveDistributor(input) {
     if (input.id) {
-      // B27 accepts strictly `{ name }`.
+      // This form updates only the distributor name.
       const row = await apiFetch<Record<string, unknown>>(`/admin/distributors/${input.id}`, {
         method: "PUT",
         json: { name: input.name },

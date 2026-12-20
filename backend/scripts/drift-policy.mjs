@@ -29,6 +29,7 @@ export const ALLOWED_TABLES = new Set([
   'tenancy.distributors',
   'tenancy.cities',
   'tenancy.distributor_cities',
+  'tenancy.distributor_delivery_drafts',
   'customers.shopkeepers',
   // A9/A10: the shop's own address book.
   'customers.addresses',

@@ -21,8 +21,10 @@ import { relativeLabel } from "@/lib/jalali";
 import { paths } from "@/routes/paths";
 import DistributorFormDialog from "./components/DistributorFormDialog";
 import ServiceCities from "./components/ServiceCities";
+import DeliveryDraft from "./components/DeliveryDraft";
 
 export default function DistributorDetailPage() {
+  const httpMode = import.meta.env.VITE_API_MODE === "http";
   const { id } = useParams<{ id: string }>();
   const { data: distributor, isLoading } = useDistributor(id);
   const { data: orders } = useOrders({ distributorId: id });
@@ -66,26 +68,28 @@ export default function DistributorDetailPage() {
           distributor.status === "active" ? (
             <Badge variant="neutral">فعال</Badge>
           ) : (
-            <Badge variant="muted">ظرفیت پر</Badge>
+            <Badge variant="muted">{httpMode ? "غیرفعال" : "ظرفیت پر"}</Badge>
           )
         }
         description={
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="flex items-center gap-1">
-              <MapPin className="size-3.5" /> {distributor.cities.join("، ")}
-            </span>
-            <span className="flex items-center gap-1">
-              <Star className="size-3.5" /> {toFaDigits(distributor.rating.toFixed(1))}
-            </span>
-            <span className="flex items-center gap-1">
-              <Clock className="size-3.5" /> {toFaNum(distributor.deliveryMins)} دقیقه
-            </span>
-            {distributor.phone ? (
-              <span className="ltr flex items-center gap-1">
-                <Phone className="size-3.5" /> {formatPhoneDisplay(distributor.phone)}
+          !httpMode && (
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="flex items-center gap-1">
+                <MapPin className="size-3.5" /> {distributor.cities.join("، ")}
               </span>
-            ) : null}
-          </span>
+              <span className="flex items-center gap-1">
+                <Star className="size-3.5" /> {toFaDigits(distributor.rating.toFixed(1))}
+              </span>
+              <span className="flex items-center gap-1">
+                <Clock className="size-3.5" /> {toFaNum(distributor.deliveryMins)} دقیقه
+              </span>
+              {distributor.phone ? (
+                <span className="ltr flex items-center gap-1">
+                  <Phone className="size-3.5" /> {formatPhoneDisplay(distributor.phone)}
+                </span>
+              ) : null}
+            </span>
+          )
         }
         actions={
           <>
@@ -103,17 +107,26 @@ export default function DistributorDetailPage() {
         }
       />
 
-      {import.meta.env.VITE_API_MODE === "http" && <ServiceCities distributorId={distributor.id} />}
+      {httpMode && (
+        <>
+          <ServiceCities distributorId={distributor.id} />
+          <DeliveryDraft distributorId={distributor.id} />
+        </>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="فروش" value={<Price value={stats.gmv} />} hint="۳۰ روز اخیر" />
         <StatCard label="سفارش‌ها" value={toFaNum(stats.orders)} hint="تکمیل‌شده یا جاری" />
         <StatCard label="فروشگاه‌های فعال" value={toFaNum(stats.retailers)} />
-        <StatCard
-          label="ضریب قیمت"
-          value={formatMultiplier(distributor.priceMultiplier)}
-          hint={distributor.deliveryFee === "free" ? "ارسال رایگان" : `ارسال ${toFaNum(distributor.deliveryFee)} تومان`}
-        />
+        {!httpMode && (
+          <StatCard
+            label="ضریب قیمت"
+            value={formatMultiplier(distributor.priceMultiplier)}
+            hint={
+              distributor.deliveryFee === "free" ? "ارسال رایگان" : `ارسال ${toFaNum(distributor.deliveryFee)} تومان`
+            }
+          />
+        )}
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-3">

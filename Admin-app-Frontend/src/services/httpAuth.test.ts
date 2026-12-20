@@ -193,4 +193,19 @@ describe("Admin httpApi auth, refresh, and contract parity", () => {
       status: 403,
     });
   });
+  it("does not present a paused or unknown distributor as active", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse({
+          items: [
+            { id: "one", name: "One", status: "paused" },
+            { id: "two", name: "Two", status: "active" },
+            { id: "three", name: "Three" },
+          ],
+        }),
+      ),
+    );
+    expect((await httpApi.getDistributors()).map((d) => d.status)).toEqual(["full", "active", "full"]);
+  });
 });
