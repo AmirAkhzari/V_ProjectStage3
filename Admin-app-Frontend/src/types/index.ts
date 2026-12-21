@@ -277,6 +277,16 @@ export type Retailer = User & {
 export type StockEntry = {
   /** Draft version; zero means no draft has been created yet. */
   revision?: number;
+  /** Hypothetical values derived from saved drafts, not a live or publishable offer. */
+  preview?: {
+    productRevision: number;
+    stockRevision: number;
+    productActive: boolean;
+    effectivePrice: number;
+    compareAtPrice?: number;
+    available: boolean;
+    categoryMapping: "missing" | "matched" | "ambiguous";
+  };
   distributorId: string;
   productId: string;
   available: boolean;

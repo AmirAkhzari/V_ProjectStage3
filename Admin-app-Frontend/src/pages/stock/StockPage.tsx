@@ -20,6 +20,7 @@ import { CATEGORIES } from "@/services/seed/catalog";
 import { formatMultiplier, normalizePersian, toAsciiDigits, toFaNum } from "@/lib/format";
 import type { StockEntry } from "@/types";
 import { cn } from "@/lib/utils";
+import StockPreview from "./StockPreview";
 
 export default function StockPage() {
   const [params] = useSearchParams();
@@ -214,6 +215,7 @@ export default function StockPage() {
                 <TableHead>قیمت اختصاصی</TableHead>
                 <TableHead>کارتن موجود</TableHead>
                 <TableHead>موجود</TableHead>
+                {httpMode && <TableHead>پیش‌نمایش غیرمنتشرشده</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -289,6 +291,19 @@ export default function StockPage() {
                         aria-label="موجود"
                       />
                     </TableCell>
+                    {httpMode && (
+                      <TableCell>
+                        {stockError ? (
+                          <span role="alert">پیش‌نمایش در دسترس نیست؛ دوباره بارگذاری کنید.</span>
+                        ) : (
+                          <StockPreview
+                            entry={entries.get(p.id)}
+                            pending={stockFetching || update.isPending}
+                            productRevision={p.revision}
+                          />
+                        )}
+                      </TableCell>
+                    )}
                   </TableRow>
                 );
               })}

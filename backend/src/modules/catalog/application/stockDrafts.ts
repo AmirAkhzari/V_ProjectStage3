@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { z } from 'zod';
 import { withTenant, type TenantContext } from '../../../platform/db/tenant.js';
 import { AppError } from '../../../platform/http/errors.js';
+import { stockPreview, type StockPreviewSource } from './stockPreview.js';
 
 const uuid = z
   .string()
@@ -67,14 +68,25 @@ export async function listStockDrafts(
     tenant,
     async ({ client }) =>
       (
-        await client.query<Row>(
-          `SELECT ${cols} FROM catalog.stock_drafts WHERE distributor_id = $1 AND ($2::uuid IS NULL OR product_id > $2::uuid) ORDER BY product_id LIMIT $3`,
+        await client.query<Row & StockPreviewSource>(
+          `SELECT s.distributor_id::text, s.product_id::text, s.available, s.price_override,
+                  s.cartons_left, s.revision, p.revision AS product_revision,
+                  p.active AS product_active, p.price AS product_price, p.original AS product_original,
+                  COALESCE(c.matches, 0)::text AS category_matches
+             FROM catalog.stock_drafts s
+             JOIN catalog.products p ON p.id = s.product_id
+             LEFT JOIN (SELECT name, count(*) AS matches FROM catalog.categories GROUP BY name) c
+               ON c.name = p.category
+            WHERE s.distributor_id = $1 AND ($2::uuid IS NULL OR s.product_id > $2::uuid)
+            ORDER BY s.product_id LIMIT $3`,
           [distributorId, page.after, page.limit + 1],
         )
       ).rows,
   );
   const hasMore = rows.length > page.limit;
-  const items = rows.slice(0, page.limit).map(view);
+  const items = rows
+    .slice(0, page.limit)
+    .map((row) => ({ ...view(row), preview: stockPreview(row) }));
   return { items, hasMore, nextAfter: hasMore ? items[items.length - 1]!.productId : null };
 }
 /** Every batch is atomic. Ordered row locks + revisions prevent cross-request lost updates. */
