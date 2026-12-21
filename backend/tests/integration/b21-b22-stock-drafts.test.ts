@@ -207,6 +207,28 @@ describe('B21/B22 scoped unpublished stock drafts', () => {
         .statusCode,
     ).toBe(403);
   });
+  it('previews scoped draft facts without writing a live offer', async () => {
+    const missing = (await req('GET', 'da1-view')).json().items[0].preview;
+    expect(missing).toEqual({
+      productRevision: 1,
+      stockRevision: 1,
+      productActive: true,
+      effectivePrice: 1200,
+      available: true,
+      categoryMapping: 'missing',
+    });
+    await ownerPool.query("INSERT INTO catalog.categories (name) VALUES ('C')");
+    expect((await req('GET', 'da1-view')).json().items[0].preview.categoryMapping).toBe('matched');
+    await ownerPool.query("INSERT INTO catalog.categories (name) VALUES ('C')");
+    expect((await req('GET', 'da1-view')).json().items[0].preview.categoryMapping).toBe(
+      'ambiguous',
+    );
+    expect((await req('GET', 'da2-manage')).json().items).toHaveLength(0);
+    expect(
+      (await ownerPool.query('SELECT count(*)::int AS n FROM catalog.distributor_products')).rows[0]
+        .n,
+    ).toBe(0);
+  });
   it('updates a partial draft, clears an override, and rejects stale writes', async () => {
     const saved = await req('PUT', 'da1-manage', [
       { productId: global, revision: 1, priceOverride: null, cartonsLeft: 8 },
