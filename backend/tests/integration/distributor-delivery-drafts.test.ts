@@ -238,6 +238,78 @@ describe('B27 distributor delivery drafts', () => {
         .name,
     ).toBe('One');
   });
+  it('rejects idempotency-key reuse with changed draft values', async () => {
+    const key = 'delivery-draft-idempotency-01';
+    const response = await put(
+      'da1-manage',
+      DIST_1,
+      { name: 'One', deliveryDraft: { ...draft, deliveryFee: 1 } },
+      key,
+    );
+    expect(response.statusCode).toBe(422);
+    expect((await get('da1-view', DIST_1)).json().deliveryDraft).toEqual({
+      ...draft,
+      revision: 2,
+      deliveryFee: 0,
+    });
+  });
+  it('refuses anonymous, identity spoofing, and client-supplied price keys', async () => {
+    expect(
+      (
+        await app.inject({
+          method: 'PUT',
+          url: `/v1/admin/distributors/${DIST_1}`,
+          payload: { name: 'One', deliveryDraft: { ...draft, revision: 2 } },
+        })
+      ).statusCode,
+    ).toBe(401);
+    for (const payload of [
+      { name: 'One', deliveryDraft: { ...draft, revision: 2, distributorId: DIST_2 } },
+      { name: 'One', deliveryDraft: { ...draft, revision: 2, price: 1 } },
+      { name: 'One', deliveryDraft: { ...draft, revision: 2, total: 1 } },
+      { name: 'One', deliveryDraft: { ...draft, revision: 2 }, status: 'active' },
+    ])
+      expect((await put('da1-manage', DIST_1, payload)).statusCode).toBe(400);
+    const spoof = await app.inject({
+      method: 'PUT',
+      url: `/v1/admin/distributors/${DIST_2}`,
+      headers: { authorization: 'Bearer da1-manage', 'x-scope-distributor': DIST_2 },
+      payload: { name: 'Two', deliveryDraft: draft },
+    });
+    expect(spoof.statusCode).toBeGreaterThanOrEqual(400);
+    expect((await get('da1-view', DIST_1)).json().deliveryDraft).toEqual({
+      ...draft,
+      revision: 2,
+      deliveryFee: 0,
+    });
+  });
+  it('database policies deny shopkeepers and drivers even with platform and distributor settings', async () => {
+    const client = await appPool.connect();
+    try {
+      for (const subject of ['shopkeeper', 'driver']) {
+        await client.query('BEGIN');
+        await client.query(
+          "SELECT set_config('app.subject_type', $1, true), set_config('app.is_platform', 'true', true), set_config('app.distributor_id', $2, true)",
+          [subject, DIST_1],
+        );
+        expect(
+          (await client.query('SELECT * FROM tenancy.distributor_delivery_drafts')).rows,
+        ).toHaveLength(0);
+        expect(
+          (
+            await client.query(
+              'UPDATE tenancy.distributor_delivery_drafts SET delivery_fee=0 WHERE distributor_id=$1',
+              [DIST_1],
+            )
+          ).rowCount,
+        ).toBe(0);
+        await client.query('ROLLBACK');
+      }
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
   it('database policies prevent foreign tenant reads and writes', async () => {
     const client = await appPool.connect();
     try {
