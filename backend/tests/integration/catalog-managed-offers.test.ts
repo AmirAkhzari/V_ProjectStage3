@@ -112,4 +112,70 @@ describe('inert managed offer registry', () => {
       await owner.query('REVOKE SELECT, INSERT ON catalog.managed_offers FROM vproject_app');
     }
   });
+  it('allows only one simultaneous registry claim for the same distributor and product', async () => {
+    const otherOffer = '04000000-0000-4000-8000-000000000004';
+    await owner.query(
+      `INSERT INTO catalog.distributor_products (id, distributor_id, product_id, name, price_per_case)
+       VALUES ($1, $2, $3, 'Concurrent', 1000)`,
+      [otherOffer, d2, p2],
+    );
+    const results = await Promise.allSettled(
+      [o3, otherOffer].map((id) =>
+        owner.query(
+          'INSERT INTO catalog.managed_offers (distributor_id, product_id, offer_id) VALUES ($1, $2, $3)',
+          [d2, p2, id],
+        ),
+      ),
+    );
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.find((result) => result.status === 'rejected');
+    expect(rejected).toMatchObject({ status: 'rejected', reason: { code: '23505' } });
+    expect(
+      (
+        await owner.query(
+          'SELECT count(*)::int AS n FROM catalog.managed_offers WHERE distributor_id = $1 AND product_id = $2',
+          [d2, p2],
+        )
+      ).rows[0].n,
+    ).toBe(1);
+  });
+  it('rolls back an offer and its registry record together on transaction failure', async () => {
+    const product = '03000000-0000-4000-8000-000000000003';
+    const offer = '04000000-0000-4000-8000-000000000005';
+    await owner.query(
+      `INSERT INTO catalog.products (id, name, brand, sku, category, sub_category, size, image_url, price, units_per_case, min_order_qty)
+       VALUES ($1, 'Rollback', 'Brand', 'SKU3', 'C', 'C', 'S', '/x', 1000, 1, 1)`,
+      [product],
+    );
+    const client = await owner.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO catalog.distributor_products (id, distributor_id, product_id, name, price_per_case)
+        VALUES ($1, $2, $3, 'Rollback', 1000)`,
+        [offer, d1, product],
+      );
+      await client.query(
+        'INSERT INTO catalog.managed_offers (distributor_id, product_id, offer_id) VALUES ($1, $2, $3)',
+        [d1, product, offer],
+      );
+      await expect(
+        client.query('UPDATE catalog.managed_offers SET revision = 0 WHERE offer_id = $1', [offer]),
+      ).rejects.toMatchObject({ code: '23514' });
+      await client.query('ROLLBACK');
+    } finally {
+      client.release();
+    }
+    expect(
+      (await owner.query('SELECT id FROM catalog.distributor_products WHERE id = $1', [offer]))
+        .rows,
+    ).toEqual([]);
+    expect(
+      (
+        await owner.query('SELECT offer_id FROM catalog.managed_offers WHERE offer_id = $1', [
+          offer,
+        ])
+      ).rows,
+    ).toEqual([]);
+  });
 });

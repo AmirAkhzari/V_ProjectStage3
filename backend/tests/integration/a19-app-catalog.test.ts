@@ -43,6 +43,7 @@ const PRINCIPALS: Record<
   'tok-missing': ['sid-missing', SHOP_MISSING, 'active'],
   'tok-inactive': ['sid-inactive', SHOP_A, 'inactive'],
   'tok-staff': ['sid-staff', SHOP_A, 'active', 'staff'],
+  'tok-admin-draft': ['sid-admin-draft', SHOP_A, 'active', 'staff'],
 };
 
 const verifier: AccessTokenVerifier = {
@@ -58,7 +59,12 @@ const authority: SessionAuthority = {
   check: async (sid) => {
     for (const [pSid, accountId, accountStatus, typ] of Object.values(PRINCIPALS)) {
       if (pSid !== sid) continue;
-      const base = await allowAllSessionAuthority(typ ?? 'shopkeeper', { accountId }).check(sid);
+      const base = await allowAllSessionAuthority(typ ?? 'shopkeeper', {
+        accountId,
+        ...(pSid === 'sid-admin-draft'
+          ? { permissions: ['products.manage'], distributorId: DIST_EMPTY }
+          : {}),
+      }).check(sid);
       if (base.status === 'active') {
         return {
           status: accountStatus,
@@ -236,6 +242,61 @@ describe('A19 GET /v1/app/distributors/{id}/catalog', () => {
     expectRes(after, 200);
     expect(after.json()).toEqual({ products: [], categories: [] });
     expect((await getCatalog('tok-a', DIST_EMPTY)).statusCode).toBe(403);
+  });
+
+  it('keeps a live offer unchanged when its master draft is deactivated', async () => {
+    const product = uuid('06000000', '02');
+    const offer = uuid('04000000', '06');
+    await ownerPool.query(
+      `INSERT INTO catalog.products
+       (id, owner_distributor_id, name, brand, sku, category, sub_category, size, image_url, price, units_per_case, min_order_qty)
+       VALUES ($1, $2, 'Live draft', 'Brand', 'LIVE-1', 'Drinks', 'Tea', '1kg', '/draft.png', 1000, 1, 1)`,
+      [product, DIST_EMPTY],
+    );
+    await ownerPool.query(
+      `INSERT INTO catalog.distributor_products
+       (id, distributor_id, product_id, name, price_per_case, stock_in_cases, available, is_published)
+       VALUES ($1, $2, $3, 'Live offer', 1200, 5, true, true)`,
+      [offer, DIST_EMPTY, product],
+    );
+    try {
+      const before = await getCatalog('tok-pro', DIST_EMPTY);
+      expectRes(before, 200);
+      expect(before.json().products).toHaveLength(1);
+      expect(before.json().products[0]).toMatchObject({
+        id: offer,
+        name: 'Live offer',
+        price: 1200,
+      });
+      const update = await app.inject({
+        method: 'PUT',
+        url: `/v1/admin/products/${product}`,
+        headers: { authorization: 'Bearer tok-admin-draft' },
+        payload: {
+          revision: 1,
+          name: 'Changed draft',
+          brand: 'Brand',
+          sku: 'LIVE-1',
+          category: 'Drinks',
+          subCategory: 'Tea',
+          size: '1kg',
+          img: '/draft.png',
+          price: 2000,
+          unitsPerCarton: 1,
+          minOrderQty: 1,
+          active: false,
+        },
+      });
+      expect(update.statusCode, update.body).toBe(200);
+      expect(update.json()).toMatchObject({ active: false, revision: 2 });
+      const after = await getCatalog('tok-pro', DIST_EMPTY);
+      expectRes(after, 200);
+      expect(after.json()).toEqual(before.json());
+      expect((await getCatalog('tok-a', DIST_EMPTY)).statusCode).toBe(403);
+    } finally {
+      await ownerPool.query('DELETE FROM catalog.distributor_products WHERE id = $1', [offer]);
+      await ownerPool.query('DELETE FROM catalog.products WHERE id = $1', [product]);
+    }
   });
 
   it('returns 403 MARKETPLACE_REQUIRES_PRO for Free on non-primary, unknown, inactive, or null primary', async () => {
