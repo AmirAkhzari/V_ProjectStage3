@@ -47,6 +47,8 @@ export const ALLOWED_TABLES = new Set([
   // A19 (PR-A): catalog categories and published distributor product offers.
   'catalog.categories',
   'catalog.distributor_products',
+  // Inert identity registry; no runtime grants or publication route.
+  'catalog.managed_offers',
   // B11/B13: scoped master catalog; never published directly to clients.
   'catalog.products',
   // B21/B22: isolated, unpublished stock preparation.

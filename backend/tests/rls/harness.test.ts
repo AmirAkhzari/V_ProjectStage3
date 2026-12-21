@@ -29,6 +29,7 @@ const IDENTITY_UNSCOPED = [
 const HARNESS_TENANT_TABLES = [
   'catalog.categories',
   'catalog.distributor_products',
+  'catalog.managed_offers',
   'catalog.products',
   'catalog.stock_drafts',
   'tenancy.cities',

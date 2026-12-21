@@ -49,7 +49,8 @@ describe('checkMigrationSql', () => {
     expect(ALLOWED_TABLES.has('catalog.stock_drafts')).toBe(true);
     expect(ALLOWED_TABLES.has('payment.wallet_accounts')).toBe(true);
     expect(ALLOWED_TABLES.has('payment.wallet_ledger')).toBe(true);
-    expect(ALLOWED_TABLES.size).toBe(30);
+    expect(ALLOWED_TABLES.has('catalog.managed_offers')).toBe(true);
+    expect(ALLOWED_TABLES.size).toBe(31);
   });
 
   it('rejects a domain CREATE TABLE', () => {
