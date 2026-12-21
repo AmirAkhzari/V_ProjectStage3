@@ -208,6 +208,36 @@ describe('A19 GET /v1/app/distributors/{id}/catalog', () => {
     expect(upper.body).toBe(res.body);
   });
 
+  it('never exposes master or stock drafts to customers, even after edits', async () => {
+    const product = uuid('06000000', '01');
+    await ownerPool.query(
+      `INSERT INTO catalog.products
+        (id, owner_distributor_id, name, brand, sku, category, sub_category, size, image_url, price, units_per_case, min_order_qty)
+       VALUES ($1, $2, 'Draft', 'Brand', 'DRAFT-1', 'Draft category', 'Draft', '1kg', '/draft.png', 1000, 1, 1)`,
+      [product, DIST_EMPTY],
+    );
+    await ownerPool.query(
+      `INSERT INTO catalog.stock_drafts (distributor_id, product_id, available, cartons_left, price_override)
+       VALUES ($1, $2, true, 20, 1200)`,
+      [DIST_EMPTY, product],
+    );
+    const before = await getCatalog('tok-pro', DIST_EMPTY);
+    expectRes(before, 200);
+    expect(before.json()).toEqual({ products: [], categories: [] });
+    await ownerPool.query(
+      'UPDATE catalog.products SET price = 2000, revision = revision + 1 WHERE id = $1',
+      [product],
+    );
+    await ownerPool.query(
+      'UPDATE catalog.stock_drafts SET cartons_left = 50, revision = revision + 1 WHERE distributor_id = $1 AND product_id = $2',
+      [DIST_EMPTY, product],
+    );
+    const after = await getCatalog('tok-pro', DIST_EMPTY);
+    expectRes(after, 200);
+    expect(after.json()).toEqual({ products: [], categories: [] });
+    expect((await getCatalog('tok-a', DIST_EMPTY)).statusCode).toBe(403);
+  });
+
   it('returns 403 MARKETPLACE_REQUIRES_PRO for Free on non-primary, unknown, inactive, or null primary', async () => {
     const cases = [
       ['tok-a', DIST_1],
