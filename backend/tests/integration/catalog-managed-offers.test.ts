@@ -28,7 +28,7 @@ describe('inert managed offer registry', () => {
     identity = new pg.Pool({ connectionString: roles.identityUrl });
     for (const pool of [owner, app, worker, identity]) attachPgTeardownGuard(pool);
     await owner.query(
-      "INSERT INTO tenancy.distributors (id, name, status) VALUES ($1, 'One', 'active'), ($2, 'Two', 'active')",
+      "INSERT INTO tenancy.distributors (id, name, status, created_at) VALUES ($1, 'One', 'active', now()), ($2, 'Two', 'active', now())",
       [d1, d2],
     );
     await owner.query(
