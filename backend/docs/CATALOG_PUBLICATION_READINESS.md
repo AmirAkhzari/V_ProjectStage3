@@ -4,13 +4,20 @@ Status: design and test groundwork, **not an enabled publication API**. Draft pr
 
 ## Product decisions
 
-- An authorized admin must explicitly publish each initial offer and each subsequent update. Master and stock edits do not alter a live offer.
+- An authorized distributor admin may publish or hide offers for their own distributor; a platform admin must select the distributor scope. A dedicated publication authorization is still required and is not implicitly granted by draft-edit permissions.
+- An authorized admin must explicitly publish each initial offer and each subsequent update. Master and stock edits, including deactivating a master draft, do not alter or hide an existing live offer.
 - Unpublishing hides the offer without deleting its record; republishing retains its offer ID.
 - An existing offer linked to the distributor and master product must not be adopted or changed automatically. Block and require manual review. A separate reviewed resolution process is needed; there is no automatic migration or resolution endpoint today.
 
 ## Current state and risks
 
-`catalog.products` and `catalog.stock_drafts` are independently revisioned drafts. A19 reads `catalog.distributor_products`, whose ID is the customer-facing offer ID; it does not read draft rows. Its current RLS and grants are shopkeeper-read-only, and visibility additionally depends on active distributor status and customer entitlement. Existing offers may be unpublished, have a null product ID, or have duplicate product associations. A barcode is unique only when non-null within a distributor. Category drafts reference names rather than IDs; a matching name can be missing or ambiguous. No write policy, safe claim mechanism, or publication contract exists yet. Merely adding a permissive staff policy or trusting a preview would not be sufficient.
+`catalog.products` and `catalog.stock_drafts` are independently revisioned drafts. A19 reads `catalog.distributor_products`, whose ID is the customer-facing offer ID; it does not read draft rows. Its current RLS and grants are shopkeeper-read-only, and visibility additionally depends on active distributor status and customer entitlement. Existing offers may be unpublished, have a null product ID, or have duplicate product associations. A barcode is unique only when non-null within a distributor. Category drafts reference names rather than IDs; a matching name can be missing or ambiguous. The managed-offer registry is initially empty and inaccessible to runtime roles; no write policy, safe claim mechanism, or publication contract exists yet. Merely adding a permissive staff policy or trusting a preview would not be sufficient.
+
+## Isolated planning groundwork
+
+`catalog/domain/publicationPlan.ts` models possible create, update and unpublish decisions, preserving managed offer identity and rejecting stale revisions and legacy conflicts. It is not connected to an endpoint or database, and does not enforce authorization, RLS, transaction locking, field validation or audit. The model’s offer version is a proposed future concurrency token; the inert managed-offer registry introduced by migration 0043 contains a proposed version but is not connected to runtime publication. Its output is not permission to publish.
+
+The registry enforces one managed record per distributor/product and ties it to an offer with matching distributor and product IDs. It neither detects existing legacy offers nor prevents a privileged operator from claiming one. It must not be backfilled or granted runtime access until a conflict-safe transactional claim process and authorization have been reviewed.
 
 ## Requirements before enabling publication
 
@@ -18,9 +25,9 @@ Status: design and test groundwork, **not an enabled publication API**. Draft pr
 2. Design a durable, uniquely constrained, tenant-scoped mapping from each managed distributor/product pair to one offer, distinguishing newly managed offers from pre-existing offers. Detect legacy conflicts including hidden offers without disclosing other tenants' data. Resolve them only through a separately approved, audited manual process. Consider concurrent creation and enforce invariants in the database, not just a preliminary query.
 3. In a single transaction, lock and validate the relevant draft revisions and managed offer state, reject stale requests, validate category identity, product active state, price/stock and all offer fields, write a snapshot to the same offer ID, and audit the transition. The preview cannot authorize or supply live values. Concurrent edits, publish/unpublish requests, retries and idempotency require explicit behavior and tests; no partial publication on failure.
 4. Define least-privilege staff database access with FORCE RLS and narrowly scoped grants, retaining existing customer isolation. Ensure any legacy conflict detection can see the necessary same-tenant rows while it cannot expose or mutate foreign rows. Preserve the shopkeeper entitlement and active-distributor gates.
-5. Provide UI that distinguishes draft, live and unpublished state, explicitly confirms publication/unpublication, handles stale revisions and legacy conflicts, and never implies a draft edit went live. Specify what happens when a master is deactivated after publication; until then do not infer or implement automatic unpublication.
+5. Provide UI that distinguishes draft, live and unpublished state, explicitly confirms publication/unpublication, handles stale revisions and legacy conflicts, and never implies a draft edit went live. Keep master deactivation as a draft-only change; hiding a live offer requires a separate explicit action.
 6. Run PostgreSQL integration/security tests in GitHub Actions covering staff permissions, tenant boundaries, legacy and duplicate conflicts, RLS and pooled session isolation, stale writes, concurrent requests, retry behavior, audit atomicity, stable IDs, and unpublish/republish. Add an authenticated admin-to-client journey proving first publication, no change on draft edit, explicit update, unpublish and republish, with authorized and unauthorized customers. Keep A20/A30/A31/A32 gated and do not invent A21.
 
-## Decision still needed
+## Remaining design decisions
 
-The behavior of a live offer when its master product is subsequently deactivated has not been decided. Since master edits are drafts and must not silently change live offers, the safe default while this is unresolved is to keep publication disabled, not to guess. Operational handling of legacy offers and the exact publish permission also need review before implementation is exposed.
+Operational handling of legacy offers, the exact dedicated permission contract, and its provisioning and revocation need review before implementation is exposed.

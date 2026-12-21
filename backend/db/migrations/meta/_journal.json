@@ -302,6 +302,13 @@
       "when": 1796900000000,
       "tag": "0042_distributor_delivery_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797000000000,
+      "tag": "0043_catalog_managed_offer_registry",
+      "breakpoints": true
     }
   ]
 }
