@@ -46,6 +46,7 @@
     "tenancy|cities|cities_platform_staff|PERMISSIVE|public|ALL|((COALESCE(current_setting('app.subject_type'::text, true), ''::text) = 'staff'::text) AND (NOT (current_setting('app.is_platform'::text, true) IS DISTINCT FROM 'true'::text)))|((COALESCE(current_setting('app.subject_type'::text, true), ''::text) = 'staff'::text) AND (NOT (current_setting('app.is_platform'::text, true) IS DISTINCT FROM 'true'::text)))",
     "tenancy|cities|cities_scoped_staff_read|PERMISSIVE|public|SELECT|((COALESCE(current_setting('app.subject_type'::text, true), ''::text) = 'staff'::text) AND (current_setting('app.distributor_id'::text, true) IS NOT NULL) AND (current_setting('app.distributor_id'::text, true) IS DISTINCT FROM ''::text))|",
     "tenancy|distributor_cities|distributor_cities_staff|PERMISSIVE|public|ALL|((COALESCE(current_setting('app.subject_type'::text, true), ''::text) = 'staff'::text) AND ((NOT (current_setting('app.is_platform'::text, true) IS DISTINCT FROM 'true'::text)) OR (NOT (current_setting('app.distributor_id'::text, true) IS DISTINCT FROM (distributor_id)::text))))|((COALESCE(current_setting('app.subject_type'::text, true), ''::text) = 'staff'::text) AND ((NOT (current_setting('app.is_platform'::text, true) IS DISTINCT FROM 'true'::text)) OR (NOT (current_setting('app.distributor_id'::text, true) IS DISTINCT FROM (distributor_id)::text))))",
+    "tenancy|distributor_delivery_drafts|delivery_drafts_staff|PERMISSIVE|public|ALL|((COALESCE(current_setting('app.subject_type'::text, true), ''::text) = 'staff'::text) AND ((NOT (current_setting('app.is_platform'::text, true) IS DISTINCT FROM 'true'::text)) OR (NOT (current_setting('app.distributor_id'::text, true) IS DISTINCT FROM (distributor_id)::text))))|((COALESCE(current_setting('app.subject_type'::text, true), ''::text) = 'staff'::text) AND ((NOT (current_setting('app.is_platform'::text, true) IS DISTINCT FROM 'true'::text)) OR (NOT (current_setting('app.distributor_id'::text, true) IS DISTINCT FROM (distributor_id)::text))))",
     "tenancy|distributors|distributors_otp_lookup|PERMISSIVE|vproject_migrator|SELECT|true|",
     "tenancy|distributors|distributors_select|PERMISSIVE|public|SELECT|((current_setting('app.is_platform'::text, true) = 'true'::text) OR (id = (NULLIF(current_setting('app.distributor_id'::text, true), ''::text))::uuid))|",
     "tenancy|distributors|distributors_shopkeeper_read|PERMISSIVE|public|SELECT|((status = 'active'::text) AND (NULLIF(current_setting('app.shopkeeper_id'::text, true), ''::text) IS NOT NULL))|",
@@ -88,6 +89,7 @@
     "platform|outbox_events|vproject_worker|SELECT,UPDATE",
     "tenancy|cities|vproject_app|INSERT,SELECT",
     "tenancy|distributor_cities|vproject_app|DELETE,INSERT,SELECT",
+    "tenancy|distributor_delivery_drafts|vproject_app|INSERT,SELECT",
     "tenancy|distributors|vproject_app|SELECT"
   ],
   "columnGrants": [
@@ -151,6 +153,11 @@
     "payment|payments|authority|vproject_app|UPDATE",
     "payment|payments|redirect_url|vproject_app|UPDATE",
     "payment|payments|updated_at|vproject_app|UPDATE",
+    "tenancy|distributor_delivery_drafts|delivery_fee|vproject_app|UPDATE",
+    "tenancy|distributor_delivery_drafts|delivery_minutes|vproject_app|UPDATE",
+    "tenancy|distributor_delivery_drafts|minimum_basket|vproject_app|UPDATE",
+    "tenancy|distributor_delivery_drafts|revision|vproject_app|UPDATE",
+    "tenancy|distributor_delivery_drafts|updated_at|vproject_app|UPDATE",
     "tenancy|distributors|name|vproject_app|UPDATE"
   ],
   "triggers": [
@@ -192,6 +199,7 @@
     "platform|outbox_events|false|false",
     "tenancy|cities|true|true",
     "tenancy|distributor_cities|true|true",
+    "tenancy|distributor_delivery_drafts|true|true",
     "tenancy|distributors|true|true"
   ]
 }

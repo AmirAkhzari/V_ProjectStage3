@@ -7,6 +7,7 @@ import {
   parseCityIds,
   replaceDistributorCities,
 } from '../application/distributorCities.js';
+import { getDeliveryDraft } from '../application/deliveryDraft.js';
 import { findDistributor } from '../application/getDistributor.js';
 import { listDistributors, readDistributorListQuery } from '../application/listDistributors.js';
 import {
@@ -78,7 +79,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const distributor = await findDistributor(pool, tenant, id);
     if (!distributor) throw new AppError('NOT_FOUND', 404, 'Resource not found');
     const cities = await getDistributorCities(pool, tenant, id);
-    return { ...distributor, serviceCities: cities };
+    const deliveryDraft = await getDeliveryDraft(pool, tenant, id);
+    return { ...distributor, serviceCities: cities, deliveryDraft };
   });
 
   app.put('/distributors/:id/cities', { schema: { operationId: 'B28' } }, async (request) => {
@@ -104,7 +106,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     if (!tenant) throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
     const { id } = request.params as { id: string };
     // Body parsing precedes the pool check so a malformed body is always a 400, never a 503.
-    const { name } = parseProfileUpdateBody(request.body);
+    const { name, deliveryDraft } = parseProfileUpdateBody(request.body);
     const idempotencyKey = readOptionalIdempotencyKey(request.headers['idempotency-key']);
     const pool = app.appDb;
     if (!pool) {
@@ -115,6 +117,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     return updateDistributorProfile(pool, tenant, {
       id,
       name,
+      ...(deliveryDraft ? { deliveryDraft } : {}),
       staffId: request.subject?.sub ?? '',
       staffRole: request.staffRole ?? 'staff',
       ...(idempotencyKey ? { idempotencyKey } : {}),

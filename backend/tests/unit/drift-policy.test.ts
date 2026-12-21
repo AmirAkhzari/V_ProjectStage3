@@ -35,6 +35,7 @@ describe('checkMigrationSql', () => {
     expect(ALLOWED_TABLES.has('tenancy.distributors')).toBe(true);
     expect(ALLOWED_TABLES.has('tenancy.cities')).toBe(true);
     expect(ALLOWED_TABLES.has('tenancy.distributor_cities')).toBe(true);
+    expect(ALLOWED_TABLES.has('tenancy.distributor_delivery_drafts')).toBe(true);
     expect(ALLOWED_TABLES.has('customers.shopkeepers')).toBe(true);
     expect(ALLOWED_TABLES.has('identity.otp_challenges')).toBe(true);
     expect(ALLOWED_TABLES.has('customers.addresses')).toBe(true);
@@ -48,7 +49,7 @@ describe('checkMigrationSql', () => {
     expect(ALLOWED_TABLES.has('catalog.stock_drafts')).toBe(true);
     expect(ALLOWED_TABLES.has('payment.wallet_accounts')).toBe(true);
     expect(ALLOWED_TABLES.has('payment.wallet_ledger')).toBe(true);
-    expect(ALLOWED_TABLES.size).toBe(29);
+    expect(ALLOWED_TABLES.size).toBe(30);
   });
 
   it('rejects a domain CREATE TABLE', () => {
