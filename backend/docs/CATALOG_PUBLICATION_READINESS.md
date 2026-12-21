@@ -12,6 +12,10 @@ Status: design and test groundwork, **not an enabled publication API**. Draft pr
 
 `catalog.products` and `catalog.stock_drafts` are independently revisioned drafts. A19 reads `catalog.distributor_products`, whose ID is the customer-facing offer ID; it does not read draft rows. Its current RLS and grants are shopkeeper-read-only, and visibility additionally depends on active distributor status and customer entitlement. Existing offers may be unpublished, have a null product ID, or have duplicate product associations. A barcode is unique only when non-null within a distributor. Category drafts reference names rather than IDs; a matching name can be missing or ambiguous. No write policy, safe claim mechanism, or publication contract exists yet. Merely adding a permissive staff policy or trusting a preview would not be sufficient.
 
+## Isolated planning groundwork
+
+`catalog/domain/publicationPlan.ts` models possible create, update and unpublish decisions, preserving managed offer identity and rejecting stale revisions and legacy conflicts. It is not connected to an endpoint or database, and does not enforce authorization, RLS, transaction locking, field validation or audit. The model’s offer version is a proposed future concurrency token; no such persisted offer version or managed-offer registry currently exists. Its output is not permission to publish.
+
 ## Requirements before enabling publication
 
 1. Define a new versioned contract and dedicated authorization for publishing and unpublishing, including scope selection, errors and audit. Do not silently assign this action to an existing draft-edit permission. Reject anonymous, wrong-role, unscoped and cross-tenant requests.
