@@ -68,6 +68,9 @@ describe('PostgreSQL publication adapter (unmounted, test-only policies)', () =>
       );
     }
     // Production migrations intentionally give app no registry/offer write access.
+    await expect(app.query('SELECT * FROM catalog.managed_offers')).rejects.toMatchObject({
+      code: '42501',
+    });
     const defaultPort = pgPublicationTransaction(app, {
       subjectType: 'staff',
       distributorId: d1,
@@ -83,7 +86,8 @@ describe('PostgreSQL publication adapter (unmounted, test-only policies)', () =>
       CREATE POLICY test_publication_managed ON catalog.managed_offers FOR ALL TO vproject_app
       USING (current_setting('app.subject_type',true) = 'staff' AND current_setting('app.distributor_id',true) = distributor_id::text)
       WITH CHECK (current_setting('app.subject_type',true) = 'staff' AND current_setting('app.distributor_id',true) = distributor_id::text);
-      GRANT SELECT, INSERT, UPDATE ON catalog.distributor_products, catalog.managed_offers TO vproject_app`);
+      GRANT SELECT, INSERT, UPDATE ON catalog.distributor_products, catalog.managed_offers TO vproject_app;
+      GRANT UPDATE ON catalog.categories, catalog.products, catalog.stock_drafts TO vproject_app`);
   }, 120_000);
   afterAll(async () => {
     await Promise.all([owner?.end(), app?.end()]);
