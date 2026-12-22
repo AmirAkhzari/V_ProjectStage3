@@ -21,6 +21,8 @@ Status: design and test groundwork, **not an enabled publication API**. Draft pr
 
 `catalog/application/publicationAccess.ts` contains an unmounted access policy for a proposed `catalog.publish` capability. It permits only verified, active staff sessions with that capability and the appropriate distributor scope; draft-edit permissions alone do not suffice. The frozen permission contract has not been changed and the new capability is not provisioned, including for super admins. The caller must independently verify the token and obtain a fresh authoritative session; the helper does not establish either. It neither exposes a route nor changes database permissions.
 
+`catalog/application/publicationCommand.ts` joins the access policy, snapshot validation and offer-state planning behind a transaction interface. Its tests use a fake transactional port only. There is no production adapter: the interface cannot enforce locking, complete conflict detection, tenant isolation, atomic audit or rollback. No endpoint calls it. It does not implement idempotent replay; a successful write whose response is lost must not be assumed safe to retry. Do not wire or grant access until a real adapter and those guarantees are reviewed and tested against PostgreSQL.
+
 The registry enforces one managed record per distributor/product and ties it to an offer with matching distributor and product IDs. It neither detects existing legacy offers nor prevents a privileged operator from claiming one. It must not be backfilled or granted runtime access until a conflict-safe transactional claim process and authorization have been reviewed.
 
 ## Requirements before enabling publication
