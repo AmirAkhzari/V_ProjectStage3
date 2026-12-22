@@ -1,0 +1,352 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import pg from 'pg';
+import type { AccessClaims } from '../../src/platform/auth/jwt.js';
+import type { SessionSnapshot } from '../../src/platform/auth/sessionAuthority.js';
+import { withTenant } from '../../src/platform/db/tenant.js';
+import { PUBLICATION_PERMISSION } from '../../src/modules/catalog/application/publicationAccess.js';
+import { executePublicationCommand } from '../../src/modules/catalog/application/publicationCommand.js';
+import { pgPublicationTransaction } from '../../src/modules/catalog/infra/repositories/pgPublicationTransaction.js';
+import {
+  attachPgTeardownGuard,
+  startPostgresWithRoles,
+  type StartedPostgresRoles,
+} from '../helpers/containers.js';
+
+const d1 = '02000000-0000-4000-8000-000000000001';
+const d2 = '02000000-0000-4000-8000-000000000002';
+const category = '04000000-0000-4000-8000-000000000001';
+const product = (n: number) => `03000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const claims: AccessClaims = { sub: 'staff-one', typ: 'staff', sid: 'sid-one', sv: 1 };
+const session: SessionSnapshot = {
+  sid: 'sid-one',
+  accountId: 'staff-one',
+  typ: 'staff',
+  familyId: 'family',
+  sessionVersion: 1,
+  accountStatus: 'active',
+  revokedAt: null,
+  distributorId: d1,
+  staffRole: 'distributor_admin',
+  permissions: [PUBLICATION_PERMISSION],
+  mustChangePassword: false,
+};
+const principal = { claims, session, scopeHeader: undefined };
+const request = (n: number) => ({
+  action: 'publish',
+  distributorId: d1,
+  productId: product(n),
+  productRevision: 1,
+  stockRevision: 1,
+  offerRevision: null,
+});
+
+describe('PostgreSQL publication adapter (unmounted, test-only policies)', () => {
+  let roles: StartedPostgresRoles;
+  let owner: pg.Pool;
+  let app: pg.Pool;
+  beforeAll(async () => {
+    roles = await startPostgresWithRoles();
+    owner = new pg.Pool({ connectionString: roles.ownerUrl });
+    app = new pg.Pool({ connectionString: roles.appUrl, max: 4 });
+    attachPgTeardownGuard(owner);
+    attachPgTeardownGuard(app);
+    await owner.query(
+      "INSERT INTO tenancy.distributors (id,name,status,created_at) VALUES ($1,'One','active',now()),($2,'Two','active',now())",
+      [d1, d2],
+    );
+    await owner.query("INSERT INTO catalog.categories (id,name) VALUES ($1,'Drinks')", [category]);
+    for (let n = 1; n <= 8; n++) {
+      const dist = n === 8 ? d2 : d1;
+      await owner.query(
+        `INSERT INTO catalog.products (id,owner_distributor_id,name,brand,sku,category,sub_category,size,image_url,price,original,units_per_case,min_order_qty)
+        VALUES ($1,$2,'Tea','Brand',$3,'Drinks','Tea','1kg','/tea.png',1000,1500,12,1)`,
+        [product(n), dist, `SKU${n}`],
+      );
+      await owner.query(
+        'INSERT INTO catalog.stock_drafts (distributor_id,product_id,available,cartons_left,price_override) VALUES ($1,$2,true,5,1200)',
+        [dist, product(n)],
+      );
+    }
+    // Production migrations intentionally give app no registry/offer write access.
+    await expect(app.query('SELECT * FROM catalog.managed_offers')).rejects.toMatchObject({
+      code: '42501',
+    });
+    const defaultPort = pgPublicationTransaction(app, {
+      subjectType: 'staff',
+      distributorId: d1,
+      isPlatform: false,
+    });
+    await expect(
+      executePublicationCommand(defaultPort, principal, request(1)),
+    ).rejects.toMatchObject({ code: '42501' });
+    // Test-only permissive policies/grants exercise SQL; they are NOT suitable for production.
+    await owner.query(`CREATE POLICY test_publication_offers ON catalog.distributor_products FOR ALL TO vproject_app
+      USING (current_setting('app.subject_type',true) = 'staff' AND current_setting('app.distributor_id',true) = distributor_id::text)
+      WITH CHECK (current_setting('app.subject_type',true) = 'staff' AND current_setting('app.distributor_id',true) = distributor_id::text);
+      CREATE POLICY test_publication_managed ON catalog.managed_offers FOR ALL TO vproject_app
+      USING (current_setting('app.subject_type',true) = 'staff' AND current_setting('app.distributor_id',true) = distributor_id::text)
+      WITH CHECK (current_setting('app.subject_type',true) = 'staff' AND current_setting('app.distributor_id',true) = distributor_id::text);
+      GRANT SELECT, INSERT, UPDATE ON catalog.distributor_products, catalog.managed_offers TO vproject_app;
+      GRANT UPDATE ON catalog.categories, catalog.products, catalog.stock_drafts TO vproject_app`);
+  }, 120_000);
+  afterAll(async () => {
+    await Promise.all([owner?.end(), app?.end()]);
+    await roles?.postgres.stop();
+  });
+  const port = () =>
+    pgPublicationTransaction(app, { subjectType: 'staff', distributorId: d1, isPlatform: false });
+  it('creates, explicitly updates, hides, and republishes a stable offer with audit', async () => {
+    const initial = await executePublicationCommand(port(), principal, request(1));
+    const row = (
+      await owner.query(
+        'SELECT is_published, price_per_case::int AS price, stock_in_cases FROM catalog.distributor_products WHERE id=$1',
+        [initial.offerId],
+      )
+    ).rows[0];
+    expect(row).toEqual({ is_published: true, price: 1200, stock_in_cases: 5 });
+    const visible = await withTenant(
+      app,
+      {
+        subjectType: 'shopkeeper',
+        shopkeeperId: '09999999-0000-4000-8000-000000000001',
+        catalogScope: 'primary',
+        primaryDistributorId: d1,
+      },
+      async ({ client }) =>
+        (
+          await client.query('SELECT id::text FROM catalog.distributor_products WHERE id = $1', [
+            initial.offerId,
+          ])
+        ).rows,
+    );
+    expect(visible).toEqual([{ id: initial.offerId }]);
+    await owner.query('UPDATE catalog.products SET price=1100, revision=2 WHERE id=$1', [
+      product(1),
+    ]);
+    expect(
+      (
+        await owner.query(
+          'SELECT price_per_case::int AS price FROM catalog.distributor_products WHERE id=$1',
+          [initial.offerId],
+        )
+      ).rows[0].price,
+    ).toBe(1200);
+    await expect(executePublicationCommand(port(), principal, request(1))).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    const updated = await executePublicationCommand(port(), principal, {
+      ...request(1),
+      productRevision: 2,
+      offerRevision: 1,
+    });
+    expect(updated.offerId).toBe(initial.offerId);
+    expect(
+      (
+        await owner.query('SELECT revision FROM catalog.managed_offers WHERE offer_id=$1', [
+          initial.offerId,
+        ])
+      ).rows[0].revision,
+    ).toBe(2);
+    await executePublicationCommand(port(), principal, {
+      action: 'unpublish',
+      distributorId: d1,
+      productId: product(1),
+      offerRevision: 2,
+    });
+    const hidden = await withTenant(
+      app,
+      {
+        subjectType: 'shopkeeper',
+        shopkeeperId: '09999999-0000-4000-8000-000000000001',
+        catalogScope: 'primary',
+        primaryDistributorId: d1,
+      },
+      async ({ client }) =>
+        (
+          await client.query('SELECT id FROM catalog.distributor_products WHERE id=$1', [
+            initial.offerId,
+          ])
+        ).rows,
+    );
+    expect(hidden).toEqual([]);
+    expect(
+      (
+        await executePublicationCommand(port(), principal, {
+          ...request(1),
+          productRevision: 2,
+          offerRevision: 3,
+        })
+      ).offerId,
+    ).toBe(initial.offerId);
+    expect(
+      (
+        await owner.query(
+          'SELECT action FROM platform.audit_log WHERE entity_id=$1 ORDER BY at,id',
+          [initial.offerId],
+        )
+      ).rows.map((v) => v.action),
+    ).toEqual([
+      'catalog_offer_published',
+      'catalog_offer_published',
+      'catalog_offer_unpublished',
+      'catalog_offer_published',
+    ]);
+  });
+  it('blocks existing hidden legacy offers rather than adopting or overwriting them', async () => {
+    const existing = '05000000-0000-4000-8000-000000000002';
+    await owner.query(
+      "INSERT INTO catalog.distributor_products (id,distributor_id,product_id,name,price_per_case,is_published) VALUES ($1,$2,$3,'Legacy',777,false)",
+      [existing, d1, product(2)],
+    );
+    await expect(executePublicationCommand(port(), principal, request(2))).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    expect(
+      (
+        await owner.query(
+          'SELECT name,price_per_case::int AS price,is_published FROM catalog.distributor_products WHERE id=$1',
+          [existing],
+        )
+      ).rows[0],
+    ).toEqual({ name: 'Legacy', price: 777, is_published: false });
+    expect(
+      (
+        await owner.query(
+          'SELECT * FROM catalog.managed_offers WHERE distributor_id=$1 AND product_id=$2',
+          [d1, product(2)],
+        )
+      ).rows,
+    ).toEqual([]);
+  });
+  it('serializes concurrent initial publication, without duplicate offers', async () => {
+    const results = await Promise.allSettled([
+      executePublicationCommand(port(), principal, request(3)),
+      executePublicationCommand(port(), principal, request(3)),
+    ]);
+    expect(results.filter((v) => v.status === 'fulfilled')).toHaveLength(1);
+    expect(results.find((v) => v.status === 'rejected')).toMatchObject({
+      status: 'rejected',
+      reason: { statusCode: 409 },
+    });
+    expect(
+      (
+        await owner.query(
+          'SELECT count(*)::int AS n FROM catalog.distributor_products WHERE distributor_id=$1 AND product_id=$2',
+          [d1, product(3)],
+        )
+      ).rows[0].n,
+    ).toBe(1);
+  });
+  it('rolls back offer and mapping if audit insertion fails', async () => {
+    await owner.query('REVOKE INSERT ON platform.audit_log FROM vproject_app');
+    try {
+      await expect(executePublicationCommand(port(), principal, request(4))).rejects.toMatchObject({
+        code: '42501',
+      });
+    } finally {
+      await owner.query('GRANT INSERT ON platform.audit_log TO vproject_app');
+    }
+    expect(
+      (
+        await owner.query(
+          'SELECT id FROM catalog.distributor_products WHERE distributor_id=$1 AND product_id=$2',
+          [d1, product(4)],
+        )
+      ).rows,
+    ).toEqual([]);
+    expect(
+      (
+        await owner.query(
+          'SELECT offer_id FROM catalog.managed_offers WHERE distributor_id=$1 AND product_id=$2',
+          [d1, product(4)],
+        )
+      ).rows,
+    ).toEqual([]);
+  });
+  it('rejects foreign scope, missing capability and a superuser pool', async () => {
+    await expect(
+      executePublicationCommand(port(), principal, { ...request(8), distributorId: d2 }),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    await expect(
+      executePublicationCommand(
+        port(),
+        { ...principal, session: { ...session, permissions: ['stock.manage'] } },
+        request(5),
+      ),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    await expect(executePublicationCommand(port(), principal, request(8))).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    await expect(
+      executePublicationCommand(
+        pgPublicationTransaction(owner, {
+          subjectType: 'staff',
+          distributorId: d1,
+          isPlatform: false,
+        }),
+        principal,
+        request(5),
+      ),
+    ).rejects.toThrow(/superuser/);
+    expect(
+      (
+        await owner.query('SELECT id FROM catalog.distributor_products WHERE product_id=$1', [
+          product(8),
+        ])
+      ).rows,
+    ).toEqual([]);
+  });
+  it('rechecks conflicts after an already-running legacy writer commits', async () => {
+    const legacy = '05000000-0000-4000-8000-000000000006';
+    const writer = await owner.connect();
+    try {
+      await writer.query('BEGIN');
+      await writer.query(
+        "INSERT INTO catalog.distributor_products (id,distributor_id,product_id,name,price_per_case,is_published) VALUES ($1,$2,$3,'Legacy writer',777,false)",
+        [legacy, d1, product(6)],
+      );
+      const pending = executePublicationCommand(port(), principal, request(6));
+      await writer.query('COMMIT');
+      await expect(pending).rejects.toMatchObject({ statusCode: 409 });
+      expect(
+        (
+          await owner.query(
+            'SELECT id::text FROM catalog.distributor_products WHERE distributor_id=$1 AND product_id=$2',
+            [d1, product(6)],
+          )
+        ).rows,
+      ).toEqual([{ id: legacy }]);
+    } finally {
+      await writer.query('ROLLBACK').catch(() => {});
+      writer.release();
+    }
+  });
+  it('keeps another distributor’s offer hidden under the scoped test policy', async () => {
+    const foreign = '05000000-0000-4000-8000-000000000008';
+    await owner.query(
+      "INSERT INTO catalog.distributor_products (id,distributor_id,product_id,name,price_per_case,is_published) VALUES ($1,$2,$3,'Foreign',777,true)",
+      [foreign, d2, product(8)],
+    );
+    const staffRows = await withTenant(
+      app,
+      { subjectType: 'staff', distributorId: d1, isPlatform: false },
+      async ({ client }) =>
+        (await client.query('SELECT id FROM catalog.distributor_products WHERE id=$1', [foreign]))
+          .rows,
+    );
+    expect(staffRows).toEqual([]);
+    const shopRows = await withTenant(
+      app,
+      {
+        subjectType: 'shopkeeper',
+        shopkeeperId: '09999999-0000-4000-8000-000000000001',
+        catalogScope: 'primary',
+        primaryDistributorId: d1,
+      },
+      async ({ client }) =>
+        (await client.query('SELECT id FROM catalog.distributor_products WHERE id=$1', [foreign]))
+          .rows,
+    );
+    expect(shopRows).toEqual([]);
+  });
+});
