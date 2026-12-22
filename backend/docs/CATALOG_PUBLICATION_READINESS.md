@@ -19,6 +19,8 @@ Status: design and test groundwork, **not an enabled publication API**. Draft pr
 
 `catalog/application/publicationSnapshot.ts` can construct an in-memory candidate from supplied draft rows, rejecting scope mismatches, inactive products, unsafe data and missing or ambiguous category matches. This is not connected to a route or persistence. It assumes its caller loads complete category matches and draft data under the required transaction and locking; it does not establish those guarantees itself, detect legacy offers, authorize a user, or select an offer ID. A candidate must never be accepted from a client as publication authority.
 
+`catalog/application/publicationAccess.ts` contains an unmounted access policy for a proposed `catalog.publish` capability. It permits only verified, active staff sessions with that capability and the appropriate distributor scope; draft-edit permissions alone do not suffice. The frozen permission contract has not been changed and the new capability is not provisioned, including for super admins. The caller must independently verify the token and obtain a fresh authoritative session; the helper does not establish either. It neither exposes a route nor changes database permissions.
+
 The registry enforces one managed record per distributor/product and ties it to an offer with matching distributor and product IDs. It neither detects existing legacy offers nor prevents a privileged operator from claiming one. It must not be backfilled or granted runtime access until a conflict-safe transactional claim process and authorization have been reviewed.
 
 ## Requirements before enabling publication
