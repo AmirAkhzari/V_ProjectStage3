@@ -54,7 +54,9 @@ export function pgPublicationTransaction(
           await client.query('LOCK TABLE catalog.stock_drafts IN SHARE MODE');
           await client.query('LOCK TABLE catalog.distributor_products IN SHARE ROW EXCLUSIVE MODE');
           await client.query('LOCK TABLE catalog.managed_offers IN SHARE ROW EXCLUSIVE MODE');
+          let active = true;
           const assertScope = (id: string) => {
+            if (!active) throw new Error('Publication transaction has ended');
             if (id !== scope) throw new AppError('FORBIDDEN', 403, 'Forbidden');
           };
           const conflict = () => {
@@ -234,7 +236,12 @@ export function pgPublicationTransaction(
               );
             },
           };
-          return fn(tx);
+          try {
+            return await fn(tx);
+          } finally {
+            // A retained adapter must never use this pooled client after the transaction ends.
+            active = false;
+          }
         },
       );
     },

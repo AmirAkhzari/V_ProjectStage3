@@ -4,7 +4,10 @@ import type { AccessClaims } from '../../src/platform/auth/jwt.js';
 import type { SessionSnapshot } from '../../src/platform/auth/sessionAuthority.js';
 import { withTenant } from '../../src/platform/db/tenant.js';
 import { PUBLICATION_PERMISSION } from '../../src/modules/catalog/application/publicationAccess.js';
-import { executePublicationCommand } from '../../src/modules/catalog/application/publicationCommand.js';
+import {
+  executePublicationCommand,
+  type PublicationTransaction,
+} from '../../src/modules/catalog/application/publicationCommand.js';
 import { pgPublicationTransaction } from '../../src/modules/catalog/infra/repositories/pgPublicationTransaction.js';
 import {
   attachPgTeardownGuard,
@@ -348,5 +351,67 @@ describe('PostgreSQL publication adapter (unmounted, test-only policies)', () =>
           .rows,
     );
     expect(shopRows).toEqual([]);
+  });
+  it('invalidates an escaped transaction adapter after its callback completes', async () => {
+    let escaped: PublicationTransaction | undefined;
+    await port().transaction(d1, async (tx) => {
+      escaped = tx;
+    });
+    expect(escaped).toBeDefined();
+    await expect(escaped!.loadForUpdate(d1, product(7))).rejects.toThrow(
+      'Publication transaction has ended',
+    );
+    expect(
+      (
+        await owner.query('SELECT id FROM catalog.distributor_products WHERE product_id=$1', [
+          product(7),
+        ])
+      ).rows,
+    ).toEqual([]);
+  });
+  it('times out safely on an incompatible lock, releases resources, and permits a later retry', async () => {
+    const blocker = await owner.connect();
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query('LOCK TABLE catalog.categories IN ACCESS EXCLUSIVE MODE');
+      await expect(executePublicationCommand(port(), principal, request(7))).rejects.toMatchObject({
+        statusCode: 503,
+      });
+      await blocker.query('ROLLBACK');
+      expect(
+        (
+          await owner.query('SELECT id FROM catalog.distributor_products WHERE product_id=$1', [
+            product(7),
+          ])
+        ).rows,
+      ).toEqual([]);
+      const result = await executePublicationCommand(port(), principal, request(7));
+      expect(result.status).toBe('published');
+    } finally {
+      await blocker.query('ROLLBACK').catch(() => {});
+      blocker.release();
+    }
+  });
+  it('does not duplicate a successful write on an unkeyed retry, but does not replay the response', async () => {
+    const first = await executePublicationCommand(port(), principal, request(5));
+    await expect(executePublicationCommand(port(), principal, request(5))).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    expect(
+      (
+        await owner.query(
+          'SELECT id::text FROM catalog.distributor_products WHERE distributor_id=$1 AND product_id=$2',
+          [d1, product(5)],
+        )
+      ).rows,
+    ).toEqual([{ id: first.offerId }]);
+    expect(
+      (
+        await owner.query(
+          "SELECT count(*)::int AS n FROM platform.audit_log WHERE entity_id=$1 AND action='catalog_offer_published'",
+          [first.offerId],
+        )
+      ).rows[0].n,
+    ).toBe(1);
   });
 });
