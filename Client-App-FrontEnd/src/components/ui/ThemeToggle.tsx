@@ -15,15 +15,19 @@ export default function ThemeToggle({ compact = false }: { compact?: boolean }) 
       onClick={() => setTheme(dark ? "light" : "dark")}
       className={
         compact
-          ? "w-10 h-10 rounded-full bg-fill text-accent flex items-center justify-center"
-          : `relative w-[51px] h-[31px] rounded-full transition-colors ${dark ? "bg-accent" : "bg-gray-5"}`
+          ? "min-w-11 min-h-11 rounded-[999px] bg-fill text-ink flex items-center justify-center hover:bg-[#e2e2e2]"
+          : `relative w-[52px] h-[30px] rounded-[999px] transition-colors ${
+              dark ? "bg-ink border border-white/30" : "bg-fill border border-border"
+            }`
       }
     >
       {compact ? (
         dark ? <IconSun size={18} /> : <IconMoon size={18} />
       ) : (
         <span
-          className={`absolute top-[2px] size-[27px] rounded-full bg-inverse transition-[inset-inline-start] ${dark ? "start-[2px]" : "start-[22px]"}`}
+          className={`absolute top-[2px] size-[24px] rounded-[999px] transition-[inset-inline-start] ${
+            dark ? "start-[2px] bg-white" : "start-[24px] bg-black"
+          }`}
         />
       )}
     </button>

@@ -21,7 +21,10 @@ export default function SubscriptionPurchase() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    void api.getSubscription().then((row) => setPrice(row.price || storePrice)).catch(() => setPrice(storePrice));
+    void api
+      .getSubscription()
+      .then((row) => setPrice(row.price || storePrice))
+      .catch(() => setPrice(storePrice));
   }, [storePrice]);
 
   useEffect(() => {
@@ -58,31 +61,84 @@ export default function SubscriptionPurchase() {
   return (
     <div id="subscription" className="scroll-mt-4">
       {busy && <BrandedWaitScreen overlay />}
-      <div className={`rounded-[22px] p-5 mb-3 ${active ? "bg-accent text-inverse" : "bg-card"}`}>
-        <div className={`text-[13px] ${active ? "text-inverse/70" : "text-text-secondary"}`}>طرح فعلی</div>
-        <div className="text-[25px] font-bold mt-1">{active ? "حرفه‌ای" : "رایگان"}</div>
-        {active && expiryLabel ? (
-          <p className="text-[13px] mt-2 text-inverse/80">تا {expiryLabel} فعال است</p>
-        ) : (
-          <p className={`text-[13px] mt-2 leading-7 ${active ? "text-inverse/80" : "text-text-secondary"}`}>
-            با طرح رایگان فقط از شرکت پخش اصلی خودتان خرید می‌کنید.
-          </p>
-        )}
-      </div>
 
-      <div className="bg-card rounded-[18px] p-5 mb-3">
-        <div className="font-semibold text-[17px] mb-3">با اشتراک حرفه‌ای چه می‌شود؟</div>
-        <PlanBenefits />
-      </div>
+      {/* Uber ex-pricing-tier (#efefef) vs ex-pricing-tier-featured (polarity-flipped #000000) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+        <article className="uber-card-soft border border-border p-6 sm:p-8 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-5">
+              <span className="rounded-[999px] bg-card text-text-primary text-[12px] font-medium px-3 py-1">
+                طرح پایه
+              </span>
+              {!active && (
+                <span className="text-[12px] font-medium text-text-secondary">طرح فعلی شما</span>
+              )}
+            </div>
+            <h2 className="uber-display-md text-[24px] mb-2">طرح رایگان</h2>
+            <div className="uber-display-xl text-[36px] mb-4">
+              ۰ <span className="text-[15px] font-normal text-text-secondary">تومان / ماه</span>
+            </div>
+            <p className="text-[15px] text-text-secondary leading-6 mb-6">
+              خرید مستمر و سریع از شرکت پخش اصلی فروشگاه شما، با تمام امکانات ثبت سفارش و پیگیری تحویل.
+            </p>
+            <ul className="space-y-3 text-[14px] text-text-secondary mb-8">
+              <li className="flex items-start gap-2.5">
+                <span className="mt-2 size-1.5 rounded-full bg-current shrink-0" />
+                <span>دسترسی کامل به کاتالوگ شرکت پخش اصلی</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="mt-2 size-1.5 rounded-full bg-current shrink-0" />
+                <span>انتخاب بازه تحویل و رهگیری سفارش</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="mt-2 size-1.5 rounded-full bg-current shrink-0" />
+                <span>محدود به شرکت پخش اصلی</span>
+              </li>
+            </ul>
+          </div>
+          <Button variant="secondary" type="button" onClick={() => navigate("/")}>
+            {!active ? "طرح فعال فعلی — بازگشت به خرید" : "استفاده از طرح رایگان"}
+          </Button>
+        </article>
 
-      <div className="bg-card rounded-[18px] p-5 mb-3 text-center">
-        <div className="text-[13px] text-text-secondary">هزینه ماهانه</div>
-        <div className="text-[26px] font-bold mt-1">{toFaNum(price)} تومان</div>
-        <p className="text-[12px] text-text-secondary mt-2">برای یک ماه · تمدید از همین صفحه</p>
-      </div>
+        <article className="uber-card-dark p-6 sm:p-8 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-5">
+              <span className="rounded-[999px] bg-white text-black text-[12px] font-medium px-3 py-1">
+                پیشنهاد ویژه · Pro
+              </span>
+              {active && (
+                <span className="rounded-[999px] bg-[#282828] text-white text-[12px] font-medium px-3 py-1">
+                  فعال {expiryLabel ? `تا ${expiryLabel}` : ""}
+                </span>
+              )}
+            </div>
+            <h2 className="uber-display-md text-[24px] text-white mb-2">طرح حرفه‌ای</h2>
+            <div className="uber-display-xl text-[36px] text-white mb-4">
+              {toFaNum(price)}{" "}
+              <span className="text-[15px] font-normal text-[#afafaf]">تومان / ماه</span>
+            </div>
+            <p className="text-[15px] text-[#afafaf] leading-6 mb-6">
+              بازار کامل شرکت‌های پخش شهر، مقایسه لحظه‌ای قیمت کارتن‌ها و آزادی کامل در انتخاب تأمین‌کننده.
+            </p>
+            <div className="text-white mb-8">
+              <PlanBenefits />
+            </div>
+          </div>
 
-      {error && <p className="text-error text-[13px] mb-3 text-center">{error}</p>}
-      <Button loading={busy} onClick={buy}>{active ? "تمدید اشتراک حرفه‌ای" : "خرید اشتراک حرفه‌ای"}</Button>
+          <div>
+            {error && <p className="text-[#f87171] text-[13px] mb-3 text-center font-medium">{error}</p>}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={buy}
+              className="w-full min-h-[48px] px-6 py-3 rounded-[999px] bg-white text-black font-medium text-[16px] hover:bg-[#e2e2e2] disabled:opacity-50 transition-colors"
+            >
+              {active ? "تمدید اشتراک حرفه‌ای" : "شروع اشتراک حرفه‌ای"}
+            </button>
+          </div>
+        </article>
+      </div>
     </div>
   );
 }

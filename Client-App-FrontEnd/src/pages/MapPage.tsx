@@ -81,7 +81,7 @@ export default function MapPage() {
       <button
         type="button"
         onClick={() => navigate(-1)}
-        className="absolute right-4 top-[max(12px,env(safe-area-inset-top))] z-20 size-11 rounded-full bg-card text-accent shadow-[0_2px_14px_rgb(0_0_0/0.16)] flex items-center justify-center"
+        className="absolute right-4 top-[max(12px,env(safe-area-inset-top))] z-20 size-11 rounded-[999px] uber-glass border text-text-primary uber-elev-3 flex items-center justify-center"
         aria-label="بازگشت"
       >
         <IconChevronRight />
@@ -91,7 +91,7 @@ export default function MapPage() {
         type="button"
         onClick={locate}
         style={{ bottom: `${sheetH + 24}px` }}
-        className="absolute left-4 z-20 size-12 rounded-full bg-card text-accent shadow-[0_2px_14px_rgb(0_0_0/0.16)] flex items-center justify-center"
+        className="absolute left-4 z-20 size-12 rounded-[999px] uber-glass border text-text-primary uber-elev-3 flex items-center justify-center"
         aria-label="موقعیت من"
       >
         <IconCrosshair />
@@ -99,28 +99,28 @@ export default function MapPage() {
 
       <div
         ref={sheetRef}
-        className="absolute bottom-0 inset-x-0 z-20 bg-card rounded-t-[28px] shadow-[0_-12px_40px_rgb(0_0_0/0.14)] px-5 pt-2 pb-[max(16px,env(safe-area-inset-bottom))]"
+        className="absolute bottom-0 inset-x-0 z-20 max-w-xl mx-auto uber-glass border md:mb-4 md:rounded-[16px] rounded-t-[16px] uber-elev-2 px-5 pt-3 pb-[max(18px,env(safe-area-inset-bottom))]"
       >
-        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-fill" />
-        <div className="text-[13px] text-text-secondary">مبدأ</div>
-        <div className="mt-2.5">
+        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-border" />
+        <div className="text-[12px] text-text-secondary">مبدأ</div>
+        <div className="mt-2">
           <button
             type="button"
             onClick={() => navigate("/addresses/search")}
-            className="w-full min-h-12 rounded-2xl bg-neutral px-3.5 flex items-center gap-3"
+            className="w-full min-h-12 rounded-[8px] bg-fill px-4 flex items-center gap-3"
           >
             <IconSearch />
-            <span className="flex-1 text-right font-semibold text-[16px] truncate">{label}</span>
-            <IconMapPin size={18} color="#8E8E93" />
+            <span className="flex-1 text-right font-medium text-[15px] truncate">{label}</span>
+            <IconMapPin size={18} />
           </button>
         </div>
         <p className="mt-2 text-[13px] text-text-secondary">نقشه را حرکت دهید تا موقعیت دقیق شود</p>
         <button
           type="button"
           onClick={confirm}
-          className="w-full h-[54px] mt-4 rounded-[14px] bg-accent text-inverse font-semibold text-[17px]"
+          className="w-full min-h-[52px] mt-4 rounded-[16px] bg-ink text-inverse font-medium text-[18px]"
         >
-          تایید مبدأ
+          تایید موقعیت
         </button>
       </div>
     </div>

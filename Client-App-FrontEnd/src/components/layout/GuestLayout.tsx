@@ -8,7 +8,7 @@ export default function GuestLayout() {
   const hydrated = useAppStore((s) => s.hydrated);
   if (!hydrated) {
     return (
-      <AppShell>
+      <AppShell surface="night">
         <BrandedWaitScreen />
       </AppShell>
     );

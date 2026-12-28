@@ -1,7 +1,7 @@
 export type Theme = "light" | "dark";
 
 export const THEME_STORAGE_KEY = "visitor:ui:v1";
-export const CREAM = "#F2F2F7";
+export const CREAM = "#FFFFFF";
 export const INK = "#000000";
 
 export function readStoredTheme(): Theme {
