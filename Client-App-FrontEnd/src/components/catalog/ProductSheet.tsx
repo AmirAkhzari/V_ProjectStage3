@@ -116,7 +116,7 @@ export default function ProductSheet({
               <button
                 type="button"
                 onClick={() => setQty((value) => value + 1)}
-                className="size-11 rounded-[999px] bg-ink text-inverse font-medium hover:bg-[#282828]"
+                className="size-11 rounded-[999px] bg-[#3b82f6] text-white font-medium hover:bg-[#2563eb]"
                 aria-label="افزایش کارتن"
               >
                 +
@@ -128,7 +128,7 @@ export default function ProductSheet({
             type="button"
             disabled={blocked}
             onClick={() => onAdd(qty)}
-            className="w-full min-h-[48px] px-6 py-3 rounded-[999px] bg-ink text-inverse font-medium text-[16px] hover:bg-[#282828] disabled:bg-fill disabled:text-label-tertiary transition-colors"
+            className="w-full min-h-[48px] px-6 py-3 rounded-[999px] bg-[#3b82f6] text-white font-medium text-[16px] hover:bg-[#2563eb] disabled:bg-fill disabled:text-label-tertiary transition-colors"
           >
             {isOos ? "ناموجود نزد این شرکت پخش" : `افزودن ${toFaNum(qty)} کارتن به سبد`}
           </button>

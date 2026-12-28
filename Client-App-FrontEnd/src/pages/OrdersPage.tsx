@@ -39,8 +39,8 @@ export default function OrdersPage() {
               onClick={() => setTab(t.key)}
               className={`px-5 py-2 rounded-[999px] text-[14px] font-medium transition-colors ${
                 tab === t.key
-                  ? "bg-ink text-inverse"
-                  : "bg-fill text-text-primary hover:bg-[#e2e2e2]"
+                  ? "bg-[#1e40af] text-white"
+                  : "bg-fill text-text-primary hover:bg-[#dbeafe]"
               }`}
             >
               {t.label}

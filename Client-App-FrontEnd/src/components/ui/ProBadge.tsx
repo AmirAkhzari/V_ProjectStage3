@@ -1,7 +1,7 @@
 export default function ProBadge({ detail = false }: { detail?: boolean }) {
   return (
     <span className="inline-flex items-center gap-1.5 shrink-0">
-      <span className="text-[11px] font-medium bg-ink text-inverse px-2.5 py-0.5 rounded-[999px]">
+      <span className="text-[11px] font-medium bg-[#1e40af] text-white px-2.5 py-0.5 rounded-[999px]">
         Pro
       </span>
       {detail ? (

@@ -42,146 +42,153 @@
 }
 
 :root {
-  /* Uber Design Language Tokens */
-  --uber-primary: #000000;
-  --uber-on-primary: #ffffff;
-  --uber-ink: #000000;
-  --uber-body: #5e5e5e;
-  --uber-mute: #afafaf;
-  --uber-hairline-mid: #4b4b4b;
-  --uber-canvas: #ffffff;
-  --uber-canvas-soft: #efefef;
-  --uber-canvas-softer: #f3f3f3;
-  --uber-surface-pressed: #e2e2e2;
-  --uber-link: #0000ee;
-  --uber-on-dark: #ffffff;
-  --uber-black-elevated: #282828;
+  /* Midnight Navy + Royal/Bright/Ice Blue Design Tokens */
+  --brand-navy: #172554;
+  --brand-royal: #1e40af;
+  --brand-blue: #3b82f6;
+  --brand-blue-hover: #2563eb;
+  --brand-ice: #eff6ff;
+  --brand-ice-pressed: #dbeafe;
 
-  /* Uber Elevation Levels */
-  --uber-elev-1: rgba(0, 0, 0, 0.12) 0px 4px 16px 0px;
-  --uber-elev-2: rgba(0, 0, 0, 0.16) 0px 4px 16px 0px;
-  --uber-elev-3: rgba(0, 0, 0, 0.16) 0px 2px 8px 0px;
+  --uber-primary: #3b82f6;
+  --uber-on-primary: #ffffff;
+  --uber-ink: #172554;
+  --uber-body: #475569;
+  --uber-mute: #94a3b8;
+  --uber-hairline-mid: #64748b;
+  --uber-canvas: #ffffff;
+  --uber-canvas-soft: #eff6ff;
+  --uber-canvas-softer: #f8fafc;
+  --uber-surface-pressed: #dbeafe;
+  --uber-link: #1e40af;
+  --uber-on-dark: #ffffff;
+  --uber-black-elevated: #1e3a8a;
+
+  /* Elevation Levels */
+  --uber-elev-1: rgba(23, 37, 84, 0.08) 0px 4px 16px 0px;
+  --uber-elev-2: rgba(23, 37, 84, 0.14) 0px 8px 24px 0px;
+  --uber-elev-3: rgba(23, 37, 84, 0.14) 0px 2px 10px 0px;
 
   /* Semantic Theme Bindings (Light Duet) */
-  --ios-black: #000000;
+  --ios-black: #172554;
   --ios-white: #ffffff;
-  --ios-gray: #5e5e5e;
-  --ios-gray-2: #afafaf;
-  --ios-gray-3: #e2e2e2;
-  --ios-gray-4: #efefef;
-  --ios-gray-5: #e2e2e2;
+  --ios-gray: #475569;
+  --ios-gray-2: #94a3b8;
+  --ios-gray-3: #dbeafe;
+  --ios-gray-4: #eff6ff;
+  --ios-gray-5: #dbeafe;
   --ios-gray-6: #ffffff;
   --ios-bg-primary: #ffffff;
-  --ios-bg-secondary: #efefef;
-  --ios-bg-tertiary: #f3f3f3;
+  --ios-bg-secondary: #eff6ff;
+  --ios-bg-tertiary: #f8fafc;
   --ios-bg-grouped: #ffffff;
   --ios-bg-grouped-secondary: #ffffff;
-  --ios-bg-grouped-tertiary: #efefef;
-  --ios-label-primary: #000000;
-  --ios-label-secondary: #5e5e5e;
-  --ios-label-tertiary: #afafaf;
-  --ios-label-quaternary: #afafaf;
-  --ios-fill-primary: #efefef;
-  --ios-fill-secondary: #e2e2e2;
-  --ios-fill-tertiary: #f3f3f3;
-  --ios-fill-quaternary: #efefef;
-  --ios-separator: #e2e2e2;
-  --ios-separator-nonopaque: #e2e2e2;
-  --ios-red: #000000;
+  --ios-bg-grouped-tertiary: #eff6ff;
+  --ios-label-primary: #172554;
+  --ios-label-secondary: #475569;
+  --ios-label-tertiary: #94a3b8;
+  --ios-label-quaternary: #cbd5e1;
+  --ios-fill-primary: #eff6ff;
+  --ios-fill-secondary: #dbeafe;
+  --ios-fill-tertiary: #f8fafc;
+  --ios-fill-quaternary: #eff6ff;
+  --ios-separator: #dbeafe;
+  --ios-separator-nonopaque: #dbeafe;
+  --ios-red: #dc2626;
 
   --palette-cream: var(--uber-canvas);
   --palette-gray: var(--uber-body);
-  --palette-ink: #000000;
+  --palette-ink: #172554;
   --palette-neutral: var(--uber-canvas);
   --palette-secondary: var(--uber-body);
-  --palette-accent: #000000;
+  --palette-accent: #1e40af;
   --palette-card: var(--uber-canvas);
-  --palette-success: #000000;
+  --palette-success: #1e40af;
   --palette-shadow-elevated: var(--uber-elev-1);
   --palette-shadow-floating: var(--uber-elev-2);
 
   color-scheme: light;
-  --background: var(--uber-canvas);
-  --foreground: #000000;
-  --card: var(--uber-canvas);
-  --card-foreground: #000000;
-  --popover: var(--uber-canvas);
-  --popover-foreground: #000000;
-  --primary: #000000;
+  --background: #ffffff;
+  --foreground: #172554;
+  --card: #ffffff;
+  --card-foreground: #172554;
+  --popover: #ffffff;
+  --popover-foreground: #172554;
+  --primary: #3b82f6;
   --primary-foreground: #ffffff;
-  --muted: var(--uber-canvas-soft);
-  --muted-foreground: var(--uber-body);
-  --destructive: #b91c1c;
-  --input: var(--uber-canvas-soft);
-  --ring: #000000;
+  --muted: #eff6ff;
+  --muted-foreground: #475569;
+  --destructive: #dc2626;
+  --input: #eff6ff;
+  --ring: #3b82f6;
   --radius: 1rem;
 
-  --sidebar: var(--uber-canvas);
-  --sidebar-foreground: #000000;
-  --sidebar-primary: #000000;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #172554;
+  --sidebar-primary: #1e40af;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: var(--uber-canvas-soft);
-  --sidebar-accent-foreground: #000000;
-  --sidebar-border: var(--uber-surface-pressed);
-  --sidebar-ring: #000000;
+  --sidebar-accent: #eff6ff;
+  --sidebar-accent-foreground: #172554;
+  --sidebar-border: #dbeafe;
+  --sidebar-ring: #3b82f6;
 }
 
 html[data-theme="dark"] {
-  --ios-gray-2: #afafaf;
-  --ios-gray-3: #4b4b4b;
-  --ios-gray-4: #282828;
-  --ios-gray-5: #282828;
-  --ios-gray-6: #000000;
-  --ios-bg-primary: #000000;
-  --ios-bg-secondary: #141414;
-  --ios-bg-tertiary: #282828;
-  --ios-bg-grouped: #000000;
-  --ios-bg-grouped-secondary: #141414;
-  --ios-bg-grouped-tertiary: #282828;
+  --ios-gray-2: #94a3b8;
+  --ios-gray-3: #1e3a8a;
+  --ios-gray-4: #172554;
+  --ios-gray-5: #1e3a8a;
+  --ios-gray-6: #0b132b;
+  --ios-bg-primary: #0b132b;
+  --ios-bg-secondary: #111c3d;
+  --ios-bg-tertiary: #172554;
+  --ios-bg-grouped: #0b132b;
+  --ios-bg-grouped-secondary: #111c3d;
+  --ios-bg-grouped-tertiary: #172554;
   --ios-label-primary: #ffffff;
-  --ios-label-secondary: #afafaf;
-  --ios-label-tertiary: #737373;
-  --ios-label-quaternary: #4b4b4b;
-  --ios-fill-primary: #282828;
-  --ios-fill-secondary: #383838;
-  --ios-fill-tertiary: #1c1c1c;
-  --ios-fill-quaternary: #141414;
-  --ios-separator: #282828;
-  --ios-separator-nonopaque: #282828;
+  --ios-label-secondary: #bfdbfe;
+  --ios-label-tertiary: #93c5fd;
+  --ios-label-quaternary: #3b82f6;
+  --ios-fill-primary: #172554;
+  --ios-fill-secondary: #1e3a8a;
+  --ios-fill-tertiary: #111c3d;
+  --ios-fill-quaternary: #0b132b;
+  --ios-separator: #1e3a8a;
+  --ios-separator-nonopaque: #1e3a8a;
   --ios-red: #f87171;
 
   --palette-cream: #ffffff;
   --palette-ink: #ffffff;
-  --palette-neutral: #000000;
-  --palette-secondary: #afafaf;
-  --palette-accent: #ffffff;
-  --palette-card: #141414;
-  --palette-success: #ffffff;
+  --palette-neutral: #0b132b;
+  --palette-secondary: #bfdbfe;
+  --palette-accent: #3b82f6;
+  --palette-card: #111c3d;
+  --palette-success: #60a5fa;
   --palette-shadow-elevated: 0 4px 16px rgba(0, 0, 0, 0.45);
   --palette-shadow-floating: 0 4px 16px rgba(0, 0, 0, 0.6);
 
   color-scheme: dark;
-  --background: #000000;
+  --background: #0b132b;
   --foreground: #ffffff;
-  --card: #141414;
+  --card: #111c3d;
   --card-foreground: #ffffff;
-  --popover: #141414;
+  --popover: #111c3d;
   --popover-foreground: #ffffff;
-  --primary: #ffffff;
-  --primary-foreground: #000000;
-  --muted: #282828;
-  --muted-foreground: #afafaf;
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --muted: #172554;
+  --muted-foreground: #bfdbfe;
   --destructive: #f87171;
-  --input: #282828;
-  --ring: #ffffff;
-  --sidebar: #141414;
+  --input: #172554;
+  --ring: #3b82f6;
+  --sidebar: #111c3d;
   --sidebar-foreground: #ffffff;
-  --sidebar-primary: #ffffff;
-  --sidebar-primary-foreground: #000000;
-  --sidebar-accent: #282828;
+  --sidebar-primary: #3b82f6;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #172554;
   --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #282828;
-  --sidebar-ring: #ffffff;
+  --sidebar-border: #1e3a8a;
+  --sidebar-ring: #3b82f6;
 }
 
 @theme inline {
@@ -355,25 +362,25 @@ img {
   box-shadow: var(--uber-elev-3);
 }
 
-/* Targeted Glassmorphism Layers (only for floating/layered surfaces) */
+/* Targeted Glassmorphism Layers (Ice Blue + Midnight Navy) */
 .uber-glass {
-  background: rgba(255, 255, 255, 0.74);
+  background: rgba(239, 246, 255, 0.78);
   backdrop-filter: blur(18px) saturate(160%);
   -webkit-backdrop-filter: blur(18px) saturate(160%);
-  border-color: rgba(0, 0, 0, 0.08);
+  border-color: rgba(30, 64, 175, 0.12);
 }
 
 html[data-theme="dark"] .uber-glass {
-  background: rgba(20, 20, 20, 0.74);
-  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(23, 37, 84, 0.78);
+  border-color: rgba(59, 130, 246, 0.25);
 }
 
 .uber-glass-dark {
-  background: rgba(0, 0, 0, 0.65);
+  background: rgba(23, 37, 84, 0.78);
   color: #ffffff;
   backdrop-filter: blur(14px) saturate(150%);
   -webkit-backdrop-filter: blur(14px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
 /* Uber Card Primitives (16px radius) */
@@ -397,7 +404,7 @@ html[data-theme="dark"] .uber-glass {
 }
 
 .uber-card-dark {
-  background: #000000;
+  background: #172554;
   color: #ffffff;
   border-radius: 16px;
 }

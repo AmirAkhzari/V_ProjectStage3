@@ -113,7 +113,7 @@ export default function LoginPage() {
                 type="button"
                 onClick={demo}
                 disabled={loading}
-                className="inline-flex items-center justify-center min-h-10 px-4 rounded-[999px] bg-ink text-inverse text-[14px] font-medium hover:bg-[#282828]"
+                className="inline-flex items-center justify-center min-h-10 px-4 rounded-[999px] bg-[#3b82f6] text-white text-[14px] font-medium hover:bg-[#2563eb]"
               >
                 ورود آزمایشی
               </button>
@@ -143,14 +143,14 @@ export default function LoginPage() {
                 {/* request-form-card */}
                 <div className="bg-card rounded-[16px] uber-elev-2 p-5 max-w-[490px] border border-border/50">
                   <div className="flex items-center gap-2 mb-4">
-                    <span className="px-4 py-2 rounded-[36px] bg-ink text-inverse text-[14px] font-medium">
+                    <span className="px-4 py-2 rounded-[36px] bg-[#1e40af] text-white text-[14px] font-medium">
                       ورود فروشنده
                     </span>
                     <button
                       type="button"
                       onClick={demo}
                       disabled={loading}
-                      className="px-4 py-2 rounded-[36px] bg-fill text-text-primary text-[14px] font-medium hover:bg-[#e2e2e2]"
+                      className="px-4 py-2 rounded-[36px] bg-fill text-text-primary text-[14px] font-medium hover:bg-[#dbeafe]"
                     >
                       حساب نمایشی
                     </button>
@@ -159,7 +159,7 @@ export default function LoginPage() {
                   <label className="block text-[14px] font-medium text-text-primary mb-2">
                     شماره موبایل فروشگاه
                   </label>
-                  <div className="flex items-center gap-3 rounded-[8px] bg-fill px-4 py-3 border-2 border-transparent focus-within:border-ink mb-3">
+                  <div className="flex items-center gap-3 rounded-[8px] bg-fill px-4 py-3 border-2 border-transparent focus-within:border-[#3b82f6] mb-3">
                     <span className="size-8 rounded-full bg-card flex items-center justify-center text-text-primary shrink-0">
                       <IconPhone />
                     </span>
@@ -237,17 +237,17 @@ export default function LoginPage() {
             </div>
           </section>
 
-          {/* Polarity-Flipped Mid-Page Black Promo Band (promo-card-on-dark) */}
+          {/* Polarity-Flipped Mid-Page Midnight Navy Promo Band */}
           <section className="max-w-[1200px] mx-auto px-4 md:px-8 pb-10">
-            <div className="rounded-[16px] bg-[#000000] text-white p-7 sm:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+            <div className="rounded-[16px] bg-[#172554] text-white p-7 sm:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
               <div className="max-w-xl">
-                <div className="text-[12px] uppercase text-[#afafaf] mb-2">
+                <div className="text-[12px] uppercase text-[#93c5fd] mb-2">
                   WHOLESALE NETWORK
                 </div>
                 <h2 className="uber-display-lg text-[28px] sm:text-[32px] text-white">
                   همه شرکت‌های پخش شهر در یک پلتفرم
                 </h2>
-                <p className="text-[15px] text-[#afafaf] leading-6 mt-2">
+                <p className="text-[15px] text-[#bfdbfe] leading-6 mt-2">
                   موجودی لحظه‌ای، حداقل سبد شفاف و پشتیبانی اختصاصی برای فروشگاه‌ها و سوپرمارکت‌ها.
                 </p>
               </div>
@@ -255,7 +255,7 @@ export default function LoginPage() {
                 type="button"
                 onClick={demo}
                 disabled={loading}
-                className="shrink-0 rounded-[999px] bg-white text-black px-6 py-3 text-[16px] font-medium hover:bg-[#e2e2e2] transition-colors"
+                className="shrink-0 rounded-[999px] bg-[#3b82f6] text-white px-6 py-3 text-[16px] font-medium hover:bg-[#2563eb] transition-colors"
               >
                 ورود آزمایشی
               </button>
@@ -263,12 +263,12 @@ export default function LoginPage() {
           </section>
         </main>
 
-        {/* Uber deep-black footer */}
-        <footer className="bg-[#000000] text-white py-10 px-4 md:px-8">
+        {/* Midnight Navy footer */}
+        <footer className="bg-[#172554] text-white py-10 px-4 md:px-8">
           <div className="max-w-[1200px] mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
             <div>
               <VisitorLogo size="sm" tone="dark" />
-              <p className="text-[12px] text-[#afafaf] mt-2">
+              <p className="text-[12px] text-[#bfdbfe] mt-2">
                 سامانه سفارش عمده فروشگاهی — نسخه پیش‌نمایش
               </p>
             </div>
@@ -276,14 +276,14 @@ export default function LoginPage() {
               <button
                 type="button"
                 onClick={() => setTermsOpen(true)}
-                className="text-white hover:text-[#afafaf]"
+                className="text-white hover:text-[#bfdbfe]"
               >
                 شرایط استفاده
               </button>
               <button
                 type="button"
                 onClick={demo}
-                className="text-[#afafaf] hover:text-white"
+                className="text-[#bfdbfe] hover:text-white"
               >
                 دموی سریع
               </button>

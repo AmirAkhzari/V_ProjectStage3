@@ -108,7 +108,7 @@ export default function CartPage() {
                       <button
                         type="button"
                         onClick={() => inc(item.id)}
-                        className="size-10 rounded-[999px] bg-ink text-inverse flex items-center justify-center hover:bg-[#282828]"
+                        className="size-10 rounded-[999px] bg-[#3b82f6] text-white flex items-center justify-center hover:bg-[#2563eb]"
                         aria-label="افزایش کارتن"
                       >
                         <IconPlus size={16} />
@@ -148,7 +148,7 @@ export default function CartPage() {
                     <button
                       type="button"
                       onClick={() => addItem(productToCartItem(p))}
-                      className="size-10 rounded-[999px] flex items-center justify-center bg-ink text-inverse hover:bg-[#282828]"
+                      className="size-10 rounded-[999px] flex items-center justify-center bg-[#3b82f6] text-white hover:bg-[#2563eb]"
                       aria-label="افزودن کارتن"
                     >
                       <IconPlus size={16} />

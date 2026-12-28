@@ -37,12 +37,12 @@ export default function PlanUpsell() {
       onClick={close}
     >
       <div
-        className="w-full max-w-md bg-ink text-inverse rounded-t-[16px] md:rounded-[16px] p-6 sm:p-8 sheet-up uber-elev-2"
+        className="w-full max-w-md bg-[#172554] text-white rounded-t-[16px] md:rounded-[16px] p-6 sm:p-8 sheet-up uber-elev-2"
         dir="rtl"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex justify-center mb-3">
-          <span className="px-3.5 py-1 rounded-[999px] bg-inverse text-ink text-[11px] font-medium uppercase">
+          <span className="px-3.5 py-1 rounded-[999px] bg-[#1e40af] text-white text-[11px] font-medium uppercase">
             Pro Plan
           </span>
         </div>
@@ -65,7 +65,7 @@ export default function PlanUpsell() {
             close();
             navigate("/subscription");
           }}
-          className="w-full min-h-[48px] px-6 py-3 rounded-[999px] bg-inverse text-ink font-medium text-[16px] hover:bg-[#e2e2e2] transition-colors"
+          className="w-full min-h-[48px] px-6 py-3 rounded-[999px] bg-[#3b82f6] text-white font-medium text-[16px] hover:bg-[#2563eb] transition-colors"
         >
           مشاهده اشتراک حرفه‌ای
         </button>
@@ -99,7 +99,7 @@ export function PlanUpsellCard({ reason }: { reason?: string }) {
       <button
         type="button"
         onClick={() => navigate("/subscription")}
-        className="mt-4 min-h-11 px-6 py-2.5 rounded-[999px] bg-white text-black text-[14px] font-medium hover:bg-[#e2e2e2] transition-colors"
+        className="mt-4 min-h-11 px-6 py-2.5 rounded-[999px] bg-[#3b82f6] text-white text-[14px] font-medium hover:bg-[#2563eb] transition-colors"
       >
         فعال‌سازی اشتراک حرفه‌ای
       </button>

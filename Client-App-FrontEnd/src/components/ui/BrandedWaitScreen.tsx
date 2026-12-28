@@ -24,7 +24,7 @@ function ActivitySpinner({ size = 22 }: { size?: number }) {
 export default function BrandedWaitScreen({ overlay = false }: { overlay?: boolean }) {
   const stage = (
     <div
-      className="relative flex h-full min-h-0 w-full flex-col items-center justify-center overflow-hidden bg-[#000000] text-white branded-wait-in"
+      className="relative flex h-full min-h-0 w-full flex-col items-center justify-center overflow-hidden bg-[#172554] text-white branded-wait-in"
       role="status"
       aria-busy="true"
       aria-live="polite"
@@ -35,7 +35,7 @@ export default function BrandedWaitScreen({ overlay = false }: { overlay?: boole
           ویزیتور
         </div>
         <div className="flex items-baseline justify-center gap-2">
-          <span className="text-[18px] font-medium text-[#afafaf]">سفارش عمده</span>
+          <span className="text-[18px] font-medium text-[#bfdbfe]">سفارش عمده</span>
           <ContainerTextFlip
             className="text-[18px] font-medium text-white"
             words={[...VISITOR_TAGLINE_WORDS]}
@@ -52,7 +52,7 @@ export default function BrandedWaitScreen({ overlay = false }: { overlay?: boole
   }
 
   return (
-    <div className="fixed inset-0 z-[80] flex justify-center bg-[#000000]">
+    <div className="fixed inset-0 z-[80] flex justify-center bg-[#172554]">
       <div className="h-full w-full">{stage}</div>
     </div>
   );

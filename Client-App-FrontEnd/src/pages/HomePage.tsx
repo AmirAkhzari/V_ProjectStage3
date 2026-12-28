@@ -199,7 +199,7 @@ export default function HomePage() {
             <button
               type="button"
               onClick={() => navigate("/distributors")}
-              className="min-h-12 px-5 rounded-[999px] bg-ink text-inverse text-[14px] font-medium hover:bg-[#282828] flex items-center justify-center gap-1.5 shrink-0"
+              className="min-h-12 px-5 rounded-[999px] bg-[#1e40af] text-white text-[14px] font-medium hover:bg-[#172554] flex items-center justify-center gap-1.5 shrink-0"
             >
               <span>تغییر شرکت پخش</span>
               <IconChevronLeft size={15} />
@@ -216,7 +216,7 @@ export default function HomePage() {
                   <article
                     key={banner.id}
                     className={`rounded-[16px] overflow-hidden flex flex-col justify-between ${
-                      isDark ? "bg-[#000000] text-white" : "uber-card-soft"
+                      isDark ? "bg-[#172554] text-white" : "uber-card-soft"
                     }`}
                   >
                     {img ? (
@@ -230,7 +230,7 @@ export default function HomePage() {
                     ) : null}
                     <div className="p-5 flex-1 flex flex-col justify-between">
                       <h2 className="uber-display-md text-[22px] leading-7">{banner.title}</h2>
-                      <p className={`text-[13px] mt-2 leading-5 ${isDark ? "text-[#afafaf]" : "text-text-secondary"}`}>
+                      <p className={`text-[13px] mt-2 leading-5 ${isDark ? "text-[#bfdbfe]" : "text-text-secondary"}`}>
                         {banner.subtitle}
                       </p>
                     </div>
@@ -375,11 +375,11 @@ export default function HomePage() {
           )}
         </div>
 
-        {/* Uber deep-black footer */}
-        <footer className="bg-[#000000] text-white text-[13px] py-8 px-4 md:px-8">
+        {/* Midnight Navy footer */}
+        <footer className="bg-[#172554] text-white text-[13px] py-8 px-4 md:px-8">
           <div className="max-w-[1200px] mx-auto flex flex-wrap items-center justify-between gap-4">
             <span className="font-bold text-[15px]">ویزیتور — سامانه تأمین عمده</span>
-            <div className="flex items-center gap-6 text-[#afafaf]">
+            <div className="flex items-center gap-6 text-[#bfdbfe]">
               <button type="button" onClick={() => navigate("/distributors")} className="hover:text-white">
                 شرکت‌های پخش
               </button>
@@ -415,7 +415,7 @@ export default function HomePage() {
                   <button
                     type="button"
                     onClick={() => navigate("/cart")}
-                    className="px-4 py-1.5 rounded-[999px] bg-ink text-inverse text-[13px] font-medium"
+                    className="px-4 py-1.5 rounded-[999px] bg-[#3b82f6] hover:bg-[#2563eb] text-white text-[13px] font-medium"
                   >
                     تکمیل خرید
                   </button>
@@ -424,7 +424,7 @@ export default function HomePage() {
             </div>
             <div className="h-1.5 rounded-[999px] bg-fill overflow-hidden">
               <div
-                className="h-full bg-ink transition-all"
+                className="h-full bg-[#3b82f6] transition-all"
                 style={{ width: `${Math.min(100, (total / minOrder) * 100)}%` }}
               />
             </div>

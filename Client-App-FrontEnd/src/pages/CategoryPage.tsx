@@ -82,8 +82,8 @@ export default function CategoryPage() {
               onClick={() => navigate(`/category/${encodeURIComponent(sub)}`)}
               className={`px-4 min-h-9 whitespace-nowrap text-[14px] font-medium rounded-[999px] transition-colors ${
                 sub === categoryName
-                  ? "bg-ink text-inverse"
-                  : "bg-fill text-text-primary hover:bg-[#e2e2e2]"
+                  ? "bg-[#1e40af] text-white"
+                  : "bg-fill text-text-primary hover:bg-[#dbeafe]"
               }`}
             >
               {sub}

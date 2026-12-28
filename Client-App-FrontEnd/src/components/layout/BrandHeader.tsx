@@ -57,7 +57,7 @@ export default function BrandHeader() {
               className={({ isActive }) =>
                 `px-4 py-2 rounded-[999px] text-[15px] font-medium transition-colors whitespace-nowrap ${
                   isActive
-                    ? "bg-ink text-inverse"
+                    ? "bg-[#1e40af] text-white"
                     : "text-text-primary hover:bg-fill"
                 }`
               }
@@ -97,12 +97,12 @@ export default function BrandHeader() {
           <button
             type="button"
             onClick={() => navigate("/cart")}
-            className="hidden md:inline-flex min-h-10 px-4 py-2 rounded-[999px] bg-ink text-inverse text-[14px] font-medium hover:bg-[#282828] items-center gap-2"
+            className="hidden md:inline-flex min-h-10 px-4 py-2 rounded-[999px] bg-[#3b82f6] text-white text-[14px] font-medium hover:bg-[#2563eb] items-center gap-2"
           >
             <IconBag active />
             <span>سبد خرید</span>
             {qty > 0 ? (
-              <span className="min-w-5 h-5 px-1.5 rounded-[999px] bg-inverse text-ink text-[11px] font-bold flex items-center justify-center">
+              <span className="min-w-5 h-5 px-1.5 rounded-[999px] bg-[#172554] text-white text-[11px] font-bold flex items-center justify-center">
                 {toFaNum(qty)}
               </span>
             ) : null}
