@@ -65,6 +65,8 @@ describe('unmounted publication access policy', () => {
     ])
       denies(token, session, undefined, own);
     denies({ ...token, typ: 'shopkeeper' }, da, undefined, own);
+    denies({ ...token, sub: '' }, { ...da, accountId: '' }, undefined, own);
+    denies({ ...token, sid: '' }, { ...da, sid: '' }, undefined, own);
     denies(token, da, undefined, 'not-a-uuid');
   });
 });

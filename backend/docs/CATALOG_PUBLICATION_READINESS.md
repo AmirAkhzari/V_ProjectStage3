@@ -27,6 +27,13 @@ Status: design and test groundwork, **not an enabled publication API**. Draft pr
 
 The registry enforces one managed record per distributor/product and ties it to an offer with matching distributor and product IDs. It neither detects existing legacy offers nor prevents a privileged operator from claiming one. It must not be backfilled or granted runtime access until a conflict-safe transactional claim process and authorization have been reviewed.
 
+## Security and operations review
+
+- The current table locks serialize unrelated distributors and block category, product and stock writers. PostgreSQL requires write-level table privileges for the lock modes used; the integration fixture temporarily grants broad rights that production must not receive. Passing those tests is not approval of the production access model.
+- Before enabling, review a lock design that protects both absence of legacy offers and category uniqueness against **all** writers, including non-cooperating or privileged writers. Advisory locks alone do not protect against writers that do not take them. Validate lock timeout, deadlock recovery, throughput and cross-tenant impact under realistic load.
+- Replay rows are scoped to actor and distributor, and completed with the offer and audit in one transaction. Incomplete or malformed rows fail closed. Replay returns the historical response, not current state. Define retention, cleanup, backup/recovery and abandoned/inconsistent-row procedures before enabling; deleting a completed row can remove replay protection.
+- The tests exercise rollback when either audit insertion or replay completion fails. They use an isolated PostgreSQL database with temporary, deliberately overbroad policies. Production policies, authentication freshness, end-to-end customer entitlement and permission provisioning still require separate tests.
+
 ## Requirements before enabling publication
 
 1. Define a new versioned contract and dedicated authorization for publishing and unpublishing, including scope selection, errors and audit. Do not silently assign this action to an existing draft-edit permission. Reject anonymous, wrong-role, unscoped and cross-tenant requests.

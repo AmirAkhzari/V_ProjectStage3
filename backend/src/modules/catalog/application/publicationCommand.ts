@@ -195,7 +195,11 @@ export async function executePublicationCommand(
         .object({ offerId: id, status: z.enum(['published', 'unpublished']) })
         .strict()
         .safeParse(replay.response);
-      if (replay.statusCode !== 200 || !saved.success)
+      if (
+        replay.statusCode !== 200 ||
+        !saved.success ||
+        saved.data.status !== (request.action === 'publish' ? 'published' : 'unpublished')
+      )
         throw new AppError('INTERNAL', 500, 'Invalid stored publication result');
       return saved.data;
     }

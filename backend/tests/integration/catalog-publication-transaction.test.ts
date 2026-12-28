@@ -69,7 +69,7 @@ describe('PostgreSQL publication adapter (unmounted, test-only policies)', () =>
       [d1, d2],
     );
     await owner.query("INSERT INTO catalog.categories (id,name) VALUES ($1,'Drinks')", [category]);
-    for (let n = 1; n <= 12; n++) {
+    for (let n = 1; n <= 13; n++) {
       const dist = n === 8 ? d2 : d1;
       await owner.query(
         `INSERT INTO catalog.products (id,owner_distributor_id,name,brand,sku,category,sub_category,size,image_url,price,original,units_per_case,min_order_qty)
@@ -559,6 +559,19 @@ describe('PostgreSQL publication adapter (unmounted, test-only policies)', () =>
       code: 'INTERNAL',
       statusCode: 500,
     });
+    await owner.query(
+      'UPDATE platform.idempotency_keys SET response=$4::jsonb WHERE scope=$1 AND subject_id=$2 AND key=$3',
+      [
+        `CATPUB:${d1}`,
+        claims.sub,
+        key,
+        JSON.stringify({ offerId: category, status: 'unpublished' }),
+      ],
+    );
+    await expect(executeRaw(port(), principal, body, key)).rejects.toMatchObject({
+      code: 'INTERNAL',
+      statusCode: 500,
+    });
     expect(
       (
         await owner.query('SELECT id FROM catalog.distributor_products WHERE product_id=$1', [
@@ -566,5 +579,49 @@ describe('PostgreSQL publication adapter (unmounted, test-only policies)', () =>
         ])
       ).rows,
     ).toEqual([]);
+  });
+  it('rolls back offer, audit, and reservation when completing the replay record fails', async () => {
+    const key = 'completion-failure-key-0013';
+    await owner.query('REVOKE UPDATE ON platform.idempotency_keys FROM vproject_app');
+    try {
+      await expect(executeRaw(port(), principal, request(13), key)).rejects.toMatchObject({
+        code: '42501',
+      });
+    } finally {
+      await owner.query('GRANT UPDATE ON platform.idempotency_keys TO vproject_app');
+    }
+    expect(
+      (
+        await owner.query(
+          'SELECT id FROM catalog.distributor_products WHERE distributor_id=$1 AND product_id=$2',
+          [d1, product(13)],
+        )
+      ).rows,
+    ).toEqual([]);
+    expect(
+      (
+        await owner.query(
+          'SELECT offer_id FROM catalog.managed_offers WHERE distributor_id=$1 AND product_id=$2',
+          [d1, product(13)],
+        )
+      ).rows,
+    ).toEqual([]);
+    expect(
+      (
+        await owner.query(
+          'SELECT key FROM platform.idempotency_keys WHERE scope=$1 AND subject_id=$2 AND key=$3',
+          [`CATPUB:${d1}`, claims.sub, key],
+        )
+      ).rows,
+    ).toEqual([]);
+    expect(
+      (
+        await owner.query(
+          "SELECT id FROM platform.audit_log WHERE action='catalog_offer_published' AND data->>'productId'=$1",
+          [product(13)],
+        )
+      ).rows,
+    ).toEqual([]);
+    expect((await executeRaw(port(), principal, request(13), key)).status).toBe('published');
   });
 });
