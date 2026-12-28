@@ -5,7 +5,7 @@ import type { SessionSnapshot } from '../../src/platform/auth/sessionAuthority.j
 import { withTenant } from '../../src/platform/db/tenant.js';
 import { PUBLICATION_PERMISSION } from '../../src/modules/catalog/application/publicationAccess.js';
 import {
-  executePublicationCommand,
+  executePublicationCommand as executeRaw,
   type PublicationTransaction,
 } from '../../src/modules/catalog/application/publicationCommand.js';
 import { pgPublicationTransaction } from '../../src/modules/catalog/infra/repositories/pgPublicationTransaction.js';
@@ -14,6 +14,17 @@ import {
   startPostgresWithRoles,
   type StartedPostgresRoles,
 } from '../helpers/containers.js';
+
+let keyNumber = 0;
+function executePublicationCommand(
+  ...args: [
+    Parameters<typeof executeRaw>[0],
+    Parameters<typeof executeRaw>[1],
+    Parameters<typeof executeRaw>[2],
+  ]
+) {
+  return executeRaw(...args, `integration-publication-key-${++keyNumber}`);
+}
 
 const d1 = '02000000-0000-4000-8000-000000000001';
 const d2 = '02000000-0000-4000-8000-000000000002';
@@ -58,7 +69,7 @@ describe('PostgreSQL publication adapter (unmounted, test-only policies)', () =>
       [d1, d2],
     );
     await owner.query("INSERT INTO catalog.categories (id,name) VALUES ($1,'Drinks')", [category]);
-    for (let n = 1; n <= 8; n++) {
+    for (let n = 1; n <= 12; n++) {
       const dist = n === 8 ? d2 : d1;
       await owner.query(
         `INSERT INTO catalog.products (id,owner_distributor_id,name,brand,sku,category,sub_category,size,image_url,price,original,units_per_case,min_order_qty)
@@ -89,6 +100,9 @@ describe('PostgreSQL publication adapter (unmounted, test-only policies)', () =>
       CREATE POLICY test_publication_managed ON catalog.managed_offers FOR ALL TO vproject_app
       USING (current_setting('app.subject_type',true) = 'staff' AND current_setting('app.distributor_id',true) = distributor_id::text)
       WITH CHECK (current_setting('app.subject_type',true) = 'staff' AND current_setting('app.distributor_id',true) = distributor_id::text);
+      CREATE POLICY test_publication_replay ON platform.idempotency_keys FOR ALL TO vproject_app
+      USING (current_setting('app.subject_type',true) = 'staff' AND scope = 'CATPUB:' || current_setting('app.distributor_id',true) AND subject_id = current_setting('app.subject_id',true))
+      WITH CHECK (current_setting('app.subject_type',true) = 'staff' AND scope = 'CATPUB:' || current_setting('app.distributor_id',true) AND subject_id = current_setting('app.subject_id',true));
       GRANT SELECT, INSERT, UPDATE ON catalog.distributor_products, catalog.managed_offers TO vproject_app;
       GRANT UPDATE ON catalog.categories, catalog.products, catalog.stock_drafts TO vproject_app`);
   }, 120_000);
@@ -413,5 +427,144 @@ describe('PostgreSQL publication adapter (unmounted, test-only policies)', () =>
         )
       ).rows[0].n,
     ).toBe(1);
+  });
+  it('replays the same committed response without a second write and rejects changed request or revoked permission', async () => {
+    const key = 'replay-publication-key-0009';
+    const first = await executeRaw(port(), principal, request(9), key);
+    expect(await executeRaw(port(), principal, request(9), key)).toEqual(first);
+    await expect(
+      executeRaw(port(), principal, { ...request(9), stockRevision: 2 }, key),
+    ).rejects.toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSE', statusCode: 422 });
+    await expect(
+      executeRaw(
+        port(),
+        { ...principal, session: { ...session, permissions: [] } },
+        request(9),
+        key,
+      ),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(
+      (
+        await owner.query(
+          'SELECT count(*)::int AS n FROM catalog.distributor_products WHERE distributor_id=$1 AND product_id=$2',
+          [d1, product(9)],
+        )
+      ).rows[0].n,
+    ).toBe(1);
+    expect(
+      (
+        await owner.query(
+          "SELECT count(*)::int AS n FROM platform.audit_log WHERE entity_id=$1 AND action='catalog_offer_published'",
+          [first.offerId],
+        )
+      ).rows[0].n,
+    ).toBe(1);
+    const subjectRows = await withTenant(
+      app,
+      { subjectType: 'staff', distributorId: d1, isPlatform: false },
+      async ({ client }) => {
+        await client.query("SELECT set_config('app.subject_id','other-staff',true)");
+        return (
+          await client.query(
+            'SELECT key FROM platform.idempotency_keys WHERE scope=$1 AND key=$2',
+            [`CATPUB:${d1}`, key],
+          )
+        ).rows;
+      },
+    );
+    expect(subjectRows).toEqual([]);
+    const tenantRows = await withTenant(
+      app,
+      { subjectType: 'staff', distributorId: d2, isPlatform: false },
+      async ({ client }) => {
+        await client.query("SELECT set_config('app.subject_id',$1,true)", [claims.sub]);
+        return (
+          await client.query(
+            'SELECT key FROM platform.idempotency_keys WHERE scope=$1 AND key=$2',
+            [`CATPUB:${d1}`, key],
+          )
+        ).rows;
+      },
+    );
+    expect(tenantRows).toEqual([]);
+  });
+  it('serializes concurrent requests using the same key and returns the same offer', async () => {
+    const key = 'concurrent-publication-key-0010';
+    const [first, second] = await Promise.all([
+      executeRaw(port(), principal, request(10), key),
+      executeRaw(port(), principal, request(10), key),
+    ]);
+    expect(second).toEqual(first);
+    expect(
+      (
+        await owner.query(
+          'SELECT count(*)::int AS n FROM catalog.distributor_products WHERE distributor_id=$1 AND product_id=$2',
+          [d1, product(10)],
+        )
+      ).rows[0].n,
+    ).toBe(1);
+    expect(
+      (
+        await owner.query('SELECT count(*)::int AS n FROM platform.audit_log WHERE entity_id=$1', [
+          first.offerId,
+        ])
+      ).rows[0].n,
+    ).toBe(1);
+  });
+  it('rolls back the replay reservation with a failed audit, allowing the same key to succeed', async () => {
+    const key = 'rollback-publication-key-0011';
+    await owner.query('REVOKE INSERT ON platform.audit_log FROM vproject_app');
+    try {
+      await expect(executeRaw(port(), principal, request(11), key)).rejects.toMatchObject({
+        code: '42501',
+      });
+    } finally {
+      await owner.query('GRANT INSERT ON platform.audit_log TO vproject_app');
+    }
+    expect(
+      (
+        await owner.query('SELECT key FROM platform.idempotency_keys WHERE scope=$1 AND key=$2', [
+          `CATPUB:${d1}`,
+          key,
+        ])
+      ).rows,
+    ).toEqual([]);
+    expect(
+      (
+        await owner.query('SELECT id FROM catalog.distributor_products WHERE product_id=$1', [
+          product(11),
+        ])
+      ).rows,
+    ).toEqual([]);
+    expect((await executeRaw(port(), principal, request(11), key)).status).toBe('published');
+  });
+  it('fails closed if a committed replay row is incomplete or malformed', async () => {
+    const key = 'incomplete-publication-key-0012';
+    const body = request(12);
+    const { createHash } = await import('node:crypto');
+    const hash = createHash('sha256').update(JSON.stringify(body)).digest('hex');
+    await owner.query(
+      'INSERT INTO platform.idempotency_keys (scope,subject_id,key,request_hash,created_at) VALUES ($1,$2,$3,$4,now())',
+      [`CATPUB:${d1}`, claims.sub, key, hash],
+    );
+    await expect(executeRaw(port(), principal, body, key)).rejects.toMatchObject({
+      code: 'IDEMPOTENCY_IN_PROGRESS',
+      statusCode: 409,
+    });
+    await owner.query(
+      "UPDATE platform.idempotency_keys SET status_code=200, response='{}'::jsonb WHERE scope=$1 AND subject_id=$2 AND key=$3",
+      [`CATPUB:${d1}`, claims.sub, key],
+    );
+    await expect(executeRaw(port(), principal, body, key)).rejects.toMatchObject({
+      code: 'INTERNAL',
+      statusCode: 500,
+    });
+    expect(
+      (
+        await owner.query('SELECT id FROM catalog.distributor_products WHERE product_id=$1', [
+          product(12),
+        ])
+      ).rows,
+    ).toEqual([]);
   });
 });

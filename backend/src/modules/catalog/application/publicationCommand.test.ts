@@ -3,10 +3,21 @@ import type { AccessClaims } from '../../../platform/auth/jwt.js';
 import type { SessionSnapshot } from '../../../platform/auth/sessionAuthority.js';
 import { PUBLICATION_PERMISSION } from './publicationAccess.js';
 import {
-  executePublicationCommand,
+  executePublicationCommand as executeRaw,
   type LockedPublication,
   type PublicationTransactionPort,
 } from './publicationCommand.js';
+
+let keyNumber = 0;
+function executePublicationCommand(
+  ...args: [
+    Parameters<typeof executeRaw>[0],
+    Parameters<typeof executeRaw>[1],
+    Parameters<typeof executeRaw>[2],
+  ]
+) {
+  return executeRaw(...args, `unit-publication-key-${++keyNumber}`);
+}
 
 const d = '02000000-0000-4000-8000-000000000001';
 const p = '03000000-0000-4000-8000-000000000001';
@@ -64,9 +75,14 @@ const publish = {
   stockRevision: 1,
   offerRevision: null,
 };
-type Data = { locked: LockedPublication; price: number | null; audits: string[] };
+type Data = {
+  locked: LockedPublication;
+  price: number | null;
+  audits: string[];
+  replays: Record<string, { requestHash: string; statusCode: number | null; response: unknown }>;
+};
 function fake(initial: LockedPublication) {
-  let data: Data = { locked: structuredClone(initial), price: null, audits: [] };
+  let data: Data = { locked: structuredClone(initial), price: null, audits: [], replays: {} };
   let failAudit = false;
   let transactions = 0;
   const port: PublicationTransactionPort = {
@@ -74,6 +90,20 @@ function fake(initial: LockedPublication) {
       transactions += 1;
       const next = structuredClone(data);
       const result = await fn({
+        reserveReplay: async ({ actorId, distributorId, key, requestHash }) => {
+          const lookup = `${actorId}:${distributorId}:${key}`;
+          const record = next.replays[lookup];
+          if (record) return { kind: 'existing', ...record };
+          next.replays[lookup] = { requestHash, statusCode: null, response: null };
+          return { kind: 'new' };
+        },
+        completeReplay: async ({ actorId, distributorId, key, requestHash, response }) => {
+          next.replays[`${actorId}:${distributorId}:${key}`] = {
+            requestHash,
+            statusCode: 200,
+            response,
+          };
+        },
         loadForUpdate: async () => next.locked,
         create: async ({ distributorId, productId, offerId, candidate }) => {
           next.locked.offers = [{ id: offerId, distributorId, productId, published: true }];
@@ -219,6 +249,29 @@ describe('unmounted publication command with a fake transactional port', () => {
     await expect(executePublicationCommand(f.port, principal, publish)).rejects.toThrow(
       'audit unavailable',
     );
-    expect(f.read()).toEqual({ locked: empty(), price: null, audits: [] });
+    expect(f.read()).toEqual({ locked: empty(), price: null, audits: [], replays: {} });
+  });
+  it('replays the same successful key, rejects changed body and rechecks authorization', async () => {
+    const f = fake(empty());
+    const key = 'same-publication-key-0001';
+    const first = await executeRaw(f.port, principal, publish, key);
+    f.editDraft();
+    expect(await executeRaw(f.port, principal, publish, key)).toEqual(first);
+    await expect(
+      executeRaw(f.port, principal, { ...publish, productRevision: 2 }, key),
+    ).rejects.toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSE', statusCode: 422 });
+    await expect(
+      executeRaw(f.port, { ...principal, session: { ...session, permissions: [] } }, publish, key),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(f.read().audits).toEqual(['publish']);
+  });
+  it('rolls back a reservation when audit fails so the same key can be retried', async () => {
+    const f = fake(empty());
+    const key = 'failed-publication-key-0001';
+    f.setFailAudit(true);
+    await expect(executeRaw(f.port, principal, publish, key)).rejects.toThrow('audit unavailable');
+    expect(f.read().replays).toEqual({});
+    f.setFailAudit(false);
+    expect((await executeRaw(f.port, principal, publish, key)).status).toBe('published');
   });
 });

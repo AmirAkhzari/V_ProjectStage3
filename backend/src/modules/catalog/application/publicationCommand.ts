@@ -1,8 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AccessClaims } from '../../../platform/auth/jwt.js';
 import type { SessionSnapshot } from '../../../platform/auth/sessionAuthority.js';
 import { AppError } from '../../../platform/http/errors.js';
+import { readIdempotencyKey } from '../../../platform/http/idempotency.js';
 import { planPublication, type OfferState } from '../domain/publicationPlan.js';
 import { authorizePublicationScope } from './publicationAccess.js';
 import { buildPublicationSnapshot, type SnapshotResult } from './publicationSnapshot.js';
@@ -45,6 +46,23 @@ export type LockedPublication = { offers: Offer[]; managed: Managed | null; snap
  * and roll back on any exception. The interface alone cannot enforce those properties.
  */
 export interface PublicationTransaction {
+  /** Reservation, mutation, audit and completion must share this transaction. */
+  reserveReplay(input: {
+    actorId: string;
+    distributorId: string;
+    key: string;
+    requestHash: string;
+  }): Promise<
+    | { kind: 'new' }
+    | { kind: 'existing'; requestHash: string; statusCode: number | null; response: unknown }
+  >;
+  completeReplay(input: {
+    actorId: string;
+    distributorId: string;
+    key: string;
+    requestHash: string;
+    response: { offerId: string; status: 'published' | 'unpublished' };
+  }): Promise<void>;
   loadForUpdate(distributorId: string, productId: string): Promise<LockedPublication>;
   create(input: {
     distributorId: string;
@@ -131,8 +149,8 @@ function conflict(): never {
 }
 
 /**
- * Unmounted orchestration only; no production transaction adapter, fresh-session
- * guard, permission provisioning, idempotency store or HTTP route exists yet.
+ * Unmounted orchestration only; no production-ready database permissions, fresh-session
+ * guard, permission provisioning, production replay policy or HTTP route exists yet.
  * `claims` and `session` MUST be obtained from verified auth and a fresh authority.
  */
 export async function executePublicationCommand(
@@ -143,11 +161,14 @@ export async function executePublicationCommand(
     scopeHeader: string | string[] | undefined;
   },
   body: unknown,
+  idempotencyKey: string,
 ): Promise<{ offerId: string; status: 'published' | 'unpublished' }> {
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success)
     throw new AppError('VALIDATION_FAILED', 400, 'Request could not be processed');
   const request = parsed.data;
+  const key = readIdempotencyKey(idempotencyKey);
+  const requestHash = createHash('sha256').update(JSON.stringify(request)).digest('hex');
   const distributorId = authorizePublicationScope(
     principal.claims,
     principal.session,
@@ -155,90 +176,125 @@ export async function executePublicationCommand(
     request.distributorId,
   );
   return port.transaction(distributorId, async (tx) => {
-    const locked = await tx.loadForUpdate(distributorId, request.productId);
-    const state = readOfferState(locked, distributorId, request.productId);
-    if (state.kind === 'legacy_conflict') conflict();
-    let plan;
-    let candidate: Candidate | undefined;
-    if (request.action === 'publish') {
-      const identity = snapshotIdentity.safeParse(locked.snapshot);
-      if (
-        !identity.success ||
-        identity.data.distributorId !== distributorId ||
-        identity.data.product.id !== request.productId
-      )
-        conflict();
-      const snapshot = buildPublicationSnapshot(locked.snapshot);
-      if (!snapshot.ok) conflict();
-      candidate = snapshot.candidate;
-      plan = planPublication(state, {
-        action: 'publish',
-        expectedDrafts: {
-          productRevision: request.productRevision,
-          stockRevision: request.stockRevision,
-        },
-        currentDrafts: {
-          productRevision: snapshot.productRevision,
-          stockRevision: snapshot.stockRevision,
-        },
-        productActive: true,
-        categoryMapping: 'matched',
-        expectedOfferVersion: request.offerRevision,
-      });
-    } else {
-      plan = planPublication(state, {
-        action: 'unpublish',
-        expectedOfferVersion: request.offerRevision,
-      });
+    const replay = await tx.reserveReplay({
+      actorId: principal.claims.sub,
+      distributorId,
+      key,
+      requestHash,
+    });
+    if (replay.kind === 'existing') {
+      if (replay.requestHash !== requestHash)
+        throw new AppError(
+          'IDEMPOTENCY_KEY_REUSE',
+          422,
+          'Idempotency key was reused with a different body',
+        );
+      if (replay.statusCode === null)
+        throw new AppError('IDEMPOTENCY_IN_PROGRESS', 409, 'Request with this key is in progress');
+      const saved = z
+        .object({ offerId: id, status: z.enum(['published', 'unpublished']) })
+        .strict()
+        .safeParse(replay.response);
+      if (replay.statusCode !== 200 || !saved.success)
+        throw new AppError('INTERNAL', 500, 'Invalid stored publication result');
+      return saved.data;
     }
-    if (plan.kind === 'blocked') conflict();
-    if (plan.kind === 'already_unpublished')
-      return { offerId: plan.offerId, status: 'unpublished' };
-    if (plan.kind === 'create') {
-      if (!candidate) conflict();
-      const offerId = randomUUID();
-      await tx.create({ distributorId, productId: request.productId, offerId, candidate });
-      await tx.audit({
-        actorId: principal.claims.sub,
-        distributorId,
-        productId: request.productId,
-        offerId,
-        action: 'publish',
-      });
-      return { offerId, status: 'published' };
-    }
-    if (plan.kind === 'update') {
-      if (!candidate || request.action !== 'publish' || request.offerRevision === null) conflict();
-      await tx.update({
+    const run = async (): Promise<{ offerId: string; status: 'published' | 'unpublished' }> => {
+      const locked = await tx.loadForUpdate(distributorId, request.productId);
+      const state = readOfferState(locked, distributorId, request.productId);
+      if (state.kind === 'legacy_conflict') conflict();
+      let plan;
+      let candidate: Candidate | undefined;
+      if (request.action === 'publish') {
+        const identity = snapshotIdentity.safeParse(locked.snapshot);
+        if (
+          !identity.success ||
+          identity.data.distributorId !== distributorId ||
+          identity.data.product.id !== request.productId
+        )
+          conflict();
+        const snapshot = buildPublicationSnapshot(locked.snapshot);
+        if (!snapshot.ok) conflict();
+        candidate = snapshot.candidate;
+        plan = planPublication(state, {
+          action: 'publish',
+          expectedDrafts: {
+            productRevision: request.productRevision,
+            stockRevision: request.stockRevision,
+          },
+          currentDrafts: {
+            productRevision: snapshot.productRevision,
+            stockRevision: snapshot.stockRevision,
+          },
+          productActive: true,
+          categoryMapping: 'matched',
+          expectedOfferVersion: request.offerRevision,
+        });
+      } else {
+        plan = planPublication(state, {
+          action: 'unpublish',
+          expectedOfferVersion: request.offerRevision,
+        });
+      }
+      if (plan.kind === 'blocked') conflict();
+      if (plan.kind === 'already_unpublished')
+        return { offerId: plan.offerId, status: 'unpublished' };
+      if (plan.kind === 'create') {
+        if (!candidate) conflict();
+        const offerId = randomUUID();
+        await tx.create({ distributorId, productId: request.productId, offerId, candidate });
+        await tx.audit({
+          actorId: principal.claims.sub,
+          distributorId,
+          productId: request.productId,
+          offerId,
+          action: 'publish',
+        });
+        return { offerId, status: 'published' };
+      }
+      if (plan.kind === 'update') {
+        if (!candidate || request.action !== 'publish' || request.offerRevision === null)
+          conflict();
+        await tx.update({
+          distributorId,
+          productId: request.productId,
+          offerId: plan.offerId,
+          expectedRevision: request.offerRevision,
+          candidate,
+        });
+        await tx.audit({
+          actorId: principal.claims.sub,
+          distributorId,
+          productId: request.productId,
+          offerId: plan.offerId,
+          action: 'publish',
+        });
+        return { offerId: plan.offerId, status: 'published' };
+      }
+      if (request.action !== 'unpublish') conflict();
+      await tx.unpublish({
         distributorId,
         productId: request.productId,
         offerId: plan.offerId,
         expectedRevision: request.offerRevision,
-        candidate,
       });
       await tx.audit({
         actorId: principal.claims.sub,
         distributorId,
         productId: request.productId,
         offerId: plan.offerId,
-        action: 'publish',
+        action: 'unpublish',
       });
-      return { offerId: plan.offerId, status: 'published' };
-    }
-    if (request.action !== 'unpublish') conflict();
-    await tx.unpublish({
-      distributorId,
-      productId: request.productId,
-      offerId: plan.offerId,
-      expectedRevision: request.offerRevision,
-    });
-    await tx.audit({
+      return { offerId: plan.offerId, status: 'unpublished' };
+    };
+    const response = await run();
+    await tx.completeReplay({
       actorId: principal.claims.sub,
       distributorId,
-      productId: request.productId,
-      offerId: plan.offerId,
-      action: 'unpublish',
+      key,
+      requestHash,
+      response,
     });
-    return { offerId: plan.offerId, status: 'unpublished' };
+    return response;
   });
 }
