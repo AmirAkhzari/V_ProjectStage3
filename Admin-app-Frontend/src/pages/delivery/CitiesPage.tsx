@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import HttpCitiesPage from "./HttpCitiesPage";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -34,6 +35,10 @@ type Values = z.input<typeof schema>;
 type Parsed = z.output<typeof schema>;
 
 export default function CitiesPage() {
+  return import.meta.env.VITE_API_MODE === "http" ? <HttpCitiesPage /> : <DemoCitiesPage />;
+}
+
+function DemoCitiesPage() {
   const { data: cities, isLoading } = useCities();
   const { data: distributors } = useAllDistributors();
   const { data: retailers } = useRetailers();

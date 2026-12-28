@@ -168,7 +168,7 @@ describe('A6 schema, constants, single-owner price, and boundary lint', () => {
       { filePath: join(root, 'src/http/appConfig.routes.ts') },
     );
     expect(eventsRes?.messages.some((m) => m.ruleId === 'boundaries/dependencies')).toBe(true);
-  });
+  }, 30_000); // ESLint's first type-aware lint can be slow alongside container integration tests.
 });
 
 describe('A6 GET /v1/app/config HTTP unit behavior', () => {

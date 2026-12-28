@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { IconChevronRight, IconSearch, IconX } from "@/components/icons";
 import { SEARCH_CATEGORIES, TRENDING } from "@/data/catalog";
 import { api } from "@/services/client";
+import { shouldUseHttpApi } from "@/services/http";
 import { goBack } from "@/lib/navigation";
 import { toFaNum } from "@/lib/format";
 import { getDistributor } from "@/lib/distributors";
@@ -24,10 +25,11 @@ export default function SearchPage() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Product[]>([]);
   const [loading, setLoading] = useState(false);
+  const [searchError, setSearchError] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    void loadCatalog(distributorId);
+    void loadCatalog(distributorId).catch(() => {});
   }, [distributorId, loadCatalog]);
 
   const stockCategories = useMemo(
@@ -52,18 +54,25 @@ export default function SearchPage() {
   }, []);
 
   useEffect(() => {
-    const t = setTimeout(async () => {
-      if (!query.trim()) {
-        setResults([]);
-        setLoading(false);
-        return;
-      }
-      setLoading(true);
-      const found = await api.searchProducts(query, distributorId);
-      setResults(found);
+    let active = true;
+    setSearchError(false);
+    setResults([]);
+    if (!query.trim()) {
       setLoading(false);
+      return () => { active = false; };
+    }
+    setLoading(true);
+    const t = setTimeout(async () => {
+      try {
+        const found = await api.searchProducts(query, distributorId);
+        if (active) setResults(found);
+      } catch {
+        if (active) setSearchError(true);
+      } finally {
+        if (active) setLoading(false);
+      }
     }, 120);
-    return () => clearTimeout(t);
+    return () => { active = false; clearTimeout(t); };
   }, [query, distributorId]);
 
   return (
@@ -104,6 +113,11 @@ export default function SearchPage() {
       {query.trim() ? (
         <div className="flex-1 overflow-y-auto">
           <div className="max-w-[1200px] mx-auto p-4 sm:px-8">
+            {shouldUseHttpApi() && (
+              <p className="text-[12px] text-text-secondary mb-3">
+                جستجو در حداکثر ۱۰۰۰ کالای کاتالوگ این شرکت انجام می‌شود.
+              </p>
+            )}
             {loading && (
               <div className="space-y-3">
                 <Skeleton className="h-20 rounded-[16px]" />
@@ -111,7 +125,12 @@ export default function SearchPage() {
                 <Skeleton className="h-20 rounded-[16px]" />
               </div>
             )}
-            {!loading && results.length === 0 && (
+            {!loading && searchError && (
+              <p role="alert" className="text-center text-[13px] text-text-secondary py-8">
+                دریافت نتایج جستجو امکان‌پذیر نیست. لطفاً دوباره تلاش کنید.
+              </p>
+            )}
+            {!loading && !searchError && results.length === 0 && (
               <EmptyState
                 icon={<IlluSearch />}
                 title="در این شرکت پیدا نشد"

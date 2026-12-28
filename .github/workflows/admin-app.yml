@@ -2,6 +2,11 @@ name: admin-app
 
 on:
   pull_request:
+  push:
+    branches: [main]
+    paths:
+      - 'Admin-app-Frontend/**'
+      - '.github/workflows/admin-app.yml'
 
 permissions:
   contents: read

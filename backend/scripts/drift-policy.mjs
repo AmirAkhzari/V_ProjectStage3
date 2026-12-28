@@ -27,6 +27,9 @@ export const ALLOWED_TABLES = new Set([
   'identity.pending_session_denies',
   'identity.otp_challenges',
   'tenancy.distributors',
+  'tenancy.cities',
+  'tenancy.distributor_cities',
+  'tenancy.distributor_delivery_drafts',
   'customers.shopkeepers',
   // A9/A10: the shop's own address book.
   'customers.addresses',
@@ -44,6 +47,12 @@ export const ALLOWED_TABLES = new Set([
   // A19 (PR-A): catalog categories and published distributor product offers.
   'catalog.categories',
   'catalog.distributor_products',
+  // Inert identity registry; no runtime grants or publication route.
+  'catalog.managed_offers',
+  // B11/B13: scoped master catalog; never published directly to clients.
+  'catalog.products',
+  // B21/B22: isolated, unpublished stock preparation.
+  'catalog.stock_drafts',
   // A37 (PR-A): shopkeeper wallet balance cache and append-only ledger.
   'payment.wallet_accounts',
   'payment.wallet_ledger',

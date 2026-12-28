@@ -58,6 +58,22 @@ jobs:
         run: pnpm db:check
       - name: Test (unit + Testcontainers)
         run: pnpm vitest run --project unit --project integration --reporter=default --reporter=json --outputFile.json=test-results/unit-integration.json
+      - name: Report failed tests in check annotations
+        if: failure()
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          try {
+            const report = JSON.parse(readFileSync('test-results/unit-integration.json', 'utf8'));
+            const escape = (s) => String(s).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+            for (const suite of report.testResults ?? []) {
+              if (suite.status !== 'failed') continue;
+              const failures = (suite.assertionResults ?? []).filter((test) => test.status === 'failed');
+              if (failures.length === 0) console.log(`::error::${escape(`${suite.name}: ${suite.message || 'suite failed'}`.slice(0, 6000))}`);
+              for (const test of failures) console.log(`::error::${escape(`${test.fullName}: ${(test.failureMessages ?? []).join('\n')}`.slice(0, 6000))}`);
+            }
+          } catch (error) { console.log(`::warning::Could not read test report: ${error.message}`); }
+          NODE
       - name: Skip guard (no unexpected skipped or todo tests)
         run: node scripts/check-test-skips.mjs test-results/unit-integration.json
       - name: Upload test results

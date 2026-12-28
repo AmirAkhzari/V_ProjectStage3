@@ -28,7 +28,8 @@ import type { Product } from "@/types";
 export default function ProductsPage() {
   const navigate = useNavigate();
   const canManage = useCan("products.manage");
-  const { data: products, isLoading } = useProducts();
+  const httpMode = import.meta.env.VITE_API_MODE === "http";
+  const { data: products, isLoading, isError } = useProducts();
   const { data: stock } = useStock();
   const setActive = useSetProductActive();
   const remove = useDeleteProduct();
@@ -116,6 +117,7 @@ export default function ProductsPage() {
         header: "پخش‌های فعال",
         accessorFn: (p) => availability.get(p.id) ?? 0,
         cell: ({ getValue }) => {
+          if (httpMode) return <span>—</span>;
           const n = getValue<number>();
           return <Badge variant={n ? "neutral" : "muted"}>{n ? `${toFaNum(n)} شرکت` : "بدون موجودی"}</Badge>;
         },
@@ -127,7 +129,7 @@ export default function ProductsPage() {
         cell: ({ row }) => (
           <Switch
             checked={row.original.active}
-            disabled={!canManage}
+            disabled={!canManage || httpMode}
             onCheckedChange={(v) => setActive.mutate({ id: row.original.id, active: v })}
             onClick={(e) => e.stopPropagation()}
             aria-label="فعال"
@@ -148,12 +150,12 @@ export default function ProductsPage() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
               <DropdownMenuItem onSelect={() => navigate(paths.product(row.original.id))}>
-                {canManage ? "ویرایش" : "مشاهده"}
+                {canManage && !httpMode ? "ویرایش" : "مشاهده"}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => navigate(`${paths.stock}?product=${row.original.id}`)}>
                 موجودی در پخش‌ها
               </DropdownMenuItem>
-              {canManage ? (
+              {canManage && !httpMode ? (
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem destructive onSelect={() => setDeleting(row.original)}>
@@ -166,14 +168,18 @@ export default function ProductsPage() {
         ),
       },
     ],
-    [availability, canManage, navigate, setActive],
+    [availability, canManage, httpMode, navigate, setActive],
   );
 
   return (
     <>
       <PageHeader
         title="محصولات"
-        description={`${toFaNum(products?.length ?? 0)} کالا در کاتالوگ مشترک همه شرکت‌های پخش`}
+        description={
+          httpMode
+            ? "کاتالوگ مدیریتی؛ ثبت محصول به معنی انتشار برای مشتریان نیست."
+            : `${toFaNum(products?.length ?? 0)} کالا در کاتالوگ مشترک همه شرکت‌های پخش`
+        }
         actions={
           canManage ? (
             <Button asChild>
@@ -184,6 +190,11 @@ export default function ProductsPage() {
           ) : null
         }
       />
+      {isError && (
+        <p role="alert" className="mb-4 text-sm text-destructive">
+          خطا در دریافت محصولات؛ دوباره تلاش کنید.
+        </p>
+      )}
       <DataTable
         columns={columns}
         data={rows}

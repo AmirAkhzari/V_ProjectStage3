@@ -23,6 +23,7 @@ export default function DistributorsPage() {
   const { data: orders } = useOrders();
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
+  const creationAvailable = import.meta.env.VITE_API_MODE !== "http";
 
   const gmv = useMemo(() => {
     const m = new Map<string, { gmv: number; orders: number }>();
@@ -80,7 +81,7 @@ export default function DistributorsPage() {
           getValue<string>() === "active" ? (
             <Badge variant="neutral">فعال</Badge>
           ) : (
-            <Badge variant="muted">ظرفیت پر</Badge>
+            <Badge variant="muted">{creationAvailable ? "ظرفیت پر" : "غیرفعال"}</Badge>
           ),
       },
       {
@@ -127,24 +128,36 @@ export default function DistributorsPage() {
         cell: ({ getValue }) => <Price value={getValue<number>()} />,
       },
     ],
-    [gmv],
+    [gmv, creationAvailable],
   );
 
   return (
     <>
       <PageHeader
         title="شرکت‌های پخش"
-        description={`${toFaNum(distributors?.length ?? 0)} شرکت پخش فعال در پلتفرم`}
+        description={`${toFaNum(distributors?.length ?? 0)} شرکت پخش`}
         actions={
           canManage ? (
-            <Button onClick={() => setCreating(true)}>
-              <Plus /> شرکت پخش جدید
-            </Button>
+            <div className="flex flex-col items-end gap-1">
+              <Button disabled={!creationAvailable} onClick={() => setCreating(true)}>
+                <Plus /> شرکت پخش جدید
+              </Button>
+              {!creationAvailable && <p className="text-xs text-label-secondary">ایجاد شرکت پخش هنوز در دسترس نیست.</p>}
+            </div>
           ) : null
         }
       />
       <DataTable
-        columns={columns}
+        columns={
+          creationAvailable
+            ? columns
+            : columns.filter(
+                (c) =>
+                  !["cities", "priceMultiplier", "deliveryFee", "deliveryMins", "rating"].includes(
+                    String("id" in c ? c.id : "accessorKey" in c ? c.accessorKey : ""),
+                  ),
+              )
+        }
         data={rows}
         loading={isLoading}
         onRowClick={(d) => navigate(paths.distributor(d.id))}

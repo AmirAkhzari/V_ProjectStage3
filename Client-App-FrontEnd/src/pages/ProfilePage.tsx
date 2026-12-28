@@ -126,7 +126,6 @@ export default function ProfilePage() {
             </button>
           </div>
         </div>
-
         {mockMode && (
           <div className="uber-card-soft p-5 text-right flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
@@ -195,7 +194,7 @@ export default function ProfilePage() {
             <div className="font-bold text-[16px] mb-3">تاریخچه کیف پول</div>
             {walletTx.slice(0, 3).map((tx) => (
               <div key={tx.id} className="flex justify-between py-2.5 border-t border-border text-[13px]">
-                <span className="font-bold">+{toFaNum(tx.amount)} تومان</span>
+                <span className="font-bold">{tx.amount > 0 ? "+" : ""}{toFaNum(tx.amount)} تومان</span>
                 <span className="text-text-secondary">{tx.createdAt}</span>
               </div>
             ))}

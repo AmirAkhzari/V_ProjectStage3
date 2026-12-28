@@ -40,7 +40,7 @@ describe('eslint restricted syntax (N-1)', () => {
     expect(messages.every((message) => message.message.includes('DATABASE_URL_IDENTITY'))).toBe(
       true,
     );
-  });
+  }, 30_000); // Allow cold type-aware ESLint initialization under concurrent CI load.
 
   it('rejects SET LOCAL app.is_platform in a string literal', async () => {
     const messages = await restrictedMessages(
