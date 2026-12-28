@@ -5,7 +5,6 @@ import VisitorLogo from "@/components/ui/VisitorLogo";
 import { ContainerTextFlip, VISITOR_TAGLINE_WORDS } from "@/components/ui/container-text-flip";
 import Button from "@/components/ui/Button";
 import { IconMapPin, IconPhone } from "@/components/icons";
-import { IlluOrders } from "@/components/illustrations";
 import { isValidIranMobile, normalizePhone } from "@/lib/phone";
 import { api } from "@/services/client";
 import { useAppStore } from "@/store/useAppStore";
@@ -217,16 +216,22 @@ export default function LoginPage() {
 
               {/* Right/End: 4:3 Editorial Illustration Card */}
               <div className="lg:col-span-6">
-                <div className="aspect-[4/3] rounded-[16px] bg-fill p-6 sm:p-10 flex flex-col items-center justify-center text-center">
-                  <div className="scale-125 mb-6">
-                    <IlluOrders />
+                <div className="rounded-[16px] bg-fill overflow-hidden border border-border/60">
+                  <div className="aspect-[4/3] w-full overflow-hidden">
+                    <img
+                      src="/images/banners/login-hero.jpg"
+                      alt="تحویل عمده فروشگاهی ویزیتور"
+                      className="w-full h-full object-cover"
+                    />
                   </div>
-                  <div className="uber-display-sm text-[20px] text-text-primary">
-                    تأمین سریع قفسه‌های فروشگاه
+                  <div className="p-5 text-center">
+                    <div className="uber-display-sm text-[20px] text-text-primary">
+                      تأمین سریع قفسه‌های فروشگاه
+                    </div>
+                    <p className="text-[14px] text-text-secondary mt-1.5">
+                      انتخاب شرکت پخش، مقایسه قیمت کارتن و تحویل درب مغازه در بازه زمانی دلخواه
+                    </p>
                   </div>
-                  <p className="text-[14px] text-text-secondary mt-2 max-w-sm">
-                    انتخاب شرکت پخش، مقایسه قیمت کارتن و تحویل درب مغازه در بازه زمانی دلخواه
-                  </p>
                 </div>
               </div>
             </div>

@@ -209,23 +209,34 @@ export default function HomePage() {
           {/* Uber Alternating White / Soft / Black Promo Cards */}
           <section className="mb-8" aria-label="بنرهای تبلیغاتی">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {banners.map((banner, index) => (
-                <article
-                  key={banner.id}
-                  className={`rounded-[16px] p-6 flex flex-col justify-between ${
-                    index % 2 === 0
-                      ? "bg-[#000000] text-white"
-                      : "uber-card-soft"
-                  }`}
-                >
-                  <div>
-                    <h2 className="uber-display-md text-[24px] leading-8">{banner.title}</h2>
-                  </div>
-                  <p className={`text-[14px] mt-3 leading-5 ${index % 2 === 0 ? "text-[#afafaf]" : "text-text-secondary"}`}>
-                    {banner.subtitle}
-                  </p>
-                </article>
-              ))}
+              {banners.map((banner, index) => {
+                const img = banner.imageUrl ?? HOME_BANNERS[index % HOME_BANNERS.length]?.imageUrl;
+                const isDark = index % 2 === 0;
+                return (
+                  <article
+                    key={banner.id}
+                    className={`rounded-[16px] overflow-hidden flex flex-col justify-between ${
+                      isDark ? "bg-[#000000] text-white" : "uber-card-soft"
+                    }`}
+                  >
+                    {img ? (
+                      <div className="aspect-[16/9] w-full overflow-hidden">
+                        <img
+                          src={img}
+                          alt={banner.title}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    ) : null}
+                    <div className="p-5 flex-1 flex flex-col justify-between">
+                      <h2 className="uber-display-md text-[22px] leading-7">{banner.title}</h2>
+                      <p className={`text-[13px] mt-2 leading-5 ${isDark ? "text-[#afafaf]" : "text-text-secondary"}`}>
+                        {banner.subtitle}
+                      </p>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           </section>
 

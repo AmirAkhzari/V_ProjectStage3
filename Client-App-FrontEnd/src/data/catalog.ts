@@ -13,9 +13,9 @@ export const DISTRIBUTORS: Distributor[] = [
 ];
 
 export const HOME_BANNERS: HomeBanner[] = [
-  { id: "b1", title: "ویژه خرید اول!", subtitle: "تخفیف روی اولین سفارش عمده از شرکت پخش شهر شما" },
-  { id: "b2", title: "ارسال رایگان", subtitle: "برای سفارش بالای حداقل از پخش‌های منتخب" },
-  { id: "b3", title: "تخفیف تا ۴۰٪", subtitle: "کالاهایی که همه شرکت‌های پخش با تخفیف دارند" },
+  { id: "b1", title: "ویژه خرید اول!", subtitle: "تخفیف روی اولین سفارش عمده از شرکت پخش شهر شما", imageUrl: "/images/banners/offer-first.jpg" },
+  { id: "b2", title: "ارسال رایگان", subtitle: "برای سفارش بالای حداقل از پخش‌های منتخب", imageUrl: "/images/banners/offer-shipping.jpg" },
+  { id: "b3", title: "تخفیف تا ۴۰٪", subtitle: "کالاهایی که همه شرکت‌های پخش با تخفیف دارند", imageUrl: "/images/banners/offer-deals.jpg" },
 ];
 
 export const HOME_CATEGORIES = [

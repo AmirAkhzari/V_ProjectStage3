@@ -358,8 +358,18 @@ export default function DistributorStorePage() {
       {/* Main Scrollable Storefront */}
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto pb-16" dir="rtl">
         {/* Just Eat-inspired Storefront Hero Banner */}
-        <section className="bg-[#000000] text-white">
-          <div className="max-w-[1200px] mx-auto px-4 md:px-8 pt-6 pb-8">
+        <section className="relative bg-[#000000] text-white overflow-hidden">
+          <img
+            src="/images/banners/distributor-cover.jpg"
+            alt=""
+            aria-hidden
+            className="absolute inset-0 w-full h-full object-cover opacity-35"
+          />
+          <div
+            aria-hidden
+            className="absolute inset-0 bg-gradient-to-t from-black via-black/75 to-black/50"
+          />
+          <div className="relative z-10 max-w-[1200px] mx-auto px-4 md:px-8 pt-6 pb-8">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
               <div className="flex items-start gap-4">
                 <div
@@ -558,10 +568,17 @@ export default function DistributorStorePage() {
                     ref={(el) => { sectionRefs.current["پیشنهادهای ویژه"] = el; }}
                     className="scroll-mt-24"
                   >
-                    <div className="uber-card-dark px-5 py-3.5 mb-4 flex items-center justify-between">
-                      <div>
-                        <h2 className="uber-display-sm text-[18px]">ویژه خرید اول و تخفیف‌ها</h2>
-                        <p className="text-[12px] text-[#afafaf]">کالاهای تخفیف‌دار امروز این شرکت پخش</p>
+                    <div className="uber-card-dark px-5 py-3.5 mb-4 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src="/images/banners/offer-deals.jpg"
+                          alt="تخفیف‌های ویژه"
+                          className="size-12 rounded-[10px] object-cover shrink-0 border border-white/15"
+                        />
+                        <div className="min-w-0">
+                          <h2 className="uber-display-sm text-[18px] truncate">ویژه خرید اول و تخفیف‌ها</h2>
+                          <p className="text-[12px] text-[#afafaf] truncate">کالاهای تخفیف‌دار امروز این شرکت پخش</p>
+                        </div>
                       </div>
                       <div
                         className="flex items-center gap-1.5 text-[13px] font-medium tabular-nums"
