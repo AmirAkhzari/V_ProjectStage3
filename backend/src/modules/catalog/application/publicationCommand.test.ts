@@ -274,4 +274,19 @@ describe('unmounted publication command with a fake transactional port', () => {
     f.setFailAudit(false);
     expect((await executeRaw(f.port, principal, publish, key)).status).toBe('published');
   });
+  it('replays the original result, not a claim that the offer remains currently published', async () => {
+    const f = fake(empty());
+    const key = 'previous-publication-key-0001';
+    const first = await executeRaw(f.port, principal, publish, key);
+    await executeRaw(
+      f.port,
+      principal,
+      { action: 'unpublish', distributorId: d, productId: p, offerRevision: 1 },
+      'unpublish-publication-key-001',
+    );
+    expect(f.read().locked.offers[0]?.published).toBe(false);
+    expect(await executeRaw(f.port, principal, publish, key)).toEqual(first);
+    expect(f.read().locked.offers[0]?.published).toBe(false);
+    expect(f.read().audits).toEqual(['publish', 'unpublish']);
+  });
 });
