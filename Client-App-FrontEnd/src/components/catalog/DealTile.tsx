@@ -41,7 +41,7 @@ export default function DealTile({
             type="button"
             disabled={disabled}
             onClick={onAdd}
-            className="absolute bottom-2 left-2 z-10 min-w-10 h-10 px-2.5 rounded-[999px] bg-ink text-inverse flex items-center justify-center text-[13px] font-medium hover:bg-[#282828] disabled:bg-fill disabled:text-label-tertiary transition-colors"
+            className="absolute bottom-2 left-2 z-10 min-w-10 h-10 px-2.5 rounded-[999px] bg-[#3b82f6] text-white flex items-center justify-center text-[13px] font-medium hover:bg-[#2563eb] disabled:bg-fill disabled:text-label-tertiary transition-colors"
             aria-label={
               browse
                 ? `مشاهده ${product.name} در ${seller ?? "شرکت پخش"}`

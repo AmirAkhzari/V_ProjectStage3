@@ -9,7 +9,7 @@ export default function TextField({ className = "", tone = "soft", ...props }: P
   return (
     <input
       {...props}
-      className={`w-full min-h-[48px] rounded-[8px] border-2 border-transparent ${bg} px-4 py-3 text-[16px] font-normal text-text-primary outline-none placeholder:text-label-tertiary focus:border-ink transition-colors ${className}`}
+      className={`w-full min-h-[48px] rounded-[8px] border-2 border-transparent ${bg} px-4 py-3 text-[16px] font-normal text-text-primary outline-none placeholder:text-label-tertiary focus:border-[#3b82f6] transition-colors ${className}`}
     />
   );
 }

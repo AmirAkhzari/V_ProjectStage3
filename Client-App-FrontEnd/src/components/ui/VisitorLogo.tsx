@@ -6,7 +6,7 @@ export default function VisitorLogo({
   tone?: "dark" | "light";
 }) {
   const textTone =
-    tone === "dark" ? "text-white" : tone === "light" ? "text-black" : "text-text-primary";
+    tone === "dark" ? "text-white" : tone === "light" ? "text-[#1e40af]" : "text-[#1e40af] dark:text-white";
 
   return (
     <div className="inline-flex items-center">

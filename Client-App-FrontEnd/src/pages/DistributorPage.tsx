@@ -156,11 +156,7 @@ export default function DistributorPage() {
                 <button
                   type="button"
                   onClick={() => navigate(locked ? "/subscription" : `/distributors/${d.id}`)}
-                  className={`relative z-20 w-full min-h-11 px-5 rounded-[999px] text-[14px] font-medium transition-colors ${
-                    active && !locked
-                      ? "bg-white text-black hover:bg-[#e2e2e2]"
-                      : "bg-ink text-inverse hover:bg-[#282828]"
-                  }`}
+                  className="relative z-20 w-full min-h-11 px-5 rounded-[999px] text-[14px] font-medium transition-colors bg-[#3b82f6] text-white hover:bg-[#2563eb]"
                 >
                   {locked ? "فعال‌سازی اشتراک حرفه‌ای" : full ? "مشاهده کالاها" : "ورود به فروشگاه"}
                 </button>

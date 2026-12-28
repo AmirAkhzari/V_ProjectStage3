@@ -19,7 +19,7 @@ export default function QtyControl({
         type="button"
         onClick={onAdd}
         className={cn(
-          "w-full rounded-[999px] bg-fill text-ink font-medium flex items-center justify-center gap-1.5 min-h-[44px] px-4 hover:bg-[#e2e2e2] transition-colors",
+          "w-full rounded-[999px] bg-fill text-ink font-medium flex items-center justify-center gap-1.5 min-h-[44px] px-4 hover:bg-fill-secondary transition-colors",
           compact ? "text-[13px]" : "text-[15px]",
         )}
       >
@@ -28,11 +28,11 @@ export default function QtyControl({
     );
   }
   return (
-    <div className="w-full min-h-[44px] rounded-[999px] bg-ink text-inverse flex items-center justify-between p-1">
+    <div className="w-full min-h-[44px] rounded-[999px] bg-[#3b82f6] text-white flex items-center justify-between p-1">
       <button
         type="button"
         onClick={onAdd}
-        className="size-9 rounded-[999px] bg-inverse/15 flex items-center justify-center hover:bg-inverse/25"
+        className="size-9 rounded-[999px] bg-white/20 flex items-center justify-center hover:bg-white/30"
         aria-label="افزایش کارتن"
       >
         <IconPlus size={14} />
@@ -41,7 +41,7 @@ export default function QtyControl({
       <button
         type="button"
         onClick={onSub}
-        className="size-9 rounded-[999px] bg-inverse/15 flex items-center justify-center hover:bg-inverse/25"
+        className="size-9 rounded-[999px] bg-white/20 flex items-center justify-center hover:bg-white/30"
         aria-label="کاهش کارتن"
       >
         <IconMinus />

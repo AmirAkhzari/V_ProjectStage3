@@ -24,7 +24,7 @@ export default function TabBar() {
           {({ isActive }) => (
             <span
               className={`flex flex-col items-center justify-center min-h-11 py-1 mx-0.5 rounded-[999px] transition-colors gap-0.5 ${
-                isActive ? "bg-ink text-inverse" : "text-text-secondary"
+                isActive ? "bg-[#1e40af] text-white" : "text-text-secondary"
               }`}
             >
               <span className="relative">
@@ -32,7 +32,7 @@ export default function TabBar() {
                 {badge && qty > 0 && (
                   <span
                     className={`absolute -top-1.5 -left-2 min-w-4 h-4 px-1 rounded-[999px] text-[10px] font-bold flex items-center justify-center ${
-                      isActive ? "bg-inverse text-ink" : "bg-ink text-inverse"
+                      isActive ? "bg-[#172554] text-white" : "bg-[#3b82f6] text-white"
                     }`}
                   >
                     {toFaNum(qty)}

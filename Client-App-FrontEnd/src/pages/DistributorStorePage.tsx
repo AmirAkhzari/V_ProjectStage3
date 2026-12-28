@@ -357,8 +357,8 @@ export default function DistributorStorePage() {
 
       {/* Main Scrollable Storefront */}
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto pb-16" dir="rtl">
-        {/* Just Eat-inspired Storefront Hero Banner */}
-        <section className="relative bg-[#000000] text-white overflow-hidden">
+        {/* Just Eat-inspired Storefront Hero Banner (Midnight Navy) */}
+        <section className="relative bg-[#172554] text-white overflow-hidden">
           <img
             src="/images/banners/distributor-cover.jpg"
             alt=""
@@ -367,16 +367,16 @@ export default function DistributorStorePage() {
           />
           <div
             aria-hidden
-            className="absolute inset-0 bg-gradient-to-t from-black via-black/75 to-black/50"
+            className="absolute inset-0 bg-gradient-to-t from-[#172554] via-[#172554]/80 to-[#172554]/55"
           />
           <div className="relative z-10 max-w-[1200px] mx-auto px-4 md:px-8 pt-6 pb-8">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
               <div className="flex items-start gap-4">
                 <div
-                  className={`size-18 sm:size-20 rounded-[16px] text-[13px] font-bold flex items-center justify-center text-center whitespace-pre-line shrink-0 border border-white/15 ${
+                  className={`size-18 sm:size-20 rounded-[16px] text-[13px] font-bold flex items-center justify-center text-center whitespace-pre-line shrink-0 border border-white/20 ${
                     distributor.logoTone === "accent"
-                      ? "bg-white text-black"
-                      : "bg-[#282828] text-white"
+                      ? "bg-white text-[#1e40af]"
+                      : "bg-[#1e40af] text-white"
                   }`}
                 >
                   {distributor.logoText}
@@ -384,23 +384,23 @@ export default function DistributorStorePage() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2 mb-2">
                     {distributor.pro && (
-                      <span className="rounded-[999px] bg-white text-black text-[11px] font-bold px-2.5 py-0.5">
+                      <span className="rounded-[999px] bg-[#3b82f6] text-white text-[11px] font-bold px-2.5 py-0.5">
                         Pro
                       </span>
                     )}
                     {(distributor.isPrimary || distributor.id === primaryDistributorId) && (
-                      <span className="rounded-[999px] bg-[#282828] text-white text-[11px] font-medium px-3 py-0.5">
+                      <span className="rounded-[999px] bg-[#1e40af] text-white text-[11px] font-medium px-3 py-0.5">
                         شرکت پخش اصلی
                       </span>
                     )}
                     {selected && (
-                      <span className="rounded-[999px] border border-white/30 text-white text-[11px] font-medium px-3 py-0.5">
+                      <span className="rounded-[999px] border border-white/35 text-white text-[11px] font-medium px-3 py-0.5">
                         انتخاب فعلی
                       </span>
                     )}
                     <span
                       className={`rounded-[999px] text-[11px] font-medium px-3 py-0.5 ${
-                        full ? "bg-error/20 text-[#fca5a5]" : "bg-[#282828] text-[#e2e2e2]"
+                        full ? "bg-error/25 text-[#fca5a5]" : "bg-white/15 text-[#dbeafe]"
                       }`}
                     >
                       {full ? "ظرفیت امروز تکمیل" : "آماده پذیرش سفارش"}
@@ -447,8 +447,8 @@ export default function DistributorStorePage() {
                 onClick={() => setActiveTab("menu")}
                 className={`px-5 py-2 rounded-[999px] text-[14px] font-medium transition-colors ${
                   activeTab === "menu"
-                    ? "bg-white text-black"
-                    : "bg-[#282828] text-white hover:bg-[#383838]"
+                    ? "bg-[#3b82f6] text-white"
+                    : "bg-white/10 text-white hover:bg-white/20"
                 }`}
               >
                 لیست کالاها ({toFaNum(catalog.length)})
@@ -458,8 +458,8 @@ export default function DistributorStorePage() {
                 onClick={() => setActiveTab("info")}
                 className={`px-5 py-2 rounded-[999px] text-[14px] font-medium transition-colors ${
                   activeTab === "info"
-                    ? "bg-white text-black"
-                    : "bg-[#282828] text-white hover:bg-[#383838]"
+                    ? "bg-[#3b82f6] text-white"
+                    : "bg-white/10 text-white hover:bg-white/20"
                 }`}
               >
                 پروفایل و شرایط شرکت
@@ -549,8 +549,8 @@ export default function DistributorStorePage() {
                       onClick={() => scrollToCategory(cat)}
                       className={`shrink-0 px-4 py-1.5 rounded-[999px] text-[13px] font-medium transition-colors whitespace-nowrap ${
                         activeCategory === cat
-                          ? "bg-ink text-inverse"
-                          : "bg-fill text-text-primary hover:bg-[#e2e2e2]"
+                          ? "bg-[#1e40af] text-white"
+                          : "bg-fill text-text-primary hover:bg-[#dbeafe]"
                       }`}
                     >
                       {cat}
@@ -693,7 +693,7 @@ export default function DistributorStorePage() {
                             <strong className="text-text-primary">{toFaNum(remaining)} تومان</strong> تا حداقل سفارش مانده
                           </div>
                           <div className="h-1.5 rounded-[999px] bg-card overflow-hidden">
-                            <div className="h-full bg-ink transition-all" style={{ width: `${progress}%` }} />
+                            <div className="h-full bg-[#3b82f6] transition-all" style={{ width: `${progress}%` }} />
                           </div>
                         </div>
                       )}
@@ -720,7 +720,7 @@ export default function DistributorStorePage() {
                               <button
                                 type="button"
                                 onClick={() => inc(item.id)}
-                                className="size-7 rounded-[999px] bg-ink text-inverse flex items-center justify-center text-xs"
+                                className="size-7 rounded-[999px] bg-[#3b82f6] text-white flex items-center justify-center text-xs hover:bg-[#2563eb]"
                                 aria-label="افزایش"
                               >
                                 <IconPlus size={12} />
@@ -752,7 +752,7 @@ export default function DistributorStorePage() {
                       <button
                         type="button"
                         onClick={() => navigate(minMet ? "/checkout" : "/cart")}
-                        className="w-full min-h-[48px] rounded-[999px] bg-ink text-inverse font-medium text-[15px] hover:bg-[#282828] transition-colors"
+                        className="w-full min-h-[48px] rounded-[999px] bg-[#3b82f6] text-white font-medium text-[15px] hover:bg-[#2563eb] transition-colors"
                       >
                         {minMet ? "ادامه و تسویه حساب" : "مشاهده سبد خرید"}
                       </button>
@@ -848,7 +848,7 @@ function MenuItemCard({
           type="button"
           disabled={disabled}
           onClick={onAdd}
-          className="absolute bottom-1.5 left-1.5 z-10 min-w-9 h-9 px-2 rounded-[999px] bg-ink text-inverse flex items-center justify-center text-[12px] font-bold hover:bg-[#282828] disabled:bg-fill disabled:text-label-tertiary transition-colors"
+          className="absolute bottom-1.5 left-1.5 z-10 min-w-9 h-9 px-2 rounded-[999px] bg-[#3b82f6] text-white flex items-center justify-center text-[12px] font-bold hover:bg-[#2563eb] disabled:bg-fill disabled:text-label-tertiary transition-colors"
           aria-label={oos ? "ناموجود" : `افزودن یک کارتن ${product.name}`}
         >
           {count ? toFaNum(count) : <IconPlus size={15} />}
@@ -860,7 +860,7 @@ function MenuItemCard({
 
 function TimeBox({ value }: { value: number }) {
   return (
-    <span className="min-w-[28px] h-7 px-1.5 rounded-[999px] bg-white text-black flex items-center justify-center">
+    <span className="min-w-[28px] h-7 px-1.5 rounded-[999px] bg-[#3b82f6] text-white flex items-center justify-center">
       {toFaDigits(String(value).padStart(2, "0"))}
     </span>
   );

@@ -55,7 +55,7 @@ export default function ProfilePage() {
           <div className="uber-card-soft p-6 flex flex-col justify-between">
             <div className="flex justify-between items-center mb-5">
               <div className="flex items-center gap-3.5">
-                <div className="size-13 rounded-[999px] bg-ink text-inverse font-bold text-[18px] flex items-center justify-center shrink-0">
+                <div className="size-13 rounded-[999px] bg-[#1e40af] text-white font-bold text-[18px] flex items-center justify-center shrink-0">
                   {user?.name?.[0] ?? "و"}
                 </div>
                 <div>
@@ -116,11 +116,7 @@ export default function ProfilePage() {
             <button
               type="button"
               onClick={() => navigate("/subscription")}
-              className={`w-full mt-5 min-h-[48px] rounded-[999px] font-medium text-[15px] transition-colors ${
-                plan === "pro"
-                  ? "bg-white text-black hover:bg-[#e2e2e2]"
-                  : "bg-ink text-inverse hover:bg-[#282828]"
-              }`}
+              className="w-full mt-5 min-h-[48px] rounded-[999px] font-medium text-[15px] transition-colors bg-[#3b82f6] text-white hover:bg-[#2563eb]"
             >
               {plan === "pro" ? "تمدید اشتراک حرفه‌ای" : "ارتقا به اشتراک حرفه‌ای"}
             </button>
@@ -174,7 +170,7 @@ export default function ProfilePage() {
             <button
               type="button"
               onClick={() => navigate("/wallet")}
-              className="px-5 py-2.5 rounded-[999px] bg-ink text-inverse text-[13px] font-medium"
+              className="px-5 py-2.5 rounded-[999px] bg-[#3b82f6] hover:bg-[#2563eb] text-white text-[13px] font-medium"
             >
               افزایش اعتبار
             </button>

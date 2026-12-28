@@ -104,11 +104,11 @@ export default function SubscriptionPurchase() {
         <article className="uber-card-dark p-6 sm:p-8 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-2 mb-5">
-              <span className="rounded-[999px] bg-white text-black text-[12px] font-medium px-3 py-1">
+              <span className="rounded-[999px] bg-[#3b82f6] text-white text-[12px] font-medium px-3 py-1">
                 پیشنهاد ویژه · Pro
               </span>
               {active && (
-                <span className="rounded-[999px] bg-[#282828] text-white text-[12px] font-medium px-3 py-1">
+                <span className="rounded-[999px] bg-[#1e40af] text-white text-[12px] font-medium px-3 py-1">
                   فعال {expiryLabel ? `تا ${expiryLabel}` : ""}
                 </span>
               )}
@@ -116,9 +116,9 @@ export default function SubscriptionPurchase() {
             <h2 className="uber-display-md text-[24px] text-white mb-2">طرح حرفه‌ای</h2>
             <div className="uber-display-xl text-[36px] text-white mb-4">
               {toFaNum(price)}{" "}
-              <span className="text-[15px] font-normal text-[#afafaf]">تومان / ماه</span>
+              <span className="text-[15px] font-normal text-[#bfdbfe]">تومان / ماه</span>
             </div>
-            <p className="text-[15px] text-[#afafaf] leading-6 mb-6">
+            <p className="text-[15px] text-[#bfdbfe] leading-6 mb-6">
               بازار کامل شرکت‌های پخش شهر، مقایسه لحظه‌ای قیمت کارتن‌ها و آزادی کامل در انتخاب تأمین‌کننده.
             </p>
             <div className="text-white mb-8">
@@ -132,7 +132,7 @@ export default function SubscriptionPurchase() {
               type="button"
               disabled={busy}
               onClick={buy}
-              className="w-full min-h-[48px] px-6 py-3 rounded-[999px] bg-white text-black font-medium text-[16px] hover:bg-[#e2e2e2] disabled:opacity-50 transition-colors"
+              className="w-full min-h-[48px] px-6 py-3 rounded-[999px] bg-[#3b82f6] text-white font-medium text-[16px] hover:bg-[#2563eb] disabled:opacity-50 transition-colors"
             >
               {active ? "تمدید اشتراک حرفه‌ای" : "شروع اشتراک حرفه‌ای"}
             </button>
