@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { IconSearch, IconX } from "@/components/icons";
+import { IconChevronRight, IconSearch, IconX } from "@/components/icons";
 import { SEARCH_CATEGORIES, TRENDING } from "@/data/catalog";
 import { api } from "@/services/client";
 import { goBack } from "@/lib/navigation";
@@ -30,14 +30,27 @@ export default function SearchPage() {
     void loadCatalog(distributorId);
   }, [distributorId, loadCatalog]);
 
-  const stockCategories = useMemo(() => new Set(catalogs[distributorId]?.categories ?? []), [catalogs, distributorId]);
-  const fallbackImages = useMemo(() => Object.fromEntries(SEARCH_CATEGORIES.map((cat) => [cat.label, cat.img])), []);
-  const categories = (config?.categories.filter((cat) => cat.showInSearch).map((cat) => ({
-    label: cat.name,
-    img: cat.imageUrl || fallbackImages[cat.name] || SEARCH_CATEGORIES[0].img,
-  })) ?? SEARCH_CATEGORIES).filter((cat) => stockCategories.has(cat.label));
+  const stockCategories = useMemo(
+    () => new Set(catalogs[distributorId]?.categories ?? []),
+    [catalogs, distributorId],
+  );
+  const fallbackImages = useMemo(
+    () => Object.fromEntries(SEARCH_CATEGORIES.map((cat) => [cat.label, cat.img])),
+    [],
+  );
+  const categories = (
+    config?.categories
+      .filter((cat) => cat.showInSearch)
+      .map((cat) => ({
+        label: cat.name,
+        img: cat.imageUrl || fallbackImages[cat.name] || SEARCH_CATEGORIES[0].img,
+      })) ?? SEARCH_CATEGORIES
+  ).filter((cat) => stockCategories.has(cat.label));
 
-  useEffect(() => { inputRef.current?.focus(); }, []);
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+
   useEffect(() => {
     const t = setTimeout(async () => {
       if (!query.trim()) {
@@ -55,65 +68,119 @@ export default function SearchPage() {
 
   return (
     <div className="flex-1 flex flex-col bg-page min-h-0">
-      <div className="p-3 flex items-center gap-2.5 border-b border-border bg-card">
-        <button type="button" onClick={() => goBack(navigate)} className="size-11 rounded-[10px] bg-fill text-accent font-bold" aria-label="بازگشت">‹</button>
-        <div className="flex-1 flex items-center gap-2 bg-surface-gray rounded-xl px-3 min-h-11">
-          <IconSearch />
-          <input ref={inputRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`جستجو در ${distributor?.name ?? "شرکت انتخاب‌شده"}`} className="flex-1 bg-transparent outline-none min-h-11" />
-          {query && <button type="button" onClick={() => setQuery("")} className="size-11" aria-label="پاک کردن"><IconX size={16} /></button>}
+      <div className="border-b border-border/70 bg-card">
+        <div className="max-w-[1200px] mx-auto p-3 sm:px-8 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => goBack(navigate)}
+            className="size-11 rounded-[999px] bg-fill hover:bg-[#e2e2e2] flex items-center justify-center text-text-primary shrink-0"
+            aria-label="بازگشت"
+          >
+            <IconChevronRight size={18} />
+          </button>
+          <div className="flex-1 flex items-center gap-2.5 bg-fill rounded-[8px] border-2 border-transparent focus-within:border-ink px-4 min-h-12">
+            <IconSearch size={18} />
+            <input
+              ref={inputRef}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={`جستجو در ${distributor?.name ?? "شرکت انتخاب‌شده"}`}
+              className="flex-1 bg-transparent outline-none min-h-11 text-[16px]"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="size-9 rounded-[999px] hover:bg-[#e2e2e2] flex items-center justify-center"
+                aria-label="پاک کردن"
+              >
+                <IconX size={16} />
+              </button>
+            )}
+          </div>
         </div>
       </div>
+
       {query.trim() ? (
         <div className="flex-1 overflow-y-auto">
-          {loading && (
-            <div className="p-4 space-y-3">
-              <Skeleton className="h-16" />
-              <Skeleton className="h-16" />
-              <Skeleton className="h-16" />
-            </div>
-          )}
-          {!loading && results.length === 0 && (
-            <EmptyState
-              icon={<IlluSearch />}
-              title="در این شرکت پیدا نشد"
-              body={`${distributor?.name ?? "شرکت انتخاب‌شده"} این کالا را موجود ندارد.`}
-            />
-          )}
-          {!loading && results.map((p) => (
-            <button key={p.id} type="button" onClick={() => navigate(`/distributors/${distributorId}?q=${encodeURIComponent(p.name)}`)} className="w-full flex items-center gap-3 px-5 py-3 border-b border-border bg-card">
-              <div className="flex-1 text-right">
-                <div className="font-bold text-[13px]">{p.name}</div>
-                <div className="text-[11px] text-text-secondary">{p.brand} · {p.sku} · {toFaNum(p.unitsPerCarton)} عدد / کارتن</div>
-                <div className="font-extrabold text-accent text-[13px]">{toFaNum(p.price)} تومان / کارتن</div>
+          <div className="max-w-[1200px] mx-auto p-4 sm:px-8">
+            {loading && (
+              <div className="space-y-3">
+                <Skeleton className="h-20 rounded-[16px]" />
+                <Skeleton className="h-20 rounded-[16px]" />
+                <Skeleton className="h-20 rounded-[16px]" />
               </div>
-              <ProductImage src={p.img} alt={p.name} className="w-[60px] h-[60px] rounded-[10px]" />
-            </button>
-          ))}
+            )}
+            {!loading && results.length === 0 && (
+              <EmptyState
+                icon={<IlluSearch />}
+                title="در این شرکت پیدا نشد"
+                body={`${distributor?.name ?? "شرکت انتخاب‌شده"} این کالا را موجود ندارد.`}
+              />
+            )}
+            {!loading && results.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {results.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => navigate(`/distributors/${distributorId}?q=${encodeURIComponent(p.name)}`)}
+                    className="w-full flex items-center gap-3.5 p-3.5 rounded-[16px] border border-border/70 bg-card hover:uber-elev-1 transition-shadow text-right"
+                  >
+                    <ProductImage src={p.img} alt={p.name} className="w-[64px] h-[64px] rounded-[12px] bg-surface-gray p-1 shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <div className="font-medium text-[14px] truncate">{p.name}</div>
+                      <div className="text-[12px] text-text-secondary mt-0.5">
+                        {p.brand} · <span className="font-mono">{p.sku}</span> · {toFaNum(p.unitsPerCarton)} عدد / کارتن
+                      </div>
+                      <div className="font-bold text-text-primary text-[14px] mt-1">
+                        {toFaNum(p.price)} <span className="text-[11px] font-normal text-text-secondary">تومان / کارتن</span>
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto p-5">
-          <p className="text-[12px] text-text-secondary mb-4">نتایج فقط از موجودی {distributor?.name ?? "شرکت انتخاب‌شده"} است.</p>
-          <h2 className="font-extrabold mb-3">جستجوهای پرطرفدار</h2>
-          <div className="flex flex-wrap gap-2 justify-end mb-6">
-            {TRENDING.map((t) => (
-              <button key={t} type="button" onClick={() => setQuery(t)} className="min-h-11 px-3.5 rounded-full border border-border bg-card text-[13px] font-semibold">{t}</button>
-            ))}
-          </div>
-          <h2 className="font-extrabold mb-3">دسته‌بندی‌های این شرکت</h2>
-          {categories.length === 0 ? (
-            <p className="text-[13px] text-text-secondary">برای این شرکت دسته‌بندی موجود نیست.</p>
-          ) : (
-            <div className="grid grid-cols-3 gap-2.5">
-              {categories.map((cat) => (
-                <button key={cat.label} type="button" onClick={() => navigate(`/category/${encodeURIComponent(cat.label)}`)} className="rounded-2xl">
-                  <span className="block bg-card border border-border rounded-2xl overflow-hidden">
-                    <span className="text-[11px] font-bold p-2 block">{cat.label}</span>
-                    <img src={cat.img} alt={cat.label} className="aspect-square w-full object-cover" />
-                  </span>
+        <div className="flex-1 overflow-y-auto">
+          <div className="max-w-[1200px] mx-auto p-5 sm:px-8">
+            <p className="text-[13px] text-text-secondary mb-5">
+              نتایج فقط از موجودی {distributor?.name ?? "شرکت انتخاب‌شده"} نمایش داده می‌شود.
+            </p>
+            <h2 className="uber-display-sm text-[20px] mb-3">جستجوهای پرطرفدار</h2>
+            <div className="flex flex-wrap gap-2 mb-8">
+              {TRENDING.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setQuery(t)}
+                  className="min-h-10 px-4 py-2 rounded-[999px] bg-fill text-ink hover:bg-ink hover:text-inverse text-[14px] font-medium transition-colors"
+                >
+                  {t}
                 </button>
               ))}
             </div>
-          )}
+            <h2 className="uber-display-sm text-[20px] mb-3">دسته‌بندی‌های این شرکت</h2>
+            {categories.length === 0 ? (
+              <p className="text-[13px] text-text-secondary">برای این شرکت دسته‌بندی موجود نیست.</p>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
+                {categories.map((cat) => (
+                  <button
+                    key={cat.label}
+                    type="button"
+                    onClick={() => navigate(`/category/${encodeURIComponent(cat.label)}`)}
+                    className="rounded-[16px] bg-card border border-border/70 hover:uber-elev-1 overflow-hidden text-right transition-shadow"
+                  >
+                    <span className="text-[14px] font-medium p-3 block">{cat.label}</span>
+                    <img src={cat.img} alt={cat.label} className="aspect-square w-full object-cover bg-surface-gray" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

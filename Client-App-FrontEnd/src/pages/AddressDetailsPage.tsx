@@ -37,7 +37,9 @@ export default function AddressDetailsPage() {
     setError("");
     try {
       await saveAddress({
-        title: title || (tag === "store" ? "فروشگاه اصلی" : tag === "warehouse" ? "انبار" : branchName || "شعبه"),
+        title:
+          title ||
+          (tag === "store" ? "فروشگاه اصلی" : tag === "warehouse" ? "انبار" : branchName || "شعبه"),
         fullAddress: fullAddr,
         plaque,
         unit,
@@ -52,7 +54,11 @@ export default function AddressDetailsPage() {
       navigate("/addresses", { replace: true });
     } catch (err) {
       const network = err instanceof Error && /failed to fetch|network/i.test(err.message);
-      setError(network ? "ارتباط با سرور برقرار نشد. دوباره تلاش کنید." : "ثبت آدرس انجام نشد. دوباره تلاش کنید.");
+      setError(
+        network
+          ? "ارتباط با سرور برقرار نشد. دوباره تلاش کنید."
+          : "ثبت آدرس انجام نشد. دوباره تلاش کنید.",
+      );
     } finally {
       setSaving(false);
     }
@@ -65,49 +71,87 @@ export default function AddressDetailsPage() {
   ];
 
   return (
-    <div className="relative flex-1 min-h-0 overflow-y-auto bg-surface-gray">
+    <div className="relative flex-1 min-h-0 overflow-y-auto bg-page" dir="rtl">
       {saving && <BrandedWaitScreen overlay />}
       <BackHeader title="جزئیات آدرس" />
-      <div className="h-44 relative bg-page">
+      <div className="h-48 relative bg-fill">
         {draft && (
           <PinMap lat={draft.lat} lng={draft.lng} zoom={16} interactive={false}>
             <PickupPin compact />
           </PinMap>
         )}
-        <button type="button" onClick={() => navigate("/addresses/map")} className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-accent text-inverse text-[13px] font-semibold px-4 min-h-11 rounded-full shadow-[0_8px_20px_rgb(0_0_0/0.18)]">
+        <button
+          type="button"
+          onClick={() => navigate("/addresses/map")}
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-card text-text-primary text-[13px] font-medium px-5 min-h-10 rounded-[999px] uber-elev-3"
+        >
           ویرایش موقعیت مکانی
         </button>
       </div>
-      <div className="p-4 pb-8">
-        <div className="bg-card rounded-2xl border border-border p-4 mb-3">
-          <label className="text-[13px] font-semibold">آدرس کامل <span className="text-error">*</span></label>
-          <textarea value={fullAddr} onChange={(e) => setFullAddr(e.target.value)} className="w-full mt-2 min-h-[72px] rounded-xl border border-secondary/50 bg-neutral p-3 outline-none focus:border-accent" />
-          <div className="flex gap-2.5 mt-3">
+
+      <div className="max-w-xl mx-auto p-4 md:py-8 pb-10 space-y-4">
+        <div className="uber-card-content border border-border/70 p-5">
+          <label className="text-[14px] font-medium block mb-2">
+            آدرس کامل <span className="text-error">*</span>
+          </label>
+          <textarea
+            value={fullAddr}
+            onChange={(e) => setFullAddr(e.target.value)}
+            className="w-full min-h-[76px] rounded-[8px] border-2 border-transparent focus:border-ink bg-fill p-3.5 text-[15px] outline-none"
+          />
+          <div className="flex gap-3 mt-3">
             <div className="flex-1">
-              <label className="text-[13px] font-semibold">واحد</label>
-              <TextField className="mt-1.5" value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="واحد" />
+              <label className="text-[14px] font-medium block mb-1.5">واحد</label>
+              <TextField value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="واحد" />
             </div>
             <div className="flex-1">
-              <label className="text-[13px] font-semibold">پلاک <span className="text-error">*</span></label>
-              <TextField className="mt-1.5" value={plaque} onChange={(e) => setPlaque(e.target.value)} placeholder="پلاک" />
+              <label className="text-[14px] font-medium block mb-1.5">
+                پلاک <span className="text-error">*</span>
+              </label>
+              <TextField value={plaque} onChange={(e) => setPlaque(e.target.value)} placeholder="پلاک" />
             </div>
           </div>
-          <label className="text-[13px] font-semibold mt-3 block">عنوان آدرس</label>
-          <TextField className="mt-1.5" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="عنوان دلخواه شما (اختیاری)" />
+          <label className="text-[14px] font-medium mt-3.5 block mb-1.5">عنوان آدرس</label>
+          <TextField
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="عنوان دلخواه شما (اختیاری)"
+          />
         </div>
-        <div className="bg-card rounded-2xl border border-border p-4 mb-5">
-          <div className="text-[13px] text-text-secondary mb-2.5">نوع آدرس</div>
+
+        <div className="uber-card-content border border-border/70 p-5">
+          <div className="text-[13px] text-text-secondary mb-3">نوع آدرس</div>
           <div className="flex gap-2">
             {tags.map((t) => (
-              <button key={t.key} type="button" onClick={() => setTag(t.key)} className={`flex-1 h-[52px] rounded-xl border-2 text-[12px] ${tag === t.key ? "border-accent bg-brand-tint text-accent" : "border-border bg-neutral text-secondary"}`}>
-                <span className="flex flex-col items-center gap-1"><IconStore color={tag === t.key ? "currentColor" : "#8E8E93"} />{t.label}</span>
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setTag(t.key)}
+                className={`flex-1 min-h-12 px-2 rounded-[999px] text-[13px] font-medium transition-colors flex items-center justify-center gap-1.5 ${
+                  tag === t.key
+                    ? "bg-ink text-inverse"
+                    : "bg-fill text-text-primary hover:bg-[#e2e2e2]"
+                }`}
+              >
+                <IconStore color="currentColor" />
+                <span>{t.label}</span>
               </button>
             ))}
           </div>
-          {tag === "branch" && <TextField className="mt-3" value={branchName} onChange={(e) => setBranchName(e.target.value)} placeholder="نام شعبه را وارد کنید" />}
+          {tag === "branch" && (
+            <TextField
+              className="mt-3"
+              value={branchName}
+              onChange={(e) => setBranchName(e.target.value)}
+              placeholder="نام شعبه را وارد کنید"
+            />
+          )}
         </div>
-        {error && <p className="text-error text-sm mb-3">{error}</p>}
-        <Button type="button" loading={saving} onClick={save}>ثبت آدرس</Button>
+
+        {error && <p className="text-error text-sm">{error}</p>}
+        <Button variant="large-rounded" type="button" loading={saving} onClick={save}>
+          ثبت آدرس
+        </Button>
       </div>
     </div>
   );

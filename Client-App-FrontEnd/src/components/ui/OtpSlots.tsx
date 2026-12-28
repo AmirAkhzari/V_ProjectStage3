@@ -11,7 +11,14 @@ type OtpSlotsProps = {
   loading?: boolean;
 };
 
-export default function OtpSlots({ digits, refs, onDigit, onBackspace, error, loading }: OtpSlotsProps) {
+export default function OtpSlots({
+  digits,
+  refs,
+  onDigit,
+  onBackspace,
+  error,
+  loading,
+}: OtpSlotsProps) {
   const [focused, setFocused] = useState(0);
 
   return (
@@ -28,7 +35,7 @@ export default function OtpSlots({ digits, refs, onDigit, onBackspace, error, lo
         return (
           <label
             key={index}
-            className="relative block h-[70px] min-w-0 flex-1 cursor-text"
+            className="relative block h-[64px] min-w-0 flex-1 cursor-text"
             onPointerDown={() => {
               if (!loading) refs.current[index]?.focus();
             }}
@@ -54,15 +61,18 @@ export default function OtpSlots({ digits, refs, onDigit, onBackspace, error, lo
                   onBackspace(index);
                 }
               }}
-              className="absolute inset-0 z-10 size-full cursor-text bg-transparent text-center text-[26px] font-extrabold text-transparent caret-transparent outline-none disabled:cursor-wait"
+              className="absolute inset-0 z-10 size-full cursor-text bg-transparent text-center text-[24px] font-bold text-transparent caret-transparent outline-none disabled:cursor-wait"
             />
             {filled ? (
-              <span className="otp-digit pointer-events-none absolute inset-0 flex items-center justify-center text-[26px] font-extrabold text-accent">
+              <span className="otp-digit pointer-events-none absolute inset-0 flex items-center justify-center rounded-[8px] border-2 border-ink bg-card text-[24px] font-bold text-text-primary">
                 {toFaDigits(digit)}
               </span>
             ) : (
               <span
-                className="otp-skel pointer-events-none absolute inset-0 rounded-[18px] bg-gray-5"
+                className={cn(
+                  "otp-skel pointer-events-none absolute inset-0 rounded-[8px] border-2 bg-card",
+                  active ? "border-ink" : "border-transparent",
+                )}
                 style={{ animationDelay: `${index * 140}ms` }}
                 data-active={active ? "true" : "false"}
                 aria-hidden

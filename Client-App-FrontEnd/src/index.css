@@ -7,27 +7,6 @@
 
 @font-face {
   font-family: 'IRANSansXFaNum';
-  src: url('/fonts/IRANSansXFaNum-Thin.ttf') format('truetype');
-  font-weight: 100;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'IRANSansXFaNum';
-  src: url('/fonts/IRANSansXFaNum-UltraLight.ttf') format('truetype');
-  font-weight: 200;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'IRANSansXFaNum';
-  src: url('/fonts/IRANSansXFaNum-Light.ttf') format('truetype');
-  font-weight: 300;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'IRANSansXFaNum';
   src: url('/fonts/IRANSansXFaNum-Regular.ttf') format('truetype');
   font-weight: 400;
   font-style: normal;
@@ -61,138 +40,154 @@
   font-style: normal;
   font-display: swap;
 }
-@font-face {
-  font-family: 'IRANSansXFaNum';
-  src: url('/fonts/IRANSansXFaNum-Black.ttf') format('truetype');
-  font-weight: 900;
-  font-style: normal;
-  font-display: swap;
-}
 
 :root {
-  --ios-black: #000000;
-  --ios-white: #FFFFFF;
-  --ios-gray: #8E8E93;
-  --ios-gray-2: #AEAEB2;
-  --ios-gray-3: #C7C7CC;
-  --ios-gray-4: #D1D1D6;
-  --ios-gray-5: #E5E5EA;
-  --ios-gray-6: #F2F2F7;
-  --ios-bg-primary: #FFFFFF;
-  --ios-bg-secondary: #F2F2F7;
-  --ios-bg-tertiary: #FFFFFF;
-  --ios-bg-grouped: #F2F2F7;
-  --ios-bg-grouped-secondary: #FFFFFF;
-  --ios-bg-grouped-tertiary: #F2F2F7;
-  --ios-label-primary: #000000;
-  --ios-label-secondary: rgb(60 60 67 / 0.6);
-  --ios-label-tertiary: rgb(60 60 67 / 0.3);
-  --ios-label-quaternary: rgb(60 60 67 / 0.18);
-  --ios-fill-primary: rgb(118 118 128 / 0.12);
-  --ios-fill-secondary: rgb(118 118 128 / 0.16);
-  --ios-fill-tertiary: rgb(118 118 128 / 0.12);
-  --ios-fill-quaternary: rgb(118 118 128 / 0.08);
-  --ios-separator: #C6C6C8;
-  --ios-separator-nonopaque: rgb(0 0 0 / 0.12);
-  --ios-red: #FF3B30;
+  /* Uber Design Language Tokens */
+  --uber-primary: #000000;
+  --uber-on-primary: #ffffff;
+  --uber-ink: #000000;
+  --uber-body: #5e5e5e;
+  --uber-mute: #afafaf;
+  --uber-hairline-mid: #4b4b4b;
+  --uber-canvas: #ffffff;
+  --uber-canvas-soft: #efefef;
+  --uber-canvas-softer: #f3f3f3;
+  --uber-surface-pressed: #e2e2e2;
+  --uber-link: #0000ee;
+  --uber-on-dark: #ffffff;
+  --uber-black-elevated: #282828;
 
-  --palette-cream: var(--ios-white);
-  --palette-gray: var(--ios-gray);
-  --palette-ink: var(--ios-black);
-  --palette-neutral: var(--ios-bg-grouped);
-  --palette-secondary: var(--ios-label-secondary);
-  --palette-accent: var(--ios-label-primary);
-  --palette-card: var(--ios-bg-grouped-secondary);
-  --palette-success: var(--ios-label-primary);
-  --palette-shadow-elevated: 0 0 0 0 transparent;
-  --palette-shadow-floating: 0 0 0 0 transparent;
+  /* Uber Elevation Levels */
+  --uber-elev-1: rgba(0, 0, 0, 0.12) 0px 4px 16px 0px;
+  --uber-elev-2: rgba(0, 0, 0, 0.16) 0px 4px 16px 0px;
+  --uber-elev-3: rgba(0, 0, 0, 0.16) 0px 2px 8px 0px;
+
+  /* Semantic Theme Bindings (Light Duet) */
+  --ios-black: #000000;
+  --ios-white: #ffffff;
+  --ios-gray: #5e5e5e;
+  --ios-gray-2: #afafaf;
+  --ios-gray-3: #e2e2e2;
+  --ios-gray-4: #efefef;
+  --ios-gray-5: #e2e2e2;
+  --ios-gray-6: #ffffff;
+  --ios-bg-primary: #ffffff;
+  --ios-bg-secondary: #efefef;
+  --ios-bg-tertiary: #f3f3f3;
+  --ios-bg-grouped: #ffffff;
+  --ios-bg-grouped-secondary: #ffffff;
+  --ios-bg-grouped-tertiary: #efefef;
+  --ios-label-primary: #000000;
+  --ios-label-secondary: #5e5e5e;
+  --ios-label-tertiary: #afafaf;
+  --ios-label-quaternary: #afafaf;
+  --ios-fill-primary: #efefef;
+  --ios-fill-secondary: #e2e2e2;
+  --ios-fill-tertiary: #f3f3f3;
+  --ios-fill-quaternary: #efefef;
+  --ios-separator: #e2e2e2;
+  --ios-separator-nonopaque: #e2e2e2;
+  --ios-red: #000000;
+
+  --palette-cream: var(--uber-canvas);
+  --palette-gray: var(--uber-body);
+  --palette-ink: #000000;
+  --palette-neutral: var(--uber-canvas);
+  --palette-secondary: var(--uber-body);
+  --palette-accent: #000000;
+  --palette-card: var(--uber-canvas);
+  --palette-success: #000000;
+  --palette-shadow-elevated: var(--uber-elev-1);
+  --palette-shadow-floating: var(--uber-elev-2);
+
   color-scheme: light;
-  --background: var(--ios-bg-grouped);
-  --foreground: var(--ios-label-primary);
-  --card: var(--ios-bg-grouped-secondary);
-  --card-foreground: var(--ios-label-primary);
-  --popover: var(--ios-bg-grouped-secondary);
-  --popover-foreground: var(--ios-label-primary);
-  --primary: var(--ios-label-primary);
-  --primary-foreground: var(--ios-bg-primary);
-  --muted: var(--ios-fill-primary);
-  --muted-foreground: var(--ios-label-secondary);
-  --destructive: var(--ios-red);
-  --input: var(--ios-fill-tertiary);
-  --ring: var(--ios-label-primary);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: var(--ios-bg-grouped-secondary);
-  --sidebar-foreground: var(--ios-label-primary);
-  --sidebar-primary: var(--ios-label-primary);
-  --sidebar-primary-foreground: var(--ios-bg-primary);
-  --sidebar-accent: var(--ios-fill-primary);
-  --sidebar-accent-foreground: var(--ios-label-primary);
-  --sidebar-border: var(--ios-separator-nonopaque);
-  --sidebar-ring: var(--ios-label-primary);
+  --background: var(--uber-canvas);
+  --foreground: #000000;
+  --card: var(--uber-canvas);
+  --card-foreground: #000000;
+  --popover: var(--uber-canvas);
+  --popover-foreground: #000000;
+  --primary: #000000;
+  --primary-foreground: #ffffff;
+  --muted: var(--uber-canvas-soft);
+  --muted-foreground: var(--uber-body);
+  --destructive: #b91c1c;
+  --input: var(--uber-canvas-soft);
+  --ring: #000000;
+  --radius: 1rem;
+
+  --sidebar: var(--uber-canvas);
+  --sidebar-foreground: #000000;
+  --sidebar-primary: #000000;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: var(--uber-canvas-soft);
+  --sidebar-accent-foreground: #000000;
+  --sidebar-border: var(--uber-surface-pressed);
+  --sidebar-ring: #000000;
 }
 
 html[data-theme="dark"] {
-  --ios-gray-2: #636366;
-  --ios-gray-3: #48484A;
-  --ios-gray-4: #3A3A3C;
-  --ios-gray-5: #2C2C2E;
-  --ios-gray-6: #1C1C1E;
+  --ios-gray-2: #afafaf;
+  --ios-gray-3: #4b4b4b;
+  --ios-gray-4: #282828;
+  --ios-gray-5: #282828;
+  --ios-gray-6: #000000;
   --ios-bg-primary: #000000;
-  --ios-bg-secondary: #1C1C1E;
-  --ios-bg-tertiary: #2C2C2E;
+  --ios-bg-secondary: #141414;
+  --ios-bg-tertiary: #282828;
   --ios-bg-grouped: #000000;
-  --ios-bg-grouped-secondary: #1C1C1E;
-  --ios-bg-grouped-tertiary: #2C2C2E;
-  --ios-label-primary: #FFFFFF;
-  --ios-label-secondary: rgb(235 235 245 / 0.6);
-  --ios-label-tertiary: rgb(235 235 245 / 0.3);
-  --ios-label-quaternary: rgb(235 235 245 / 0.18);
-  --ios-fill-primary: rgb(118 118 128 / 0.36);
-  --ios-fill-secondary: rgb(118 118 128 / 0.32);
-  --ios-fill-tertiary: rgb(118 118 128 / 0.24);
-  --ios-fill-quaternary: rgb(118 118 128 / 0.18);
-  --ios-separator: #38383A;
-  --ios-separator-nonopaque: rgb(255 255 255 / 0.16);
-  --ios-red: #FF453A;
+  --ios-bg-grouped-secondary: #141414;
+  --ios-bg-grouped-tertiary: #282828;
+  --ios-label-primary: #ffffff;
+  --ios-label-secondary: #afafaf;
+  --ios-label-tertiary: #737373;
+  --ios-label-quaternary: #4b4b4b;
+  --ios-fill-primary: #282828;
+  --ios-fill-secondary: #383838;
+  --ios-fill-tertiary: #1c1c1c;
+  --ios-fill-quaternary: #141414;
+  --ios-separator: #282828;
+  --ios-separator-nonopaque: #282828;
+  --ios-red: #f87171;
 
-  --palette-cream: var(--ios-white);
-  --palette-ink: var(--ios-white);
-  --palette-neutral: var(--ios-bg-grouped);
-  --palette-secondary: var(--ios-label-secondary);
-  --palette-accent: var(--ios-label-primary);
-  --palette-card: var(--ios-bg-grouped-secondary);
-  --palette-success: var(--ios-label-primary);
+  --palette-cream: #ffffff;
+  --palette-ink: #ffffff;
+  --palette-neutral: #000000;
+  --palette-secondary: #afafaf;
+  --palette-accent: #ffffff;
+  --palette-card: #141414;
+  --palette-success: #ffffff;
+  --palette-shadow-elevated: 0 4px 16px rgba(0, 0, 0, 0.45);
+  --palette-shadow-floating: 0 4px 16px rgba(0, 0, 0, 0.6);
+
   color-scheme: dark;
-  --background: var(--ios-bg-grouped);
-  --foreground: var(--ios-label-primary);
-  --card: var(--ios-bg-grouped-secondary);
-  --card-foreground: var(--ios-label-primary);
-  --popover: var(--ios-bg-grouped-secondary);
-  --popover-foreground: var(--ios-label-primary);
-  --primary: var(--ios-label-primary);
-  --primary-foreground: var(--ios-bg-primary);
-  --muted: var(--ios-fill-primary);
-  --muted-foreground: var(--ios-label-secondary);
-  --destructive: var(--ios-red);
-  --input: var(--ios-fill-tertiary);
-  --ring: var(--ios-label-primary);
-  --sidebar: var(--ios-bg-grouped-secondary);
-  --sidebar-foreground: var(--ios-label-primary);
-  --sidebar-primary: var(--ios-label-primary);
-  --sidebar-primary-foreground: var(--ios-bg-primary);
-  --sidebar-accent: var(--ios-fill-primary);
-  --sidebar-accent-foreground: var(--ios-label-primary);
-  --sidebar-border: var(--ios-separator-nonopaque);
-  --sidebar-ring: var(--ios-label-primary);
+  --background: #000000;
+  --foreground: #ffffff;
+  --card: #141414;
+  --card-foreground: #ffffff;
+  --popover: #141414;
+  --popover-foreground: #ffffff;
+  --primary: #ffffff;
+  --primary-foreground: #000000;
+  --muted: #282828;
+  --muted-foreground: #afafaf;
+  --destructive: #f87171;
+  --input: #282828;
+  --ring: #ffffff;
+  --sidebar: #141414;
+  --sidebar-foreground: #ffffff;
+  --sidebar-primary: #ffffff;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #282828;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #282828;
+  --sidebar-ring: #ffffff;
 }
 
 @theme inline {
-  --font-persian: 'IRANSansXFaNum', 'Vazirmatn', Tahoma, system-ui, sans-serif;
+  --font-persian: 'IRANSansXFaNum', 'Inter', 'Vazirmatn', system-ui, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'IRANSansXFaNum', 'Inter', system-ui, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   --color-neutral: var(--palette-neutral);
   --color-secondary: var(--palette-secondary);
@@ -215,8 +210,8 @@ html[data-theme="dark"] {
   --color-deal-red: var(--ios-red);
   --color-text-primary: var(--ios-label-primary);
   --color-text-secondary: var(--ios-label-secondary);
-  --color-text-link: var(--ios-label-primary);
-  --color-error: var(--ios-red);
+  --color-text-link: var(--uber-link);
+  --color-error: #dc2626;
   --color-surface: var(--palette-card);
   --color-surface-gray: var(--ios-fill-tertiary);
   --color-border: var(--ios-separator-nonopaque);
@@ -232,11 +227,6 @@ html[data-theme="dark"] {
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-destructive: var(--destructive);
@@ -249,13 +239,6 @@ html[data-theme="dark"] {
   --color-card-foreground: var(--card-foreground);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
 html {
@@ -269,6 +252,7 @@ html {
 html, body, #root {
   width: 100%;
   font-family: var(--font-persian);
+  font-variant-numeric: tabular-nums;
   font-synthesis: none;
   background: var(--ios-bg-grouped);
   color: var(--ios-label-primary);
@@ -308,7 +292,7 @@ button, a {
 }
 
 button:enabled:active {
-  opacity: 0.64;
+  opacity: 0.85;
 }
 
 img {
@@ -322,10 +306,106 @@ img {
   display: none;
 }
 
+/* Uber Typography Hierarchy (Weight 700, tight line-height, neutral tracking) */
+.uber-display-xxl {
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.23;
+  letter-spacing: 0;
+}
+
+.uber-display-xl {
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.22;
+  letter-spacing: 0;
+}
+
+.uber-display-lg {
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0;
+}
+
+.uber-display-md {
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.33;
+  letter-spacing: 0;
+}
+
+.uber-display-sm {
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0;
+}
+
+/* Uber Elevation Levels */
+.uber-elev-1 {
+  box-shadow: var(--uber-elev-1);
+}
+
+.uber-elev-2 {
+  box-shadow: var(--uber-elev-2);
+}
+
+.uber-elev-3 {
+  box-shadow: var(--uber-elev-3);
+}
+
+/* Targeted Glassmorphism Layers (only for floating/layered surfaces) */
+.uber-glass {
+  background: rgba(255, 255, 255, 0.74);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+html[data-theme="dark"] .uber-glass {
+  background: rgba(20, 20, 20, 0.74);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.uber-glass-dark {
+  background: rgba(0, 0, 0, 0.65);
+  color: #ffffff;
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+/* Uber Card Primitives (16px radius) */
+.uber-card-content {
+  background: var(--ios-bg-grouped-secondary);
+  color: var(--ios-label-primary);
+  border-radius: 16px;
+}
+
+.uber-card-elevated {
+  background: var(--ios-bg-grouped-secondary);
+  color: var(--ios-label-primary);
+  border-radius: 16px;
+  box-shadow: var(--uber-elev-1);
+}
+
+.uber-card-soft {
+  background: var(--ios-fill-primary);
+  color: var(--ios-label-primary);
+  border-radius: 16px;
+}
+
+.uber-card-dark {
+  background: #000000;
+  color: #ffffff;
+  border-radius: 16px;
+}
+
 .card {
   background: var(--ios-bg-grouped-secondary);
-  border: 0;
-  border-radius: 10px;
+  border: 1px solid var(--ios-separator-nonopaque);
+  border-radius: 16px;
 }
 
 .sheet-up {
