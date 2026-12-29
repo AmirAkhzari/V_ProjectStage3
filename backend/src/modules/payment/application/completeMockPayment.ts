@@ -2,23 +2,53 @@ import type pg from 'pg';
 import { z } from 'zod';
 import { withTenant, type TenantContext } from '../../../platform/db/tenant.js';
 import { AppError } from '../../../platform/http/errors.js';
-import { getMyOrder } from '../../ordering/application/getMyOrder.js';
-import type { AppOrder } from '../../ordering/application/getMyOrders.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const outcomeSchema = z.object({ outcome: z.enum(['ok', 'fail']) }).strict();
 
 export function parseMockCompleteBody(body: unknown): 'ok' | 'fail' {
   const parsed = outcomeSchema.safeParse(body);
-  if (!parsed.success) throw new AppError('VALIDATION_FAILED', 400, 'Request could not be processed');
+  if (!parsed.success)
+    throw new AppError('VALIDATION_FAILED', 400, 'Request could not be processed');
   return parsed.data.outcome;
+}
+
+export interface MockCompleteOrderView {
+  id: string;
+  number: string;
+  status: string;
+  clientStatus: 'current' | 'delivered' | 'cancelled';
+  createdAt: string;
+  deliveryDate: string;
+  deliverySlot: string;
+  subtotal: number;
+  discount: number;
+  deliveryFee: number;
+  total: number;
+  distributorId: string;
+  distributorName: string;
+  addressLabel: string;
+  items: Array<{
+    id: string;
+    name: string;
+    price: number;
+    img: string;
+    unitsPerCarton: number;
+    qty: number;
+  }>;
 }
 
 export interface MockCompleteResponse {
   ok: boolean;
   data?: {
-    order?: AppOrder;
+    order?: MockCompleteOrderView;
   };
+}
+
+function toClientStatus(status: string): 'current' | 'delivered' | 'cancelled' {
+  if (status === 'delivered') return 'delivered';
+  if (status === 'cancelled') return 'cancelled';
+  return 'current';
 }
 
 export async function completeMockPayment(
@@ -131,6 +161,70 @@ export async function completeMockPayment(
   if (!orderId) {
     return { ok: true, data: {} };
   }
-  const order = await getMyOrder(pool, tenant, orderId);
+
+  const order = await withTenant(pool, tenant, async ({ client }) => {
+    const ordRes = await client.query<{
+      id: string;
+      number: string;
+      status: string;
+      created_at: Date;
+      delivery_date: string;
+      delivery_slot: string;
+      subtotal: number;
+      discount: number;
+      delivery_fee: number;
+      total: number;
+      distributor_id: string;
+      distributor_name: string;
+      address_label: string;
+    }>(
+      `SELECT id::text, number, status, created_at, delivery_date::text, delivery_slot,
+              subtotal::int, discount::int, delivery_fee::int, total::int,
+              distributor_id::text, distributor_name, address_label
+       FROM ordering.orders
+       WHERE id = $1`,
+      [orderId],
+    );
+    const o = ordRes.rows[0];
+    if (!o) return undefined;
+    const itemsRes = await client.query<{
+      id: string;
+      name: string;
+      unit_price: number;
+      image_url: string | null;
+      units_per_carton: number;
+      qty: number;
+    }>(
+      `SELECT id::text, name, unit_price::int, image_url, units_per_carton, qty
+       FROM ordering.order_items
+       WHERE order_id = $1`,
+      [orderId],
+    );
+    return {
+      id: o.id,
+      number: o.number,
+      status: o.status,
+      clientStatus: toClientStatus(o.status),
+      createdAt: o.created_at instanceof Date ? o.created_at.toISOString() : String(o.created_at),
+      deliveryDate: o.delivery_date,
+      deliverySlot: o.delivery_slot,
+      subtotal: o.subtotal,
+      discount: o.discount,
+      deliveryFee: o.delivery_fee,
+      total: o.total,
+      distributorId: o.distributor_id,
+      distributorName: o.distributor_name,
+      addressLabel: o.address_label,
+      items: itemsRes.rows.map((it) => ({
+        id: it.id,
+        name: it.name,
+        price: it.unit_price,
+        img: it.image_url ?? '',
+        unitsPerCarton: it.units_per_carton,
+        qty: it.qty,
+      })),
+    };
+  });
+
   return { ok: true, data: order ? { order } : {} };
 }

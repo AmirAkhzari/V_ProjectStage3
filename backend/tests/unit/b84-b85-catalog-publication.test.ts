@@ -7,11 +7,13 @@ const distId = '02000000-0000-4000-8000-000000000001';
 const prodId = '03000000-0000-4000-8000-000000000001';
 const staffId = '06000000-0000-4000-8000-000000000001';
 
-async function makeApp(opts: {
-  permissions?: readonly string[];
-  staffRole?: 'super_admin' | 'distributor_admin';
-  distributorId?: string | null;
-} = {}) {
+async function makeApp(
+  opts: {
+    permissions?: readonly string[];
+    staffRole?: 'super_admin' | 'distributor_admin';
+    distributorId?: string | null;
+  } = {},
+) {
   const role = opts.staffRole ?? 'distributor_admin';
   return buildApp({
     config: testConfig(),

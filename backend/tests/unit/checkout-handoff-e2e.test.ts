@@ -19,7 +19,10 @@ describe('End-to-end checkout, slots, payment, and isolation', () => {
       paymentStatus: 'pending' as string,
       orderId: null as string | null,
       paymentId: null as string | null,
-      idempotency: new Map<string, { hash: string; statusCode: number | null; response: unknown }>(),
+      idempotency: new Map<
+        string,
+        { hash: string; statusCode: number | null; response: unknown }
+      >(),
     };
 
     const pool = fakeTenantPool((sql, params) => {
@@ -118,13 +121,19 @@ describe('End-to-end checkout, slots, payment, and isolation', () => {
         state.slotReserved = Math.max(0, state.slotReserved - 1);
         return { rows: [], rowCount: 1 };
       }
-      if (sql.includes('UPDATE catalog.distributor_products') && sql.includes('stock_in_cases - $3')) {
+      if (
+        sql.includes('UPDATE catalog.distributor_products') &&
+        sql.includes('stock_in_cases - $3')
+      ) {
         const qty = Number(params?.[2] ?? 0);
         if (state.stockInCases < qty) return { rows: [], rowCount: 0 };
         state.stockInCases -= qty;
         return { rows: [{ id: OFFER_1 }], rowCount: 1 };
       }
-      if (sql.includes('UPDATE catalog.distributor_products') && sql.includes('stock_in_cases + $3')) {
+      if (
+        sql.includes('UPDATE catalog.distributor_products') &&
+        sql.includes('stock_in_cases + $3')
+      ) {
         state.stockInCases += Number(params?.[2] ?? 0);
         return { rows: [], rowCount: 1 };
       }
@@ -226,7 +235,8 @@ describe('End-to-end checkout, slots, payment, and isolation', () => {
       config: testConfig({ NODE_ENV: 'development', DEMO_LOGIN_ENABLED: 'true' }),
       healthChecks: [],
       verifier: {
-        verify: () => Promise.resolve({ sub: SHOP_ID, typ: 'shopkeeper', sid: 'sid-shop-1', sv: 0 }),
+        verify: () =>
+          Promise.resolve({ sub: SHOP_ID, typ: 'shopkeeper', sid: 'sid-shop-1', sv: 0 }),
       },
       sessionAuthority: allowAllSessionAuthority('shopkeeper', { accountId: SHOP_ID }),
       appDb: pool.pool,
@@ -248,7 +258,11 @@ describe('End-to-end checkout, slots, payment, and isolation', () => {
         payload: { distributorId: DIST_1, items: [{ productId: OFFER_1, qty: 2 }] },
       });
       expect(quoteRes.statusCode).toBe(200);
-      expect(quoteRes.json()).toMatchObject({ subtotal: 200000, deliveryFee: 25000, total: 225000 });
+      expect(quoteRes.json()).toMatchObject({
+        subtotal: 200000,
+        deliveryFee: 25000,
+        total: 225000,
+      });
 
       const checkoutPayload = {
         distributorId: DIST_1,
@@ -269,7 +283,10 @@ describe('End-to-end checkout, slots, payment, and isolation', () => {
         payload: checkoutPayload,
       });
       expect(checkout1.statusCode).toBe(200);
-      const body1 = checkout1.json() as { order: { id: string; status: string }; payment: { id: string } };
+      const body1 = checkout1.json() as {
+        order: { id: string; status: string };
+        payment: { id: string };
+      };
       expect(body1.order.status).toBe('awaiting_payment');
       expect(state.stockInCases).toBe(8);
       expect(state.slotReserved).toBe(1);
@@ -321,7 +338,8 @@ describe('End-to-end checkout, slots, payment, and isolation', () => {
       config: testConfig({ NODE_ENV: 'development', DEMO_LOGIN_ENABLED: 'true' }),
       healthChecks: [],
       verifier: {
-        verify: () => Promise.resolve({ sub: SHOP_ID, typ: 'shopkeeper', sid: 'sid-shop-1', sv: 0 }),
+        verify: () =>
+          Promise.resolve({ sub: SHOP_ID, typ: 'shopkeeper', sid: 'sid-shop-1', sv: 0 }),
       },
       sessionAuthority: allowAllSessionAuthority('shopkeeper', { accountId: SHOP_ID }),
       appDb: pool.pool,

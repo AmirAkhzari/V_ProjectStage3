@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { withTenant, type TenantContext } from '../../../platform/db/tenant.js';
 import { AppError } from '../../../platform/http/errors.js';
 import type { MembershipApi } from '../../membership/api.js';
-import { findActiveDistributorId } from '../../catalog/infra/repositories/appCatalogRepository.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -148,16 +147,16 @@ export async function getAppDistributorSlots(
   if (!entitlement) {
     throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
   }
-  if (
-    entitlement.plan === 'free' &&
-    entitlement.primaryDistributorId?.toLowerCase() !== distId
-  ) {
+  if (entitlement.plan === 'free' && entitlement.primaryDistributorId?.toLowerCase() !== distId) {
     throw new AppError('FORBIDDEN', 403, 'Forbidden');
   }
 
   return withTenant(pool, tenant, async ({ client }) => {
-    const active = await findActiveDistributorId(client, distId);
-    if (!active) {
+    const distCheck = await client.query<{ id: string }>(
+      `SELECT id::text AS id FROM tenancy.distributors WHERE id = $1 AND status = 'active'`,
+      [distId],
+    );
+    if (!distCheck.rows[0]) {
       throw new AppError('NOT_FOUND', 404, 'Resource not found');
     }
 
@@ -175,7 +174,11 @@ export async function getAppDistributorSlots(
     const capacity = cfgRes.rows[0]?.capacityPerSlot ?? 20;
     const holidays = new Set(cfgRes.rows[0]?.holidays ?? []);
 
-    const resRows = await client.query<{ deliveryDate: string; deliverySlot: string; reservedCount: number }>(
+    const resRows = await client.query<{
+      deliveryDate: string;
+      deliverySlot: string;
+      reservedCount: number;
+    }>(
       `SELECT delivery_date::text AS "deliveryDate", delivery_slot AS "deliverySlot", reserved_count AS "reservedCount"
        FROM delivery.slot_reservations
        WHERE distributor_id = $1
@@ -191,7 +194,9 @@ export async function getAppDistributorSlots(
     const out: AppSlotDay[] = [];
     const now = new Date();
     for (let offset = 0; offset < 7; offset += 1) {
-      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset));
+      const d = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset),
+      );
       const key = d.toISOString().slice(0, 10);
       // JS getUTCDay(): 0=Sun..6=Sat -> Saturday=0..Friday=6 for Persian week
       const persianDayIdx = String((d.getUTCDay() + 1) % 7);
@@ -210,7 +215,8 @@ export async function getAppDistributorSlots(
       out.push({
         key,
         offset,
-        title: offset === 0 ? 'امروز' : offset === 1 ? 'فردا' : (WEEKDAY_TITLES[d.getUTCDay()] ?? key),
+        title:
+          offset === 0 ? 'امروز' : offset === 1 ? 'فردا' : (WEEKDAY_TITLES[d.getUTCDay()] ?? key),
         dateLabel: key,
         available,
         times,

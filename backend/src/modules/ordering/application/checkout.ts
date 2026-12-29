@@ -71,13 +71,15 @@ export interface CheckoutResult {
 
 export function parseQuoteBody(body: unknown): QuoteInput {
   const parsed = quoteBodySchema.safeParse(body);
-  if (!parsed.success) throw new AppError('VALIDATION_FAILED', 400, 'Request could not be processed');
+  if (!parsed.success)
+    throw new AppError('VALIDATION_FAILED', 400, 'Request could not be processed');
   return parsed.data;
 }
 
 export function parseCheckoutBody(body: unknown): CheckoutInput {
   const parsed = checkoutBodySchema.safeParse(body);
-  if (!parsed.success) throw new AppError('VALIDATION_FAILED', 400, 'Request could not be processed');
+  if (!parsed.success)
+    throw new AppError('VALIDATION_FAILED', 400, 'Request could not be processed');
   return parsed.data;
 }
 
@@ -184,7 +186,9 @@ async function computeQuoteInTx(
 
   const discount = 0;
   const deliveryFee =
-    dist.freeDeliveryThreshold !== null && subtotal >= dist.freeDeliveryThreshold ? 0 : dist.deliveryFee;
+    dist.freeDeliveryThreshold !== null && subtotal >= dist.freeDeliveryThreshold
+      ? 0
+      : dist.deliveryFee;
   const total = Math.max(0, subtotal - discount + deliveryFee);
 
   return {

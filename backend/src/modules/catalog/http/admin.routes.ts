@@ -150,7 +150,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const port = pgPublicationTransaction(app.appDb, request.tenant);
     const body =
       request.body && typeof request.body === 'object' && !Array.isArray(request.body)
-        ? { ...(request.body as Record<string, unknown>), distributorId: request.tenant.distributorId }
+        ? {
+            ...(request.body as Record<string, unknown>),
+            distributorId: request.tenant.distributorId,
+          }
         : request.body;
     return executePublicationCommand(
       port,

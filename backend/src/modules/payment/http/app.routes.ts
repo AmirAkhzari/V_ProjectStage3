@@ -4,10 +4,7 @@ import { z } from 'zod';
 import { AppError } from '../../../platform/http/errors.js';
 import { getMyWallet, WALLET_LEDGER_KINDS } from '../application/getMyWallet.js';
 import { getMyPayment } from '../application/getPayment.js';
-import {
-  completeMockPayment,
-  parseMockCompleteBody,
-} from '../application/completeMockPayment.js';
+import { completeMockPayment, parseMockCompleteBody } from '../application/completeMockPayment.js';
 
 export const appWalletTransactionSchema = z
   .object({

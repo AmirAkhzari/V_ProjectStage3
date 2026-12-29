@@ -48,7 +48,9 @@ describe('payment surface containment', () => {
     });
     try {
       expect(app.hasRoute({ method: 'GET', url: '/v1/app/payments/:id' })).toBe(true);
-      expect(app.hasRoute({ method: 'POST', url: '/v1/app/payments/:id/mock-complete' })).toBe(true);
+      expect(app.hasRoute({ method: 'POST', url: '/v1/app/payments/:id/mock-complete' })).toBe(
+        true,
+      );
       expect(app.hasRoute({ method: 'POST', url: '/v1/app/me/subscription/checkout' })).toBe(false);
     } finally {
       await app.close();
