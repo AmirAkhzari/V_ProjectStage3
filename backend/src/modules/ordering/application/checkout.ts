@@ -234,6 +234,13 @@ export async function submitCheckout(
   if (tenant.subjectType !== 'shopkeeper' || !tenant.shopkeeperId) {
     throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
   }
+  // No wallet debit or ledger transaction exists yet. Never mark such an order paid,
+  // including in demo-backed environments, until that lifecycle is implemented.
+  if (input.paymentMethod === 'wallet') {
+    throw new AppError('SERVICE_UNAVAILABLE', 503, 'Wallet checkout is not available', {
+      retryAfter: 60,
+    });
+  }
   const shopkeeperId = tenant.shopkeeperId;
   const requestHash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
   const replayScope = `A30:${shopkeeperId}`;
