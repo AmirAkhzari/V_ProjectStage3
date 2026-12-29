@@ -37,6 +37,7 @@ export default function DashboardPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
+          featured
           label="فروش امروز"
           value={data ? <Price value={data.gmvToday} /> : null}
           delta={data ? delta(data.gmvToday, data.gmvYesterday) : null}
@@ -211,7 +212,10 @@ export default function DashboardPage() {
               : data.recentOrders.map((o) => (
                   <TableRow key={o.id}>
                     <TableCell>
-                      <Link to={paths.order(o.id)} className="ltr inline-block font-semibold hover:underline">
+                      <Link
+                        to={paths.order(o.id)}
+                        className="ltr inline-block font-bold whitespace-nowrap text-royal hover:underline"
+                      >
                         {o.number}
                       </Link>
                     </TableCell>

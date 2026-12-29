@@ -1,4 +1,4 @@
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, MapPin } from "lucide-react";
 import BottomSheet from "@/components/ui/BottomSheet";
 import Button from "@/components/ui/Button";
 import { mapTargets } from "@/lib/maps";
@@ -8,9 +8,12 @@ export default function NavigateSheet({ shop, open, onClose }: { shop: ShopInfo;
   const targets = mapTargets(shop);
   return (
     <BottomSheet open={open} onClose={onClose} title="مسیریابی تا فروشگاه">
-      <p className="mb-3 text-center text-[13px] leading-6 text-label-secondary">
-        {shop.name} — {shop.address}
-      </p>
+      <div className="mb-4 flex items-start gap-2 rounded-[16px] border border-separator bg-fill px-3.5 py-3 text-[13px] leading-6 text-label-secondary">
+        <MapPin className="mt-1 size-4 shrink-0 text-accent" aria-hidden />
+        <span>
+          <strong className="font-semibold text-foreground">{shop.name}</strong> — {shop.address}
+        </span>
+      </div>
       <div className="flex flex-col gap-2">
         {targets.map((t) => (
           <a
@@ -19,13 +22,13 @@ export default function NavigateSheet({ shop, open, onClose }: { shop: ShopInfo;
             target="_blank"
             rel="noreferrer"
             onClick={onClose}
-            className="flex h-[54px] items-center justify-between rounded-[14px] bg-fill px-4 text-[16px] font-semibold"
+            className="flex h-[52px] items-center justify-between rounded-[16px] border border-separator bg-surface-2 px-4 text-[15px] font-semibold text-foreground transition-colors hover:bg-fill"
           >
             {t.label}
-            <ExternalLink className="size-5 text-label-secondary" aria-hidden />
+            <ExternalLink className="size-4 text-accent" aria-hidden />
           </a>
         ))}
-        <Button variant="ghost" onClick={onClose}>
+        <Button variant="ghost" pill onClick={onClose} className="mt-1">
           انصراف
         </Button>
       </div>

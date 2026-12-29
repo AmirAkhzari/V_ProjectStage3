@@ -10,7 +10,7 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
 }
 
 function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
-  return <thead className={cn("[&_tr]:border-b [&_tr]:border-border", className)} {...props} />;
+  return <thead className={cn("bg-surface-2 [&_tr]:border-b [&_tr]:border-border", className)} {...props} />;
 }
 
 function TableBody({ className, ...props }: React.ComponentProps<"tbody">) {
@@ -21,7 +21,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
   return (
     <tr
       className={cn(
-        "border-b border-border transition-colors hover:bg-fill-quaternary data-[state=selected]:bg-fill",
+        "border-b border-border transition-colors hover:bg-fill/60 data-[state=selected]:bg-fill",
         className,
       )}
       {...props}
@@ -33,7 +33,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
   return (
     <th
       className={cn(
-        "h-10 px-3 text-right align-middle text-[12px] font-semibold whitespace-nowrap text-label-secondary [&:has([role=checkbox])]:pl-0",
+        "h-11 px-3 text-right align-middle text-[12px] font-bold whitespace-nowrap text-foreground [&:has([role=checkbox])]:pl-0",
         className,
       )}
       {...props}
