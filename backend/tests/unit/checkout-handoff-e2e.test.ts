@@ -1,3 +1,4 @@
+import { completeMockPayment } from '../../src/modules/payment/application/completeMockPayment.js';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
 import { submitCheckout } from '../../src/modules/ordering/application/checkout.js';
@@ -358,15 +359,21 @@ describe('Mocked checkout service, slot and payment behavior (not end-to-end)', 
         ),
       ).rejects.toMatchObject({ statusCode: 409 });
 
-      // Completing payment transitions order to pending (ready for Admin/Driver)
-      const payRes = await app.inject({
-        method: 'POST',
-        url: `/v1/app/payments/${body1.payment.id}/mock-complete`,
-        headers: { authorization: 'Bearer tok' },
-        payload: { outcome: 'ok' },
-      });
-      expect(payRes.statusCode).toBe(200);
-      expect(payRes.json().data.order.status).toBe('pending');
+      // The HTTP path is unavailable; exercise only the old service against a fake DB.
+      for (const outcome of ['ok', 'fail'] as const) {
+        const response = await app.inject({
+          method: 'POST',
+          url: `/v1/app/payments/${body1.payment.id}/mock-complete`,
+          headers: { authorization: 'Bearer tok' },
+          payload: { outcome },
+        });
+        expect(response.statusCode).toBe(503);
+        expect(state.orderStatus).toBe('awaiting_payment');
+        expect(state.stockInCases).toBe(8);
+        expect(state.slotReserved).toBe(1);
+      }
+      const result = await completeMockPayment(pool.pool, tenant, body1.payment.id, 'ok');
+      expect(result.data?.order?.status).toBe('pending');
       expect(state.orderStatus).toBe('pending');
     } finally {
       await app.close();
@@ -420,14 +427,13 @@ describe('Mocked checkout service, slot and payment behavior (not end-to-end)', 
       expect(state.stockInCases).toBe(7);
       expect(state.slotReserved).toBe(1);
 
-      const failPay = await app.inject({
-        method: 'POST',
-        url: `/v1/app/payments/${checkout.payment.id}/mock-complete`,
-        headers: { authorization: 'Bearer tok' },
-        payload: { outcome: 'fail' },
-      });
-      expect(failPay.statusCode).toBe(200);
-      expect(failPay.json()).toEqual({ ok: false });
+      const failPay = await completeMockPayment(
+        pool.pool,
+        { subjectType: 'shopkeeper', shopkeeperId: SHOP_ID },
+        checkout.payment.id,
+        'fail',
+      );
+      expect(failPay).toEqual({ ok: false });
       expect(state.orderStatus).toBe('cancelled');
       expect(state.stockInCases).toBe(10);
       expect(state.slotReserved).toBe(0);

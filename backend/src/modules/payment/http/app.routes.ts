@@ -4,7 +4,6 @@ import { z } from 'zod';
 import { AppError } from '../../../platform/http/errors.js';
 import { getMyWallet, WALLET_LEDGER_KINDS } from '../application/getMyWallet.js';
 import { getMyPayment } from '../application/getPayment.js';
-import { completeMockPayment, parseMockCompleteBody } from '../application/completeMockPayment.js';
 
 export const appWalletTransactionSchema = z
   .object({
@@ -55,7 +54,7 @@ function handleWalletDbError(
 /**
  * Payment app surface.
  *
- * A15, A34 and A35 remain unmounted in every boot (FIX-PR1 containment until payments re-entry).
+ * A15 remains unmounted. A34 is read-only; A35 is demo-only and fail-closed.
  * A37 (`GET /v1/app/me/wallet`) reads only the shopkeeper-scoped wallet projection (migration 0034).
  */
 export const appRoutes: FastifyPluginAsync = async (app) => {
@@ -125,13 +124,11 @@ export const appRoutes: FastifyPluginAsync = async (app) => {
         if (!request.tenant?.shopkeeperId) {
           throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
         }
-        const outcome = parseMockCompleteBody(request.body);
-        if (!app.appDb) {
-          throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
-            retryAfter: 5,
-          });
-        }
-        return completeMockPayment(app.appDb, request.tenant, request.params.id, outcome);
+        // Existing pending payments must not be settled or released through this
+        // mock path while checkout reservations and payment state are unreviewed.
+        throw new AppError('SERVICE_UNAVAILABLE', 503, 'Mock payment is not available', {
+          retryAfter: 60,
+        });
       },
     );
   }
