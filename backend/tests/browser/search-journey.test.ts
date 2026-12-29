@@ -186,7 +186,7 @@ describe('browser: OTP login and distributor catalog search', () => {
     try {
       const navigation = await page.goto(`${clientUrl}/login`);
       expect(navigation?.status()).toBe(200);
-      await page.getByPlaceholder('مثلا ۰۹۱۲۳۴۵۶۷۸۹').fill('09120000099');
+      await page.getByLabel('شماره موبایل فروشگاه').fill('09120000099');
       const sendResponse = page.waitForResponse(
         (res) => res.url().endsWith('/auth/otp/send') && res.request().method() === 'POST',
       );
