@@ -20,4 +20,6 @@ export const catalogRouteRegistry: readonly RouteRegistryRow[] = [
   { operationId: 'B21', method: 'GET', path: '/v1/admin/stock', access: { kind: 'permission', allOf: ['stock.view'] } },
   { operationId: 'B22', method: 'PUT', path: '/v1/admin/stock', access: { kind: 'permission', allOf: ['stock.manage'] } },
   { operationId: 'B23', method: 'PUT', path: '/v1/admin/distributors/{id}/price-multiplier', access: { kind: 'permission', allOf: ['stock.manage'] } },
+  { operationId: 'B84', method: 'GET', path: '/v1/admin/catalog/publications', access: { kind: 'permission', allOf: ['catalog.publish'] } },
+  { operationId: 'B85', method: 'POST', path: '/v1/admin/catalog/publications', access: { kind: 'permission', allOf: ['catalog.publish'] } },
 ];

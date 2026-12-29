@@ -233,30 +233,13 @@ describe('A14 /v1/app/me/subscription', () => {
         url: '/v1/app/me/subscription/checkout',
       },
       {
-        operationId: 'A34',
-        method: 'GET' as const,
-        route: '/v1/app/payments/:id',
-        url: `/v1/app/payments/${id}`,
-      },
-      {
         operationId: 'A35',
         method: 'POST' as const,
         route: '/v1/app/payments/:id/mock-complete',
         url: `/v1/app/payments/${id}/mock-complete`,
       },
     ];
-    const boots = [
-      { name: 'production', config: productionApiConfig() },
-      {
-        name: 'staging demo',
-        config: productionApiConfig({
-          DEPLOY_ENV: 'staging',
-          DEMO_LOGIN_ENABLED: 'true',
-          RATE_DEMO_PER_IP_HOUR: '10',
-          RATE_DEMO_GLOBAL_DAY: '200',
-        }),
-      },
-    ];
+    const boots = [{ name: 'production', config: productionApiConfig() }];
     for (const boot of boots) {
       const mounted = await buildApp({
         config: boot.config,

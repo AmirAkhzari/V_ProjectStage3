@@ -298,6 +298,36 @@ export type StockEntry = {
   minOrderQty?: number;
 };
 
+export type CatalogPublicationStatus = {
+  productId: string;
+  offerId: string | null;
+  offerRevision: number | null;
+  published: boolean;
+  legacyConflict: boolean;
+};
+
+export type PublicationCommandInput =
+  | {
+      action: "publish";
+      distributorId: string;
+      productId: string;
+      productRevision: number;
+      stockRevision: number;
+      offerRevision: number | null;
+    }
+  | {
+      action: "unpublish";
+      distributorId: string;
+      productId: string;
+      offerRevision: number;
+    };
+
+export type PublicationCommandResult = {
+  offerId: string;
+  offerRevision: number;
+  published: boolean;
+};
+
 export type CouponKind = "percent" | "fixed";
 
 export type Coupon = {
@@ -379,6 +409,7 @@ export type Permission =
   | "orders.cancel"
   | "products.view"
   | "products.manage"
+  | "catalog.publish"
   | "stock.view"
   | "stock.manage"
   | "distributors.view"

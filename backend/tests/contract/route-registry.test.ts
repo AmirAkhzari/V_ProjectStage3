@@ -29,9 +29,9 @@ describe('route registry vs PUBLIC_ROUTES', () => {
     expect(ROUTE_REGISTRY.byOperationId.size).toBe(ROUTE_REGISTRY.rows.length);
   });
 
-  it('slice 1b maps all 139 frozen v1.2.0 operations', () => {
-    expect(ROUTE_REGISTRY.byOperationId.size).toBe(139);
-    for (const operationId of ['S1', 'S2', 'S3', 'A5', 'B5', 'C11', 'B79', 'B80']) {
+  it('slice 1b maps all 141 v1.3.0 operations', () => {
+    expect(ROUTE_REGISTRY.byOperationId.size).toBe(141);
+    for (const operationId of ['S1', 'S2', 'S3', 'A5', 'B5', 'C11', 'B79', 'B80', 'B84', 'B85']) {
       expect(ROUTE_REGISTRY.byOperationId.has(operationId)).toBe(true);
     }
   });

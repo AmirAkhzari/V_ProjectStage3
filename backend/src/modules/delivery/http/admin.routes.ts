@@ -30,6 +30,11 @@ import {
   parseReorderRouteBody,
   reorderDriverRoute,
 } from '../application/manageDeliveries.js';
+import {
+  getAdminSlotConfig,
+  parseSlotConfigBody,
+  saveAdminSlotConfig,
+} from '../application/slots.js';
 
 /**
  * Admin surface for `delivery`.
@@ -515,6 +520,29 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         'admin_delivery_cancel',
       );
       return delivery;
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/distributors/:id/slots',
+    { schema: { operationId: 'B54' } },
+    async (request) => {
+      requirePermission(request, 'delivery.manage');
+      if (!request.tenant) throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+      if (!app.appDb) throw serviceUnavailable();
+      return getAdminSlotConfig(app.appDb, request.tenant, request.params.id);
+    },
+  );
+
+  app.put<{ Params: { id: string } }>(
+    '/distributors/:id/slots',
+    { schema: { operationId: 'B55' } },
+    async (request) => {
+      requirePermission(request, 'delivery.manage');
+      if (!request.tenant) throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+      const input = parseSlotConfigBody(request.body);
+      if (!app.appDb) throw serviceUnavailable();
+      return saveAdminSlotConfig(app.appDb, request.tenant, request.params.id, input);
     },
   );
 };

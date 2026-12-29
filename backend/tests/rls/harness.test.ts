@@ -39,6 +39,8 @@ const HARNESS_TENANT_TABLES = [
   'customers.shopkeepers',
   'customers.shops',
   'delivery.assignments',
+  'delivery.slot_configs',
+  'delivery.slot_reservations',
   'identity.driver_credentials',
   'identity.staff_memberships',
   'notification.driver_notifications',

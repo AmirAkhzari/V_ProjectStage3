@@ -12,6 +12,7 @@ export const keys = {
   products: (scope?: string) => (scope ? (["products", scope] as const) : (["products"] as const)),
   product: (id: string, scope: string) => ["product", scope, id] as const,
   stock: (scope: string) => ["stock", scope] as const,
+  publications: (scope: string) => ["publications", scope] as const,
   distributors: (scope: string) => ["distributors", scope] as const,
   distributor: (id: string) => ["distributor", id] as const,
   retailers: (scope: string, filters?: unknown) => ["retailers", scope, filters ?? {}] as const,

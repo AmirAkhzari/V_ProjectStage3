@@ -23,9 +23,6 @@ describe("customer operations not yet live on the backend", () => {
     await settle(httpApi.getProducts());
     await settle(httpApi.getDeals("tehran"));
     await settle(httpApi.getCompare("a", "b"));
-    await settle(httpApi.getOrders());
-    await settle(httpApi.getOrder("o1"));
-    await settle(httpApi.getPayment("p1"));
 
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -34,20 +31,9 @@ describe("customer operations not yet live on the backend", () => {
     const fetchMock = stubFetch();
 
     await expect(httpApi.searchProducts("milk")).rejects.toThrow(NOT_LIVE_MESSAGE);
-    await expect(httpApi.getSlots("d1")).rejects.toThrow(NOT_LIVE_MESSAGE);
     await expect(httpApi.checkoutSubscription()).rejects.toThrow(NOT_LIVE_MESSAGE);
     await expect(httpApi.createPayment("subscription", 0)).rejects.toThrow(NOT_LIVE_MESSAGE);
     await expect(httpApi.createPayment("wallet", 50_000)).rejects.toThrow(NOT_LIVE_MESSAGE);
-    await expect(
-      httpApi.createPayment("order", 1000, {
-        deliveryDate: "1405/01/01",
-        discount: 0,
-        items: [],
-        distributorId: "d1",
-        addressLabel: "x",
-        addressId: "a1",
-      }),
-    ).rejects.toThrow(NOT_LIVE_MESSAGE);
 
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -56,6 +42,10 @@ describe("customer operations not yet live on the backend", () => {
     const fetchMock = stubFetch();
 
     await httpApi.getMe().catch(() => null);
+    await httpApi.getSlots("d1").catch(() => null);
+    await httpApi.getOrders().catch(() => null);
+    await httpApi.getOrder("o1").catch(() => null);
+    await httpApi.getPayment("p1").catch(() => null);
 
     expect(fetchMock).toHaveBeenCalled();
   });

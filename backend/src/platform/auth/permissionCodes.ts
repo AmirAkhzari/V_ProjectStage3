@@ -12,6 +12,7 @@ export const STAFF_PERMISSION_CODES = [
   'orders.deliver_manual',
   'products.view',
   'products.manage',
+  'catalog.publish',
   'stock.view',
   'stock.manage',
   'distributors.view',

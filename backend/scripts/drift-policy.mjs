@@ -42,6 +42,8 @@ export const ALLOWED_TABLES = new Set([
   'ordering.orders',
   'ordering.order_items',
   'delivery.assignments',
+  'delivery.slot_configs',
+  'delivery.slot_reservations',
   // C9/C10: the driver's notification feed.
   'notification.driver_notifications',
   // A19 (PR-A): catalog categories and published distributor product offers.

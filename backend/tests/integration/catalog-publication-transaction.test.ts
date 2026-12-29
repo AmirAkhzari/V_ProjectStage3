@@ -81,30 +81,12 @@ describe('PostgreSQL publication adapter (unmounted, test-only policies)', () =>
         [dist, product(n)],
       );
     }
-    // Production migrations intentionally give app no registry/offer write access.
-    await expect(app.query('SELECT * FROM catalog.managed_offers')).rejects.toMatchObject({
-      code: '42501',
-    });
-    const defaultPort = pgPublicationTransaction(app, {
-      subjectType: 'staff',
-      distributorId: d1,
-      isPlatform: false,
-    });
-    await expect(
-      executePublicationCommand(defaultPort, principal, request(1)),
-    ).rejects.toMatchObject({ code: '42501' });
-    // Test-only permissive policies/grants exercise SQL; they are NOT suitable for production.
-    await owner.query(`CREATE POLICY test_publication_offers ON catalog.distributor_products FOR ALL TO vproject_app
-      USING (current_setting('app.subject_type',true) = 'staff' AND current_setting('app.distributor_id',true) = distributor_id::text)
-      WITH CHECK (current_setting('app.subject_type',true) = 'staff' AND current_setting('app.distributor_id',true) = distributor_id::text);
-      CREATE POLICY test_publication_managed ON catalog.managed_offers FOR ALL TO vproject_app
-      USING (current_setting('app.subject_type',true) = 'staff' AND current_setting('app.distributor_id',true) = distributor_id::text)
-      WITH CHECK (current_setting('app.subject_type',true) = 'staff' AND current_setting('app.distributor_id',true) = distributor_id::text);
-      CREATE POLICY test_publication_replay ON platform.idempotency_keys FOR ALL TO vproject_app
-      USING (current_setting('app.subject_type',true) = 'staff' AND scope = 'CATPUB:' || current_setting('app.distributor_id',true) AND subject_id = current_setting('app.subject_id',true))
-      WITH CHECK (current_setting('app.subject_type',true) = 'staff' AND scope = 'CATPUB:' || current_setting('app.distributor_id',true) AND subject_id = current_setting('app.subject_id',true));
-      GRANT SELECT, INSERT, UPDATE ON catalog.distributor_products, catalog.managed_offers TO vproject_app;
-      GRANT UPDATE ON catalog.categories, catalog.products, catalog.stock_drafts TO vproject_app`);
+    // 0044 enables scoped staff RLS on managed_offers; unauthenticated app queries see 0 rows.
+    expect((await app.query('SELECT * FROM catalog.managed_offers')).rows).toEqual([]);
+    // 0038/0039/0044 already grant the required table/column privileges; tests add UPDATE on categories/products/stock_drafts only if needed.
+    await owner.query(
+      `GRANT UPDATE ON catalog.categories, catalog.products, catalog.stock_drafts TO vproject_app`,
+    );
   }, 120_000);
   afterAll(async () => {
     await Promise.all([owner?.end(), app?.end()]);

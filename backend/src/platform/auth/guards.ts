@@ -3,7 +3,7 @@ import { AppError } from '../http/errors.js';
 import type { TenantContext } from '../db/tenant.js';
 import type { AccessClaims, AccessTokenVerifier, SubjectType } from './jwt.js';
 import { requiresFreshSession, routeOperationId } from './sensitiveRoutes.js';
-import type { SessionAuthority, StaffRole } from './sessionAuthority.js';
+import type { SessionAuthority, SessionSnapshot, StaffRole } from './sessionAuthority.js';
 import { principalToTenant } from './tenantPrincipal.js';
 
 declare module 'fastify' {
@@ -13,6 +13,7 @@ declare module 'fastify' {
     permissions?: readonly string[];
     staffRole?: StaffRole | null;
     mustChangePassword?: boolean;
+    sessionSnapshot?: SessionSnapshot;
   }
   interface FastifyContextConfig {
     sensitive?: boolean;
@@ -99,5 +100,6 @@ export function subjectGuard(
     request.subject = claims;
     request.staffRole = decision.row.staffRole;
     request.mustChangePassword = decision.row.mustChangePassword;
+    request.sessionSnapshot = decision.row;
   };
 }
