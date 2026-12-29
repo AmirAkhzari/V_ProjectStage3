@@ -50,7 +50,9 @@ describe('checkMigrationSql', () => {
     expect(ALLOWED_TABLES.has('payment.wallet_accounts')).toBe(true);
     expect(ALLOWED_TABLES.has('payment.wallet_ledger')).toBe(true);
     expect(ALLOWED_TABLES.has('catalog.managed_offers')).toBe(true);
-    expect(ALLOWED_TABLES.size).toBe(31);
+    expect(ALLOWED_TABLES.has('delivery.slot_configs')).toBe(true);
+    expect(ALLOWED_TABLES.has('delivery.slot_reservations')).toBe(true);
+    expect(ALLOWED_TABLES.size).toBe(33);
   });
 
   it('rejects a domain CREATE TABLE', () => {

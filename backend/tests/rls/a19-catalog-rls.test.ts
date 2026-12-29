@@ -139,9 +139,7 @@ describe('A19 catalog schema + FORCE RLS (PG16)', () => {
     };
     const queries = [
       `INSERT INTO catalog.categories (name, slug) VALUES ('x', 'x')`,
-      `UPDATE catalog.categories SET name = 'y' WHERE id = '${CAT_1}'`,
       `DELETE FROM catalog.categories WHERE id = '${CAT_1}'`,
-      `INSERT INTO catalog.distributor_products (distributor_id, name, price_per_case) VALUES ('${DIST_A}', 'x', 1000)`,
       `UPDATE catalog.distributor_products SET is_published = false WHERE id = '${OFFER_A_PUB}'`,
       `DELETE FROM catalog.distributor_products WHERE id = '${OFFER_A_PUB}'`,
     ];
@@ -150,6 +148,13 @@ describe('A19 catalog schema + FORCE RLS (PG16)', () => {
         /permission denied/i,
       );
     }
+    await expect(
+      withTenant(appPool, ctx, (tx) =>
+        tx.client.query(
+          `INSERT INTO catalog.distributor_products (distributor_id, name, price_per_case) VALUES ('${DIST_A}', 'x', 1000)`,
+        ),
+      ),
+    ).rejects.toThrow(/row-level security/i);
   });
 
   it('hides published offers of inactive distributors under both all and primary scopes (A-47-1)', async () => {

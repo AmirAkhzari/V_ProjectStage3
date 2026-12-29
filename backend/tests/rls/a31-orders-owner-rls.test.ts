@@ -161,10 +161,8 @@ describe('A31/A32 ordering owner schema + SELECT RLS (PG16)', () => {
   it('denies INSERT/UPDATE/DELETE/TRUNCATE as vproject_app under shopkeeper context and enforces constraints', async () => {
     const ctx: TenantContext = { subjectType: 'shopkeeper', shopkeeperId: S1 };
     const denied = [
-      `INSERT INTO ordering.orders (id, distributor_id, shop_id, number, status, delivery_date, delivery_slot, created_at) VALUES (gen_random_uuid(), '${D1}', '${SHOP_1}', 'X', 'pending', '2026-12-20', '10:00', now())`,
       `DELETE FROM ordering.orders WHERE id = '${O_S1_D1}'`,
       `TRUNCATE ordering.orders`,
-      `INSERT INTO ordering.order_items (id, distributor_id, order_id, name, qty, units_per_carton) VALUES (gen_random_uuid(), '${D1}', '${O_S1_D1}', 'x', 1, 1)`,
       `DELETE FROM ordering.order_items WHERE id = '${I_S1_D1}'`,
       `UPDATE ordering.orders SET total = 1 WHERE id = '${O_S1_D1}'`,
     ];
@@ -173,6 +171,20 @@ describe('A31/A32 ordering owner schema + SELECT RLS (PG16)', () => {
         /permission denied/i,
       );
     }
+    await expect(
+      withTenant(appPool, ctx, (tx) =>
+        tx.client.query(
+          `INSERT INTO ordering.orders (id, distributor_id, shop_id, number, status, delivery_date, delivery_slot, created_at) VALUES (gen_random_uuid(), '${D1}', '${SHOP_1}', 'X', 'pending', '2026-12-20', '10:00', now())`,
+        ),
+      ),
+    ).rejects.toThrow(/row-level security/i);
+    await expect(
+      withTenant(appPool, ctx, (tx) =>
+        tx.client.query(
+          `INSERT INTO ordering.order_items (id, distributor_id, order_id, name, qty, units_per_carton) VALUES (gen_random_uuid(), '${D1}', '${O_S2_D1}', 'x', 1, 1)`,
+        ),
+      ),
+    ).rejects.toThrow(/row-level security/i);
     const upd = await withTenant(appPool, ctx, (tx) =>
       tx.client.query("UPDATE ordering.orders SET status = 'cancelled' WHERE id = $1", [O_S1_D1]),
     );
