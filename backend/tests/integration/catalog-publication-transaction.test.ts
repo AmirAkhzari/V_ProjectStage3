@@ -54,7 +54,7 @@ const request = (n: number) => ({
   offerRevision: null,
 });
 
-describe('PostgreSQL publication adapter (unmounted, test-only policies)', () => {
+describe('PostgreSQL publication adapter (with additional test-only grants)', () => {
   let roles: StartedPostgresRoles;
   let owner: pg.Pool;
   let app: pg.Pool;
