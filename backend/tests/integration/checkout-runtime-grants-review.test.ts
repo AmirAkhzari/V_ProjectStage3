@@ -11,6 +11,10 @@ const DIST_A = 'b1000000-0000-4000-8000-000000000001';
 const DIST_B = 'b1000000-0000-4000-8000-000000000002';
 const SHOP = 'b2000000-0000-4000-8000-000000000001';
 const OFFER_B = 'b3000000-0000-4000-8000-000000000002';
+const STOP = 'b4000000-0000-4000-8000-000000000001';
+const ORDER = 'b5000000-0000-4000-8000-000000000001';
+const PAYMENT = 'b6000000-0000-4000-8000-000000000001';
+const OTHER_SHOP = 'b2000000-0000-4000-8000-000000000002';
 
 /** Real app-role and FORCE RLS checks after migration 0046; no test-only grants. */
 describe('checkout runtime grants: customer write containment (PG16)', () => {
@@ -28,6 +32,29 @@ describe('checkout runtime grants: customer write containment (PG16)', () => {
       `INSERT INTO tenancy.distributors (id, name, status, created_at)
        VALUES ($1, 'A', 'active', now()), ($2, 'B', 'active', now())`,
       [DIST_A, DIST_B],
+    );
+    await owner.query(
+      `INSERT INTO customers.shopkeepers (id, account_id, phone, name, primary_distributor_id, status, created_at)
+       VALUES ($1, $1, '09120000001', 'Shop', $3, 'active', now()),
+              ($2, $2, '09120000002', 'Other', $3, 'active', now())`,
+      [SHOP, OTHER_SHOP, DIST_A],
+    );
+    await owner.query(
+      `INSERT INTO customers.shops (id, distributor_id, name, address)
+       VALUES ($1, $2, 'Stop', 'Test address')`,
+      [STOP, DIST_A],
+    );
+    await owner.query(
+      `INSERT INTO ordering.orders
+       (id, distributor_id, shop_id, shopkeeper_id, number, status, delivery_date, delivery_slot, created_at)
+       VALUES ($1, $2, $3, $4, 'TEST-ORDER', 'awaiting_payment', '2030-01-01', '09:45', now())`,
+      [ORDER, DIST_A, STOP, SHOP],
+    );
+    await owner.query(
+      `INSERT INTO payment.payments
+       (id, shopkeeper_id, kind, order_id, amount, status, provider, idempotency_key, created_at, updated_at)
+       VALUES ($1, $2, 'order', $3, 1000, 'pending', 'mock', 'security-fixture-key-0001', now(), now())`,
+      [PAYMENT, SHOP, ORDER],
     );
     await owner.query(
       `INSERT INTO catalog.distributor_products
@@ -143,5 +170,106 @@ describe('checkout runtime grants: customer write containment (PG16)', () => {
       [DIST_B],
     );
     expect(row.rows[0]?.reserved_count).toBe(2);
+  });
+  it('restricts customer order status writes while allowing scoped staff transitions', async () => {
+    const shop = { subjectType: 'shopkeeper', shopkeeperId: SHOP } as const;
+    await withTenant(app, shop, async ({ client }) => {
+      expect(
+        (await client.query('SELECT id FROM ordering.orders WHERE id=$1', [ORDER])).rowCount,
+      ).toBe(1);
+      for (const status of ['delivered', 'confirmed', 'cancelled']) {
+        expect(
+          (
+            await client.query('UPDATE ordering.orders SET status=$2 WHERE id=$1 RETURNING id', [
+              ORDER,
+              status,
+            ])
+          ).rowCount,
+        ).toBe(0);
+      }
+    });
+    await withTenant(app, { subjectType: 'staff', distributorId: DIST_B }, async ({ client }) => {
+      expect(
+        (
+          await client.query(
+            "UPDATE ordering.orders SET status='confirmed' WHERE id=$1 RETURNING id",
+            [ORDER],
+          )
+        ).rowCount,
+      ).toBe(0);
+    });
+    const rollback = new Error('roll back staff order fixture');
+    await expect(
+      withTenant(app, { subjectType: 'staff', distributorId: DIST_A }, async ({ client }) => {
+        expect(
+          (
+            await client.query(
+              "UPDATE ordering.orders SET status='confirmed' WHERE id=$1 RETURNING id",
+              [ORDER],
+            )
+          ).rowCount,
+        ).toBe(1);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+    const state = await owner.query<{ status: string }>(
+      'SELECT status FROM ordering.orders WHERE id=$1',
+      [ORDER],
+    );
+    expect(state.rows[0]?.status).toBe('awaiting_payment');
+  });
+
+  it('denies customer payment settlement and amount writes, but characterizes residual authority access', async () => {
+    const shop = { subjectType: 'shopkeeper', shopkeeperId: SHOP } as const;
+    await withTenant(app, shop, async ({ client }) => {
+      expect(
+        (await client.query('SELECT id FROM payment.payments WHERE id=$1', [PAYMENT])).rowCount,
+      ).toBe(1);
+    });
+    for (const statement of [
+      "UPDATE payment.payments SET status='paid', paid_at=now() WHERE id=$1",
+      'UPDATE payment.payments SET amount=1 WHERE id=$1',
+      'UPDATE payment.payments SET paid_at=now() WHERE id=$1',
+    ]) {
+      await expect(
+        withTenant(app, shop, ({ client }) => client.query(statement, [PAYMENT])),
+      ).rejects.toMatchObject({ code: '42501' });
+    }
+    const rollback = new Error('roll back authority characterization');
+    await expect(
+      withTenant(app, shop, async ({ client }) => {
+        expect(
+          (
+            await client.query(
+              "UPDATE payment.payments SET authority='changed' WHERE id=$1 RETURNING id",
+              [PAYMENT],
+            )
+          ).rowCount,
+        ).toBe(1);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+    await withTenant(
+      app,
+      { subjectType: 'shopkeeper', shopkeeperId: OTHER_SHOP },
+      async ({ client }) => {
+        expect(
+          (await client.query('SELECT id FROM payment.payments WHERE id=$1', [PAYMENT])).rowCount,
+        ).toBe(0);
+        expect(
+          (
+            await client.query(
+              "UPDATE payment.payments SET authority='changed' WHERE id=$1 RETURNING id",
+              [PAYMENT],
+            )
+          ).rowCount,
+        ).toBe(0);
+      },
+    );
+    const state = await owner.query<{ status: string; amount: string; authority: string | null }>(
+      'SELECT status, amount::text, authority FROM payment.payments WHERE id=$1',
+      [PAYMENT],
+    );
+    expect(state.rows[0]).toEqual({ status: 'pending', amount: '1000', authority: null });
   });
 });
