@@ -24,13 +24,15 @@ CREATE POLICY distributor_products_staff ON catalog.distributor_products
 CREATE POLICY idempotency_keys_catalog_pub ON platform.idempotency_keys
   USING (
     current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'staff'
-    AND scope IS NOT DISTINCT FROM ('CATPUB:' || current_setting('app.distributor_id', true))
-    AND subject_id IS NOT DISTINCT FROM current_setting('app.subject_id', true)
+    AND scope LIKE 'CATPUB:%'
+    AND current_setting('app.distributor_id', true) IS NOT DISTINCT FROM substring(scope FROM 8)
+    AND current_setting('app.subject_id', true) IS NOT DISTINCT FROM subject_id
   )
   WITH CHECK (
     current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'staff'
-    AND scope IS NOT DISTINCT FROM ('CATPUB:' || current_setting('app.distributor_id', true))
-    AND subject_id IS NOT DISTINCT FROM current_setting('app.subject_id', true)
+    AND scope LIKE 'CATPUB:%'
+    AND current_setting('app.distributor_id', true) IS NOT DISTINCT FROM substring(scope FROM 8)
+    AND current_setting('app.subject_id', true) IS NOT DISTINCT FROM subject_id
   );
 --> statement-breakpoint
 DO $pub$

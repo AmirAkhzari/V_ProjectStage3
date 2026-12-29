@@ -99,13 +99,15 @@ ALTER TABLE payment.payments
 CREATE POLICY idempotency_keys_app_checkout ON platform.idempotency_keys
   USING (
     current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'shopkeeper'
-    AND scope IS NOT DISTINCT FROM ('A30:' || current_setting('app.shopkeeper_id', true))
-    AND subject_id IS NOT DISTINCT FROM current_setting('app.shopkeeper_id', true)
+    AND scope LIKE 'A30:%'
+    AND current_setting('app.shopkeeper_id', true) IS NOT DISTINCT FROM substring(scope FROM 5)
+    AND current_setting('app.shopkeeper_id', true) IS NOT DISTINCT FROM subject_id
   )
   WITH CHECK (
     current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'shopkeeper'
-    AND scope IS NOT DISTINCT FROM ('A30:' || current_setting('app.shopkeeper_id', true))
-    AND subject_id IS NOT DISTINCT FROM current_setting('app.shopkeeper_id', true)
+    AND scope LIKE 'A30:%'
+    AND current_setting('app.shopkeeper_id', true) IS NOT DISTINCT FROM substring(scope FROM 5)
+    AND current_setting('app.shopkeeper_id', true) IS NOT DISTINCT FROM subject_id
   );
 --> statement-breakpoint
 DO $checkout$
