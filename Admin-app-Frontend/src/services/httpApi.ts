@@ -414,6 +414,16 @@ export const httpApi: AdminApi = {
     return mapProduct(row);
   },
 
+  async uploadProductImage(file) {
+    const formData = new FormData();
+    formData.append("file", file);
+    return apiFetch<{ url: string }>("/admin/media/products", {
+      method: "POST",
+      body: formData,
+      idempotency: true,
+    });
+  },
+
   async setProductActive(id, active) {
     await apiFetch(`/admin/products/${id}`, { method: "PATCH", json: { active } });
   },

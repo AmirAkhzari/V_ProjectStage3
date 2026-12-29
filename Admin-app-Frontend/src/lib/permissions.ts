@@ -37,6 +37,8 @@ const DISTRIBUTOR: Permission[] = [
   "orders.update",
   "orders.cancel",
   "products.view",
+  "products.manage",
+  "catalog.publish",
   "stock.view",
   "stock.manage",
   "distributors.view",
