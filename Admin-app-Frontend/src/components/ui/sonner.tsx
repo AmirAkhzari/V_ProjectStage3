@@ -11,10 +11,11 @@ export function Toaster(props: ToasterProps) {
       duration={3000}
       toastOptions={{
         classNames: {
-          toast: "!bg-primary !text-primary-foreground !border-0 !rounded-xl !text-[13px] !font-medium !shadow-none",
-          description: "!text-primary-foreground/70",
-          error: "!bg-destructive !text-white",
-          actionButton: "!bg-primary-foreground !text-primary",
+          toast:
+            "!bg-hero !text-white !border !border-white/15 !rounded-2xl !text-[13px] !font-medium !shadow-[var(--shadow-elev-2)]",
+          description: "!text-white/75",
+          error: "!bg-destructive !text-white !border-0",
+          actionButton: "!bg-cta !text-white",
         },
       }}
       {...props}

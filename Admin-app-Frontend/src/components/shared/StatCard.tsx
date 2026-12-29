@@ -11,6 +11,7 @@ export default function StatCard({
   delta,
   icon,
   loading,
+  featured,
 }: {
   label: string;
   value: ReactNode;
@@ -18,21 +19,56 @@ export default function StatCard({
   delta?: number | null;
   icon?: ReactNode;
   loading?: boolean;
+  featured?: boolean;
 }) {
   return (
-    <Card className="p-5">
+    <Card
+      className={cn(
+        "p-5 transition-colors",
+        featured && "border-transparent bg-hero text-white shadow-[var(--shadow-elev-2)]",
+      )}
+    >
       <div className="flex items-start justify-between gap-3">
-        <span className="text-[12px] font-medium text-label-secondary">{label}</span>
-        {icon ? <span className="text-label-tertiary [&_svg]:size-4">{icon}</span> : null}
+        <span className={cn("text-[12px] font-semibold", featured ? "text-white/75" : "text-label-secondary")}>
+          {label}
+        </span>
+        {icon ? (
+          <span
+            className={cn(
+              "flex size-9 shrink-0 items-center justify-center rounded-xl [&_svg]:size-4",
+              featured ? "bg-white/12 text-cta" : "border border-border bg-fill text-royal",
+            )}
+          >
+            {icon}
+          </span>
+        ) : null}
       </div>
       {loading ? (
-        <Skeleton className="mt-3 h-8 w-32" />
+        <Skeleton className={cn("mt-3 h-8 w-32", featured && "bg-white/15")} />
       ) : (
-        <div className="mt-2 text-[28px] leading-9 font-bold tabular-nums">{value}</div>
+        <div
+          className={cn(
+            "mt-2 text-[26px] leading-9 font-black tabular-nums",
+            featured && "[&_.text-label-secondary]:text-white/75",
+          )}
+        >
+          {value}
+        </div>
       )}
-      <div className={cn("mt-1 flex items-center gap-1.5 text-[12px] text-label-secondary", loading && "invisible")}>
+      <div
+        className={cn(
+          "mt-1.5 flex items-center gap-1.5 text-[12px]",
+          featured ? "text-white/75" : "text-label-secondary",
+          loading && "invisible",
+        )}
+      >
         {delta != null && Number.isFinite(delta) ? (
-          <span className="font-semibold text-foreground">
+          <span
+            className={cn(
+              "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold",
+              featured ? "bg-white/14 text-white" : "bg-fill text-royal",
+            )}
+          >
             {delta >= 0 ? "▲" : "▼"} {formatPercent(Math.abs(delta))}
           </span>
         ) : null}

@@ -19,13 +19,15 @@ export default function FilterChip({
       type="button"
       onClick={onClick}
       className={cn(
-        "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold transition-colors",
-        active ? "bg-primary text-primary-foreground" : "bg-fill text-foreground hover:bg-fill-secondary",
+        "inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold transition-colors",
+        active
+          ? "bg-royal text-white shadow-xs"
+          : "border border-border bg-fill text-foreground hover:bg-fill-secondary",
       )}
     >
       {label}
       {count != null ? (
-        <span className={cn("tabular-nums", active ? "text-primary-foreground/70" : "text-label-secondary")}>
+        <span className={cn("tabular-nums", active ? "text-white/80" : "text-label-secondary")}>
           {count.toLocaleString("fa-IR")}
         </span>
       ) : null}

@@ -28,12 +28,17 @@ export default function OtpSlots({ digits, refs, onDigit, onBackspace, error, lo
         return (
           <label
             key={index}
-            className="relative block h-20 min-w-0 flex-1 cursor-text"
+            className={cn(
+              "relative block h-[72px] min-w-0 flex-1 cursor-text rounded-[16px]",
+              error && "ring-2 ring-destructive/60",
+            )}
             onPointerDown={() => {
               if (!loading) refs.current[index]?.focus();
             }}
           >
             <input
+              id={`admin-otp-slot-${index + 1}`}
+              name={`admin-otp-slot-${index + 1}`}
               ref={(el) => {
                 refs.current[index] = el;
               }}
@@ -56,15 +61,18 @@ export default function OtpSlots({ digits, refs, onDigit, onBackspace, error, lo
                   onBackspace(index);
                 }
               }}
-              className="absolute inset-0 z-10 size-full cursor-text bg-transparent text-center text-[22px] font-semibold text-transparent caret-transparent outline-none disabled:cursor-wait"
+              className="absolute inset-0 z-10 size-full cursor-text bg-transparent text-center text-[22px] font-bold text-transparent caret-transparent outline-none disabled:cursor-wait"
             />
             {filled ? (
-              <span className="otp-digit pointer-events-none absolute inset-0 flex items-center justify-center text-[22px] font-semibold">
+              <span className="otp-digit pointer-events-none absolute inset-0 flex items-center justify-center rounded-[16px] border-2 border-royal bg-fill text-[24px] font-extrabold text-foreground">
                 {toFaDigits(digit)}
               </span>
             ) : (
               <span
-                className="otp-skel pointer-events-none absolute inset-0 rounded-[18px] bg-gray-5"
+                className={cn(
+                  "otp-skel pointer-events-none absolute inset-0 rounded-[16px] border bg-fill",
+                  active ? "border-2 border-royal bg-card" : "border-border",
+                )}
                 style={{ animationDelay: `${index * 140}ms` }}
                 data-active={active ? "true" : "false"}
                 aria-hidden

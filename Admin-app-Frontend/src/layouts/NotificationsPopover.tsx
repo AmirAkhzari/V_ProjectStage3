@@ -25,10 +25,15 @@ export default function NotificationsPopover() {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative" aria-label="اعلان‌ها">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="relative rounded-full border border-border bg-card hover:bg-fill"
+          aria-label="اعلان‌ها"
+        >
           <Bell />
           {unread + pending > 0 ? (
-            <span className="absolute top-1 left-1 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold text-white tabular-nums">
+            <span className="absolute -top-0.5 -left-0.5 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold text-white tabular-nums">
               {toFaNum(unread + pending)}
             </span>
           ) : null}

@@ -11,12 +11,12 @@ type Props = {
   disabled?: boolean;
 };
 
-/** Segmented numeric input, ported from the admin/client OTP slots. Length comes from the backend. */
+/** Segmented numeric input matching Client App ice-blue slots with deep navy/royal active ring. */
 export default function CodeSlots({ digits, refs, onDigit, onBackspace, error, disabled }: Props) {
   const [focused, setFocused] = useState(0);
   return (
     <div
-      className={cn("flex justify-between gap-2", error && "otp-slots-error")}
+      className={cn("flex justify-between gap-2.5", error && "otp-slots-error")}
       dir="ltr"
       role="group"
       aria-label="کد تحویل"
@@ -29,14 +29,16 @@ export default function CodeSlots({ digits, refs, onDigit, onBackspace, error, d
           <label
             key={index}
             className={cn(
-              "relative block h-[72px] min-w-0 flex-1 cursor-text rounded-[16px]",
-              error && "ring-2 ring-error/60",
+              "relative block h-[68px] min-w-0 flex-1 cursor-text rounded-[16px] transition-shadow sm:h-[74px]",
+              error && "ring-2 ring-error/70",
             )}
             onPointerDown={() => {
               if (!disabled) refs.current?.[index]?.focus();
             }}
           >
             <input
+              id={`code-slot-${index + 1}`}
+              name={`code-slot-${index + 1}`}
               ref={(el) => {
                 if (refs.current) refs.current[index] = el;
               }}
@@ -61,12 +63,15 @@ export default function CodeSlots({ digits, refs, onDigit, onBackspace, error, d
               className="absolute inset-0 z-10 size-full cursor-text bg-transparent text-center text-transparent caret-transparent outline-none disabled:cursor-wait"
             />
             {filled ? (
-              <span className="otp-digit pointer-events-none absolute inset-0 flex items-center justify-center rounded-[16px] bg-fill text-[28px] font-bold">
+              <span className="otp-digit pointer-events-none absolute inset-0 flex items-center justify-center rounded-[16px] border-2 border-accent bg-fill text-[28px] font-extrabold text-foreground">
                 {toFaDigits(digit)}
               </span>
             ) : (
               <span
-                className="otp-skel pointer-events-none absolute inset-0 rounded-[16px] bg-gray-5"
+                className={cn(
+                  "otp-skel pointer-events-none absolute inset-0 rounded-[16px] border bg-fill",
+                  active ? "border-2 border-accent bg-card" : "border-separator",
+                )}
                 style={{ animationDelay: `${index * 140}ms` }}
                 data-active={active ? "true" : "false"}
                 aria-hidden

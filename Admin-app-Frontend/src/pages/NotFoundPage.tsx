@@ -12,7 +12,7 @@ export default function NotFoundPage() {
       description="آدرس وارد شده وجود ندارد یا منتقل شده است."
       className="py-32"
       action={
-        <Button asChild variant="secondary">
+        <Button asChild variant="primary">
           <Link to={paths.dashboard}>بازگشت به داشبورد</Link>
         </Button>
       }

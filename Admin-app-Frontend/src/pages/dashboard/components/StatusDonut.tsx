@@ -4,11 +4,11 @@ import { toFaNum } from "@/lib/format";
 import type { OrderStatus } from "@/types";
 
 const COLORS: Record<OrderStatus, string> = {
-  pending: "var(--color-chart-5)",
-  confirmed: "var(--color-chart-4)",
-  packing: "var(--color-chart-3)",
-  shipped: "var(--color-chart-2)",
-  delivered: "var(--color-chart-1)",
+  pending: "var(--chart-3)",
+  confirmed: "var(--chart-2)",
+  packing: "var(--chart-4)",
+  shipped: "var(--chart-5)",
+  delivered: "var(--chart-1)",
   cancelled: "var(--color-destructive)",
 };
 

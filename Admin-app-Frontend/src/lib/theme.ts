@@ -1,8 +1,8 @@
 export type Theme = "light" | "dark";
 
 export const UI_STORAGE_KEY = "visitor-admin:ui:v1";
-const LIGHT_BG = "#F2F2F7";
-const DARK_BG = "#000000";
+const LIGHT_BG = "#FFFFFF";
+const DARK_BG = "#0B1120";
 
 export function readStoredTheme(): Theme {
   try {
