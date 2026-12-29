@@ -1,4 +1,3 @@
-// Copied from ../FrontEnd/src/components/ui/VisitorLogo.tsx
 import { cn } from "@/lib/utils";
 
 export default function VisitorLogo({
@@ -10,12 +9,17 @@ export default function VisitorLogo({
   suffix?: string;
   className?: string;
 }) {
+  const lg = size === "lg";
   return (
-    <div className={cn("inline-flex items-baseline", size === "lg" ? "gap-2.5" : "gap-1.5", className)}>
-      <span className={cn("self-center rounded-full bg-primary", size === "lg" ? "size-2.5" : "size-1.5")} />
-      <span className={cn("font-black tracking-tight", size === "lg" ? "text-[34px]" : "text-[19px]")}>ویزیتور</span>
+    <div className={cn("inline-flex items-center", lg ? "gap-2.5" : "gap-2", className)}>
+      <span className={cn("font-black tracking-tight text-royal", lg ? "text-[34px]" : "text-[20px]")}>ویزیتور</span>
       {suffix ? (
-        <span className={cn("font-medium text-label-secondary", size === "lg" ? "text-[15px]" : "text-[12px]")}>
+        <span
+          className={cn(
+            "rounded-full border border-border bg-fill font-bold text-royal",
+            lg ? "px-3 py-1 text-[13px]" : "px-2.5 py-0.5 text-[11px]",
+          )}
+        >
           {suffix}
         </span>
       ) : null}

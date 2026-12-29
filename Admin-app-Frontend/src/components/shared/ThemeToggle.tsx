@@ -9,7 +9,13 @@ export default function ThemeToggle() {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon" onClick={toggle} aria-label={theme === "dark" ? "حالت روشن" : "حالت تیره"}>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={toggle}
+          className="rounded-full border border-border bg-card text-foreground hover:bg-fill"
+          aria-label={theme === "dark" ? "حالت روشن" : "حالت تیره"}
+        >
           {theme === "dark" ? <Sun /> : <Moon />}
         </Button>
       </TooltipTrigger>

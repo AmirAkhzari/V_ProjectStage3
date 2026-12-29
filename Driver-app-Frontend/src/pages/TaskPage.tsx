@@ -42,10 +42,10 @@ export default function TaskPage() {
     return (
       <>
         <BackHeader title="جزئیات تحویل" />
-        <div className="space-y-3 p-4">
-          <Skeleton className="h-40" />
+        <div className="mx-auto w-full max-w-5xl space-y-4 p-4 md:p-6">
+          <Skeleton className="h-44" />
           <Skeleton className="h-28" />
-          <Skeleton className="h-48" />
+          <Skeleton className="h-52" />
         </div>
       </>
     );
@@ -54,7 +54,9 @@ export default function TaskPage() {
     return (
       <>
         <BackHeader title="جزئیات تحویل" />
-        <QueryError error={error} onRetry={() => void refetch()} />
+        <div className="mx-auto w-full max-w-3xl p-4 md:p-6">
+          <QueryError error={error} onRetry={() => void refetch()} />
+        </div>
       </>
     );
   }
@@ -62,16 +64,23 @@ export default function TaskPage() {
     return (
       <>
         <BackHeader title="جزئیات تحویل" />
-        <EmptyState
-          icon={<SearchX />}
-          title="این تحویل پیدا نشد"
-          body="ممکن است این سفارش به راننده دیگری سپرده شده یا از مسیر شما حذف شده باشد."
-          action={
-            <Link to="/route" className="flex h-11 items-center justify-center rounded-xl bg-fill font-semibold">
-              بازگشت به مسیر
-            </Link>
-          }
-        />
+        <div className="mx-auto w-full max-w-xl p-4 md:p-8">
+          <div className="card-elev rounded-[24px]">
+            <EmptyState
+              icon={<SearchX />}
+              title="این تحویل پیدا نشد"
+              body="ممکن است این سفارش به راننده دیگری سپرده شده یا از مسیر شما حذف شده باشد."
+              action={
+                <Link
+                  to="/route"
+                  className="flex h-11 items-center justify-center rounded-full bg-cta px-5 font-semibold text-white"
+                >
+                  بازگشت به مسیر
+                </Link>
+              }
+            />
+          </div>
+        </div>
       </>
     );
   }
@@ -88,109 +97,144 @@ export default function TaskPage() {
           <button
             type="button"
             onClick={() => void refetch()}
-            className="flex size-11 items-center justify-center text-accent"
+            className="flex size-10 items-center justify-center rounded-full border border-separator bg-card text-accent transition-colors hover:bg-fill"
             aria-label="به‌روزرسانی"
           >
-            <RefreshCw className={`size-5 ${isRefetching ? "animate-spin" : ""}`} />
+            <RefreshCw className={`size-4 ${isRefetching ? "animate-spin" : ""}`} />
           </button>
         }
       />
-      <div className="flex-1 overflow-y-auto">
+
+      <div className="flex-1">
         {changed ? (
-          <div role="status" className="fade-in flex items-center gap-2 bg-accent px-4 py-2.5 text-[14px] text-inverse">
-            <Info className="size-4 shrink-0" aria-hidden />
+          <div
+            role="status"
+            className="fade-in flex items-center justify-center gap-2 bg-hero px-4 py-2.5 text-[14px] text-white"
+          >
+            <Info className="size-4 shrink-0 text-cta" aria-hidden />
             وضعیت این تحویل همین الان تغییر کرد.
           </div>
         ) : null}
 
-        <div className="space-y-3 p-4 pb-6">
+        <div className="mx-auto max-w-5xl px-4 py-5 pb-28 md:px-6 md:py-6 md:pb-10">
           {!isToday ? (
-            <div className="flex items-center gap-2 rounded-xl bg-fill px-3.5 py-2.5 text-[13px] text-label-secondary">
-              <Clock className="size-4 shrink-0" aria-hidden />
+            <div className="mb-4 flex items-center gap-2 rounded-[16px] border border-separator bg-fill px-4 py-3 text-[13px] font-medium text-label-secondary">
+              <Clock className="size-4 shrink-0 text-accent" aria-hidden />
               این تحویل مربوط به {dayLabel(task.deliveryDate)} است و فقط برای مشاهده باز شده.
             </div>
           ) : null}
 
-          <section className="rounded-2xl bg-card p-4">
-            <div className="flex items-start justify-between gap-3">
-              <h1 className="text-[22px] leading-8 font-extrabold">{task.shop.name}</h1>
-              <StatusPill state={state} />
-            </div>
-            <div className="mt-2 flex items-start gap-2 text-[15px] leading-7">
-              <MapPin className="mt-1.5 size-4 shrink-0 text-label-secondary" aria-hidden />
-              <span>
-                {task.shop.city}، {task.shop.address}
-              </span>
-            </div>
-            <div className="mt-1 text-[14px] text-label-secondary">
-              {dayLabel(task.deliveryDate)}، ساعت {slotLabel(task.deliverySlot)}
-            </div>
-            {open ? (
-              <div className="mt-4 grid grid-cols-2 gap-2">
-                <Button size="md" variant="secondary" onClick={() => setNavOpen(true)}>
-                  <Navigation /> مسیریابی
-                </Button>
-                <a
-                  href={`tel:${task.shop.phone}`}
-                  className="flex h-11 items-center justify-center gap-2 rounded-xl bg-fill text-[15px] font-semibold"
-                >
-                  <Phone className="size-5" /> تماس
-                </a>
-              </div>
-            ) : null}
-            <NavigateSheet shop={task.shop} open={navOpen} onClose={() => setNavOpen(false)} />
-          </section>
+          <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
+            <div className="space-y-4">
+              <section className="rounded-[24px] bg-hero p-5 text-white shadow-[var(--shadow-elev-2)] md:p-6">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <span className="ltr text-[12px] font-semibold text-white/65">{task.orderNumber}</span>
+                    <h1 className="mt-1 text-[24px] leading-8 font-black">{task.shop.name}</h1>
+                  </div>
+                  <StatusPill state={state} inverted />
+                </div>
 
-          {task.instructions && open ? (
-            <section className="flex gap-3 rounded-2xl bg-card p-4">
-              <Info className="mt-0.5 size-5 shrink-0" aria-hidden />
-              <div>
-                <div className="text-[14px] font-semibold">توضیحات تحویل</div>
-                <p className="mt-0.5 text-[14px] leading-6 text-label-secondary">{task.instructions}</p>
-              </div>
-            </section>
-          ) : null}
+                <div className="mt-4 flex items-start gap-2 text-[14px] leading-7 text-white/85">
+                  <MapPin className="mt-1.5 size-4 shrink-0 text-cta" aria-hidden />
+                  <span>
+                    {task.shop.city}، {task.shop.address}
+                  </span>
+                </div>
+                <div className="mt-2 inline-flex rounded-full bg-white/12 px-3 py-1 text-[12px] font-semibold">
+                  {dayLabel(task.deliveryDate)}، ساعت {slotLabel(task.deliverySlot)}
+                </div>
 
-          <VerificationPanel task={task} state={state} />
+                {open ? (
+                  <div className="mt-5 grid grid-cols-2 gap-2.5">
+                    <Button pill onClick={() => setNavOpen(true)}>
+                      <Navigation /> مسیریابی
+                    </Button>
+                    <a
+                      href={`tel:${task.shop.phone}`}
+                      className="flex h-[54px] items-center justify-center gap-2 rounded-full bg-white/14 px-4 text-[16px] font-semibold text-white transition-colors hover:bg-white/20"
+                    >
+                      <Phone className="size-5" /> تماس
+                    </a>
+                  </div>
+                ) : null}
+                <NavigateSheet shop={task.shop} open={navOpen} onClose={() => setNavOpen(false)} />
+              </section>
 
-          <section className="rounded-2xl bg-card p-4">
-            <div className="mb-2 flex items-center justify-between">
-              <h2 className="text-[15px] font-semibold">خلاصه سفارش</h2>
-              <span className="ltr text-[14px] font-semibold text-label-secondary">{task.orderNumber}</span>
-            </div>
-            <ul className="divide-y divide-separator">
-              {task.items.map((item) => (
-                <li key={item.id} className="flex items-center justify-between gap-3 py-2.5 text-[14px]">
-                  <span className="min-w-0 flex-1 leading-6">{item.name}</span>
-                  <span className="shrink-0 font-semibold">{toFaNum(item.qty)} کارتن</span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-1 flex justify-between border-t border-separator pt-3 text-[15px] font-bold">
-              <span>جمع</span>
-              <span>
-                {toFaNum(task.itemsCount)} قلم، {toFaNum(task.cartons)} کارتن
-              </span>
-            </div>
-          </section>
+              {task.instructions && open ? (
+                <section className="flex gap-3 rounded-[20px] border border-separator bg-fill p-4">
+                  <Info className="mt-0.5 size-5 shrink-0 text-accent" aria-hidden />
+                  <div>
+                    <div className="text-[14px] font-bold text-foreground">توضیحات تحویل</div>
+                    <p className="mt-0.5 text-[14px] leading-6 text-label-secondary">{task.instructions}</p>
+                  </div>
+                </section>
+              ) : null}
 
-          <section className="rounded-2xl bg-card p-4 text-[14px]">
-            <div className="flex items-center justify-between">
-              <span className="text-label-secondary">تلفن فروشگاه</span>
-              <a href={`tel:${task.shop.phone}`} className="ltr font-semibold">
-                {formatPhoneDisplay(task.shop.phone)}
-              </a>
+              <VerificationPanel task={task} state={state} />
             </div>
-          </section>
+
+            <div className="space-y-4">
+              <section className="card-elev rounded-[24px] p-5">
+                <div className="mb-3 flex items-center justify-between">
+                  <h2 className="text-[16px] font-extrabold text-foreground">خلاصه سفارش</h2>
+                  <span className="ltr rounded-full border border-separator bg-fill px-2.5 py-0.5 text-[12px] font-semibold text-accent">
+                    {task.orderNumber}
+                  </span>
+                </div>
+                <ul className="divide-y divide-separator">
+                  {task.items.map((item) => (
+                    <li key={item.id} className="flex items-center justify-between gap-3 py-3 text-[14px]">
+                      <span className="min-w-0 flex-1 leading-6 text-foreground">{item.name}</span>
+                      <span className="shrink-0 rounded-full bg-fill px-2.5 py-0.5 text-[13px] font-bold text-accent">
+                        {toFaNum(item.qty)} کارتن
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-2 flex justify-between border-t border-separator pt-3.5 text-[15px] font-extrabold text-foreground">
+                  <span>جمع</span>
+                  <span>
+                    {toFaNum(task.itemsCount)} قلم، {toFaNum(task.cartons)} کارتن
+                  </span>
+                </div>
+              </section>
+
+              <section className="card-elev rounded-[20px] p-4 text-[14px]">
+                <div className="flex items-center justify-between">
+                  <span className="text-label-secondary">تلفن فروشگاه</span>
+                  <a href={`tel:${task.shop.phone}`} className="ltr font-bold text-accent">
+                    {formatPhoneDisplay(task.shop.phone)}
+                  </a>
+                </div>
+              </section>
+
+              {task.verification.canSubmitCode ? (
+                <div className="hidden rounded-[24px] border border-separator bg-fill p-4 md:block">
+                  <p className="mb-3 text-center text-[13px] font-medium text-label-secondary">
+                    کد تحویل را از مشتری دریافت کنید.
+                  </p>
+                  <Link
+                    to={`/tasks/${task.id}/code`}
+                    className="flex h-[54px] items-center justify-center gap-2 rounded-full bg-cta text-[16px] font-bold text-white shadow-[0_4px_14px_rgb(59_130_246/0.28)] transition-colors hover:bg-cta-hover"
+                  >
+                    <KeyRound className="size-5" aria-hidden /> ثبت کد تحویل
+                  </Link>
+                </div>
+              ) : null}
+            </div>
+          </div>
         </div>
       </div>
 
       {task.verification.canSubmitCode ? (
-        <div className="shrink-0 border-t border-separator bg-card/90 px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] backdrop-blur-xl">
-          <p className="mb-2 text-center text-[13px] text-label-secondary">کد تحویل را از مشتری دریافت کنید.</p>
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-separator bg-[var(--surface-tab)] px-4 pt-3 pb-[max(14px,env(safe-area-inset-bottom))] backdrop-blur-xl md:hidden">
+          <p className="mb-2 text-center text-[12px] font-medium text-label-secondary">
+            کد تحویل را از مشتری دریافت کنید.
+          </p>
           <Link
             to={`/tasks/${task.id}/code`}
-            className="flex h-[56px] items-center justify-center gap-2 rounded-[14px] bg-accent text-[17px] font-bold text-inverse"
+            className="flex h-[54px] items-center justify-center gap-2 rounded-full bg-cta text-[16px] font-bold text-white shadow-[0_4px_14px_rgb(59_130_246/0.28)]"
           >
             <KeyRound className="size-5" aria-hidden /> ثبت کد تحویل
           </Link>
@@ -230,25 +274,30 @@ function VerificationPanel({ task, state }: { task: DriverTask; state: StopUiSta
         : "این سفارش لغو شد"
       : copy.title;
   const danger = reason === "rejected" || reason === "rate_limited";
+  const awaiting = reason === "awaiting_confirmation";
 
   return (
     <section
       aria-label="وضعیت تحویل"
-      className={`rounded-2xl p-4 ${reason === "awaiting_confirmation" ? "bg-accent text-inverse" : "bg-card"}`}
+      className={
+        awaiting
+          ? "rounded-[24px] bg-accent p-5 text-inverse shadow-[var(--shadow-elev-1)]"
+          : danger
+            ? "rounded-[24px] border border-error/25 bg-error/8 p-5"
+            : "card-elev rounded-[24px] p-5"
+      }
     >
       <div className="flex items-start gap-3">
         <span
           className={`flex size-10 shrink-0 items-center justify-center rounded-full [&_svg]:size-5 ${
-            reason === "awaiting_confirmation" ? "bg-inverse/15" : danger ? "bg-error/12 text-error" : "bg-fill"
+            awaiting ? "bg-white/15 text-white" : danger ? "bg-error/15 text-error" : "bg-fill text-accent"
           }`}
         >
           {icon}
         </span>
         <div className="min-w-0 flex-1">
           <div className="text-[16px] font-bold">{title}</div>
-          <p
-            className={`mt-0.5 text-[14px] leading-6 ${reason === "awaiting_confirmation" ? "opacity-80" : "text-label-secondary"}`}
-          >
+          <p className={`mt-1 text-[14px] leading-6 ${awaiting ? "text-white/85" : "text-label-secondary"}`}>
             {reason === "cancelled" && state === "reassigned"
               ? "این سفارش به راننده دیگری سپرده شد. نیازی به تحویل آن نیست."
               : reason === "rate_limited" && task.verification.lockedUntil
@@ -256,12 +305,12 @@ function VerificationPanel({ task, state }: { task: DriverTask; state: StopUiSta
                 : copy.body}
           </p>
           {task.rejectionReason && reason === "rejected" ? (
-            <p className="mt-2 rounded-xl bg-fill p-3 text-[14px] leading-6">
-              <span className="font-semibold">دلیل: </span>
+            <p className="mt-2.5 rounded-[14px] border border-error/20 bg-card p-3 text-[14px] leading-6 text-foreground">
+              <span className="font-bold">دلیل: </span>
               {task.rejectionReason}
             </p>
           ) : null}
-          <dl className="mt-2 space-y-0.5 text-[13px] opacity-80">
+          <dl className="mt-2.5 space-y-0.5 text-[13px] opacity-85">
             {task.submittedAt ? (
               <div className="flex gap-1">
                 <dt>ثبت کد:</dt>
@@ -281,10 +330,10 @@ function VerificationPanel({ task, state }: { task: DriverTask; state: StopUiSta
               </div>
             ) : null}
           </dl>
-          {(reason === "rejected" || reason === "rate_limited") && distributorPhone ? (
+          {danger && distributorPhone ? (
             <a
               href={`tel:${distributorPhone}`}
-              className="mt-3 flex h-11 items-center justify-center gap-2 rounded-xl bg-fill text-[15px] font-semibold text-foreground"
+              className="mt-3 flex h-11 items-center justify-center gap-2 rounded-full border border-separator bg-card text-[14px] font-semibold text-accent"
             >
               <Phone className="size-4" /> تماس با شرکت پخش
             </a>

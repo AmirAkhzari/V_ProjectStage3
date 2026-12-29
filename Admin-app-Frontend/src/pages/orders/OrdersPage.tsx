@@ -93,7 +93,7 @@ export default function OrdersPage() {
         cell: ({ row }) => (
           <Link
             to={paths.order(row.original.id)}
-            className="ltr inline-block font-semibold hover:underline"
+            className="ltr inline-block font-bold whitespace-nowrap text-royal hover:underline"
             onClick={(e) => e.stopPropagation()}
           >
             {row.original.number}
@@ -103,7 +103,7 @@ export default function OrdersPage() {
       {
         accessorKey: "retailerName",
         header: "فروشگاه",
-        cell: ({ getValue }) => <span className="block max-w-44 truncate">{getValue<string>()}</span>,
+        cell: ({ getValue }) => <span className="block max-w-36 truncate">{getValue<string>()}</span>,
       },
       ...(isDistributor
         ? []
@@ -112,7 +112,7 @@ export default function OrdersPage() {
               accessorKey: "distributorName",
               header: "شرکت پخش",
               cell: ({ getValue }) => (
-                <span className="block max-w-44 truncate text-label-secondary">{getValue<string>()}</span>
+                <span className="block max-w-32 truncate text-label-secondary">{getValue<string>()}</span>
               ),
             } as ColumnDef<Order, unknown>,
           ]),

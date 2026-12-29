@@ -81,12 +81,12 @@ export default function OtpPage() {
       <button
         type="button"
         onClick={() => navigate(paths.login)}
-        className="inline-flex w-fit items-center gap-1 text-[12px] text-label-secondary hover:text-foreground"
+        className="inline-flex h-8 w-fit items-center gap-1 rounded-full border border-border bg-fill px-3 text-[12px] font-semibold text-royal transition-colors hover:bg-fill-secondary"
       >
         <ArrowRight className="size-3.5" /> تغییر شماره
       </button>
       <div>
-        <h1 className="text-[22px] font-semibold">کد تایید</h1>
+        <h1 className="text-[24px] font-black tracking-tight text-foreground">کد تایید</h1>
         <p className="mt-1 text-[13px] text-label-secondary">
           کد {toFaDigits(LENGTH)} رقمی ارسال‌شده به{" "}
           <span className="ltr inline-block font-semibold text-foreground">{formatPhoneDisplay(phone)}</span> را وارد

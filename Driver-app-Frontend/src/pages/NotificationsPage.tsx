@@ -34,16 +34,16 @@ export default function NotificationsPage() {
             <button
               type="button"
               onClick={() => markRead.mutate(undefined)}
-              className="h-11 px-2 text-[14px] font-semibold text-accent"
+              className="inline-flex h-9 items-center rounded-full border border-separator bg-card px-3 text-[13px] font-semibold text-accent hover:bg-fill"
             >
               خواندن همه
             </button>
           ) : null
         }
       />
-      <div className="flex-1 overflow-y-auto p-4">
+      <div className="mx-auto w-full max-w-3xl flex-1 p-4 md:p-6">
         {isLoading ? (
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {Array.from({ length: 4 }, (_, i) => (
               <Skeleton key={i} className="h-20" />
             ))}
@@ -51,43 +51,47 @@ export default function NotificationsPage() {
         ) : error ? (
           <QueryError error={error} onRetry={() => void refetch()} />
         ) : !data?.length ? (
-          <EmptyState
-            icon={<BellOff />}
-            title="اعلانی ندارید"
-            body="تخصیص سفارش جدید و تغییرات مسیر اینجا اطلاع داده می‌شود."
-          />
+          <div className="card-elev rounded-[24px]">
+            <EmptyState
+              icon={<BellOff />}
+              title="اعلانی ندارید"
+              body="تخصیص سفارش جدید و تغییرات مسیر اینجا اطلاع داده می‌شود."
+            />
+          </div>
         ) : (
-          <ul className="overflow-hidden rounded-2xl bg-card">
+          <ul className="card-elev divide-y divide-separator overflow-hidden rounded-[24px]">
             {data.map((n) => {
               const Icon = ICONS[n.kind];
               const danger = n.kind === "delivery_rejected" || n.kind === "order_cancelled";
               return (
-                <li key={n.id} className="border-b border-separator last:border-0">
+                <li key={n.id}>
                   <button
                     type="button"
                     onClick={() => {
                       if (!n.readAt) markRead.mutate([n.id]);
                       if (n.deliveryId) navigate(`/tasks/${n.deliveryId}`);
                     }}
-                    className="flex w-full items-start gap-3 p-4 text-right"
+                    className="flex w-full items-start gap-3.5 p-4 text-right transition-colors hover:bg-fill/50"
                   >
                     <span
                       className={cn(
-                        "flex size-10 shrink-0 items-center justify-center rounded-full",
-                        danger ? "bg-error/12 text-error" : "bg-fill",
+                        "flex size-10 shrink-0 items-center justify-center rounded-full border",
+                        danger ? "border-error/20 bg-error/10 text-error" : "border-separator bg-fill text-accent",
                       )}
                     >
                       <Icon className="size-5" aria-hidden />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center justify-between gap-2">
-                        <span className={cn("text-[15px]", n.readAt ? "font-medium" : "font-bold")}>{n.title}</span>
+                        <span className={cn("text-[15px] text-foreground", n.readAt ? "font-medium" : "font-bold")}>
+                          {n.title}
+                        </span>
                         <span className="shrink-0 text-[12px] text-label-secondary">{relativeLabel(n.createdAt)}</span>
                       </span>
-                      <span className="mt-0.5 block text-[14px] leading-6 text-label-secondary">{n.body}</span>
+                      <span className="mt-0.5 block text-[13px] leading-6 text-label-secondary">{n.body}</span>
                     </span>
                     {!n.readAt ? (
-                      <span className="mt-2 size-2.5 shrink-0 rounded-full bg-error" aria-label="خوانده‌نشده" />
+                      <span className="mt-2 size-2.5 shrink-0 rounded-full bg-cta" aria-label="خوانده‌نشده" />
                     ) : null}
                   </button>
                 </li>

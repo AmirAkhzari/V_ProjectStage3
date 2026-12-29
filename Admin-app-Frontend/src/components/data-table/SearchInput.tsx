@@ -15,12 +15,12 @@ export default function SearchInput({
 }) {
   return (
     <div className={cn("relative w-full max-w-xs", className)}>
-      <Search className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-label-tertiary" />
+      <Search className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-royal" />
       <Input
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="h-9 rounded-lg pr-9 pl-8 text-[13px]"
+        className="h-9 rounded-full pr-9 pl-8 text-[13px]"
       />
       {value ? (
         <button

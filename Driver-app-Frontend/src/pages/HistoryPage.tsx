@@ -27,9 +27,9 @@ export default function HistoryPage() {
   }, [data]);
 
   return (
-    <div className="flex-1 overflow-y-auto pb-6">
+    <div className="mx-auto w-full max-w-6xl flex-1 px-4 pt-4 pb-8 md:px-6 md:py-6">
       <LargeHeader title="تاریخچه تحویل" />
-      <div className="no-scrollbar flex gap-2 overflow-x-auto px-4 pb-3">
+      <div className="mb-5 flex flex-wrap gap-2 pb-1">
         {HISTORY_FILTERS.map((f) => (
           <button
             key={f.id}
@@ -37,24 +37,27 @@ export default function HistoryPage() {
             onClick={() => setFilter(f.id)}
             aria-pressed={filter === f.id}
             className={cn(
-              "h-9 shrink-0 rounded-full px-4 text-[14px] font-semibold",
-              filter === f.id ? "bg-accent text-inverse" : "bg-card text-label-secondary",
+              "h-10 shrink-0 rounded-full px-4 text-[14px] font-semibold transition-colors",
+              filter === f.id
+                ? "bg-accent text-inverse"
+                : "border border-separator bg-fill text-foreground hover:bg-fill-secondary",
             )}
           >
             {f.label}
           </button>
         ))}
       </div>
-      <div className="px-4">
-        {isLoading ? (
-          <div className="space-y-2.5">
-            {Array.from({ length: 4 }, (_, i) => (
-              <Skeleton key={i} className="h-24" />
-            ))}
-          </div>
-        ) : error ? (
-          <QueryError error={error} onRetry={() => void refetch()} />
-        ) : groups.length === 0 ? (
+
+      {isLoading ? (
+        <div className="grid gap-3 md:grid-cols-2">
+          {Array.from({ length: 4 }, (_, i) => (
+            <Skeleton key={i} className="h-24" />
+          ))}
+        </div>
+      ) : error ? (
+        <QueryError error={error} onRetry={() => void refetch()} />
+      ) : groups.length === 0 ? (
+        <div className="card-elev rounded-[24px]">
           <EmptyState
             icon={<History />}
             title="موردی پیدا نشد"
@@ -64,20 +67,26 @@ export default function HistoryPage() {
                 : "در این دسته تحویلی وجود ندارد."
             }
           />
-        ) : (
-          groups.map(([k, stops]) => (
-            <section key={k} className="mb-4">
-              <h2 className="mb-2 flex items-baseline justify-between px-1">
-                <span className="text-[15px] font-bold">{dayLabel(k)}</span>
-                <span className="text-[12px] text-label-secondary">{toFaNum(stops.length)} مورد</span>
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {groups.map(([k, stops]) => (
+            <section key={k}>
+              <h2 className="mb-3 flex items-center justify-between px-1">
+                <span className="text-[16px] font-extrabold text-foreground">{dayLabel(k)}</span>
+                <span className="rounded-full border border-separator bg-fill px-2.5 py-0.5 text-[12px] font-semibold text-accent">
+                  {toFaNum(stops.length)} مورد
+                </span>
               </h2>
-              {stops.map((s) => (
-                <StopRow key={s.id} stop={s} state={stopUiState(s)} meta={historyMeta(s)} />
-              ))}
+              <div className="grid gap-x-4 md:grid-cols-2">
+                {stops.map((s) => (
+                  <StopRow key={s.id} stop={s} state={stopUiState(s)} meta={historyMeta(s)} />
+                ))}
+              </div>
             </section>
-          ))
-        )}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -122,7 +122,7 @@ export default function DataTable<T>({
         </div>
       ) : null}
 
-      <div className="rounded-[10px] bg-card">
+      <div className="card-elev overflow-hidden rounded-[20px]">
         <Table>
           <TableHeader className={cn(stickyHeader && "sticky top-0 z-10 bg-card")}>
             {table.getHeaderGroups().map((headerGroup) => (

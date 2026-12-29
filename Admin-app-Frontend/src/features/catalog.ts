@@ -74,6 +74,18 @@ export function useDeleteProduct() {
   });
 }
 
+export function useUploadProductImage() {
+  return useMutation({
+    mutationFn: (file: File) => api.uploadProductImage(file),
+    onSuccess: () => {
+      toast.success("تصویر با موفقیت آپلود شد");
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "خطا در آپلود تصویر");
+    },
+  });
+}
+
 export function useStock() {
   const scope = useScopeKey();
   const distributorId = useActiveDistributorId();
