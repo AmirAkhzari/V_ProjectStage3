@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import Fastify, { type FastifyPluginAsync } from 'fastify';
 import swagger from '@fastify/swagger';
 import type { DestinationStream } from 'pino';
@@ -186,3 +187,22 @@ export async function buildApp(options: BuildAppOptions) {
 }
 
 export type App = Awaited<ReturnType<typeof buildApp>>;
+
+let serverlessAppPromise: Promise<App> | null = null;
+
+export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!serverlessAppPromise) {
+    const { createRuntimeApp } = await import('./main.js');
+    serverlessAppPromise = createRuntimeApp()
+      .then(async (app) => {
+        await app.ready();
+        return app;
+      })
+      .catch((error) => {
+        serverlessAppPromise = null;
+        throw error;
+      });
+  }
+  const app = await serverlessAppPromise;
+  app.server.emit('request', req, res);
+}
