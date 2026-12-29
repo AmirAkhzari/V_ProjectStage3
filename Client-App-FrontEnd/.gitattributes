@@ -17,6 +17,9 @@
 *.ai                 filter=lfs diff=lfs merge=lfs -text
 *.sketch             filter=lfs diff=lfs merge=lfs -text
 
+# Serve banner images directly via Git so Vercel deployments receive raw binaries
+public/images/banners/*.jpg !filter !diff !merge binary
+
 # ---------------------------------------------------------------------------
 # Video
 # ---------------------------------------------------------------------------

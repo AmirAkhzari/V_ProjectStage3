@@ -1,10 +1,15 @@
 import type { InputHTMLAttributes } from "react";
 
-export default function TextField({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
+type Props = InputHTMLAttributes<HTMLInputElement> & {
+  tone?: "soft" | "softer";
+};
+
+export default function TextField({ className = "", tone = "soft", ...props }: Props) {
+  const bg = tone === "softer" ? "bg-surface-gray" : "bg-fill";
   return (
     <input
       {...props}
-      className={`w-full h-[50px] rounded-[12px] border-0 bg-fill px-4 text-[17px] outline-none placeholder:text-label-tertiary focus:bg-fill-secondary ${className}`}
+      className={`w-full min-h-[48px] rounded-[8px] border-2 border-transparent ${bg} px-4 py-3 text-[16px] font-normal text-text-primary outline-none placeholder:text-label-tertiary focus:border-[#3b82f6] transition-colors ${className}`}
     />
   );
 }

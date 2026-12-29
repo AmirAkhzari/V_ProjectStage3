@@ -10,10 +10,10 @@ export default function EmptyState({
   body?: string;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center text-center px-10 py-16">
+    <div className="uber-card-soft flex flex-col items-center justify-center text-center px-8 py-12 my-4">
       <div className="mb-5">{icon}</div>
-      <div className="text-[17px] font-extrabold mb-2">{title}</div>
-      {body ? <p className="text-[13px] text-text-secondary leading-7 max-w-[260px]">{body}</p> : null}
+      <div className="uber-display-md text-[22px] text-text-primary mb-2">{title}</div>
+      {body ? <p className="text-[15px] text-text-secondary leading-6 max-w-[300px]">{body}</p> : null}
     </div>
   );
 }

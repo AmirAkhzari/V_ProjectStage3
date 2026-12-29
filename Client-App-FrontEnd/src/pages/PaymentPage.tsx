@@ -62,21 +62,40 @@ export default function PaymentPage() {
   return (
     <div className="relative flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center p-6 bg-page">
       {busy && <BrandedWaitScreen overlay />}
-      <div className="w-full bg-card rounded-[22px] p-5 border border-border" inert={busy || undefined}>
-        <div className="text-center mb-4">
-          <p className="text-[11px] text-text-secondary">پرداخت واقعی انجام نمی‌شود</p>
-          <p className="font-black text-lg mt-1">{subscription ? "تأیید اشتراک نمایشی" : "تأیید سفارش نمایشی"}</p>
+      <div className="w-full max-w-md uber-card-elevated border border-border/60 p-7" inert={busy || undefined}>
+        <div className="text-center mb-5">
+          <span className="rounded-[999px] bg-fill text-text-secondary text-[12px] font-medium px-3 py-1">
+            درگاه نمایشی · بدون پرداخت واقعی
+          </span>
+          <p className="uber-display-md text-[24px] mt-3">
+            {subscription ? "تأیید اشتراک نمایشی" : "تأیید سفارش نمایشی"}
+          </p>
         </div>
-        <div className="bg-surface-gray rounded-2xl p-4 text-center mb-4">
-          <div className="text-[12px] text-text-secondary">مبلغ نمایشی</div>
-          <div className="text-[26px] font-black mt-1">{amount != null ? `${toFaNum(amount)} تومان` : "—"}</div>
-          <div className="text-[12px] text-text-secondary mt-1">به شاپرک یا بانک وصل نیستیم؛ هیچ کارتی نگیرید.</div>
+        <div className="uber-card-dark p-5 text-center mb-5">
+          <div className="text-[12px] text-[#afafaf]">مبلغ نمایشی</div>
+          <div className="uber-display-xl text-[32px] text-white mt-1">
+            {amount != null ? `${toFaNum(amount)} تومان` : "—"}
+          </div>
+          <div className="text-[12px] text-[#afafaf] mt-1.5">
+            به شاپرک یا بانک وصل نیستیم؛ هیچ کارتی نگیرید.
+          </div>
         </div>
-        <p className="text-[12px] text-text-secondary leading-7 text-center mb-4">
-          {subscription ? "این مرحله اشتراک حرفه‌ای نمایشی را فعال یا رد می‌کند." : "این مرحله فقط نتیجه ثبت سفارش آزمایشی را مشخص می‌کند."}
+        <p className="text-[13px] text-text-secondary leading-6 text-center mb-5">
+          {subscription
+            ? "این مرحله اشتراک حرفه‌ای نمایشی را فعال یا رد می‌کند."
+            : "این مرحله فقط نتیجه ثبت سفارش آزمایشی را مشخص می‌کند."}
         </p>
-        <Button loading={busy} onClick={() => finish(failFlag ? "fail" : "ok")}>{subscription ? "تأیید اشتراک" : "تأیید ثبت سفارش"}</Button>
-        <Button variant="danger" className="mt-2.5" disabled={busy} onClick={() => finish("fail")}>انصراف</Button>
+        <Button loading={busy} onClick={() => finish(failFlag ? "fail" : "ok")}>
+          {subscription ? "تأیید اشتراک" : "تأیید ثبت سفارش"}
+        </Button>
+        <Button
+          variant="danger"
+          className="mt-2.5"
+          disabled={busy}
+          onClick={() => finish("fail")}
+        >
+          انصراف
+        </Button>
       </div>
     </div>
   );
@@ -86,11 +105,19 @@ export function PaymentFailedPage() {
   const navigate = useNavigate();
   return (
     <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center p-6 text-center bg-page">
-      <IlluFail />
-      <h1 className="text-[22px] font-black mb-3 mt-2">سفارش ثبت نشد</h1>
-      <p className="text-[13px] text-success bg-brand-tint border border-border rounded-2xl p-3 mb-6">هیچ مبلغی کسر نشد. سبد خرید دست‌نخورده مانده است.</p>
-      <Button onClick={() => navigate("/checkout")}>تلاش مجدد</Button>
-      <Button variant="ghost" className="mt-2.5" onClick={() => navigate("/cart")}>بازگشت به سبد</Button>
+      <div className="w-full max-w-md uber-card-soft p-8">
+        <div className="flex justify-center">
+          <IlluFail />
+        </div>
+        <h1 className="uber-display-md text-[24px] mb-3 mt-3">سفارش ثبت نشد</h1>
+        <p className="text-[13px] bg-card rounded-[12px] p-3.5 mb-6 text-text-secondary">
+          هیچ مبلغی کسر نشد. سبد خرید دست‌نخورده مانده است.
+        </p>
+        <Button onClick={() => navigate("/checkout")}>تلاش مجدد</Button>
+        <Button variant="secondary" className="mt-2.5" onClick={() => navigate("/cart")}>
+          بازگشت به سبد
+        </Button>
+      </div>
     </div>
   );
 }

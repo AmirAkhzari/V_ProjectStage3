@@ -30,7 +30,7 @@ export default function ProtectedLayout({ tabs = false }: { tabs?: boolean }) {
 
   if (!hydrated) {
     return (
-      <AppShell>
+      <AppShell surface="night">
         <BrandedWaitScreen />
       </AppShell>
     );
@@ -47,7 +47,7 @@ export default function ProtectedLayout({ tabs = false }: { tabs?: boolean }) {
   return (
     <AppShell>
       <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
-        {tabs && location.pathname === "/" ? <BrandHeader /> : null}
+        {tabs ? <BrandHeader /> : null}
         <Outlet />
         <PlanUpsell />
       </div>

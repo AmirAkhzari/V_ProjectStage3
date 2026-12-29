@@ -15,13 +15,13 @@ export default function ToastHost() {
   if (!toast) return null;
 
   return (
-    <div className="absolute top-3 inset-x-3 z-50">
-      <div className="toast-in mx-auto max-w-sm rounded-[14px] bg-accent text-inverse px-4 py-2.5 text-[13px] font-semibold flex items-center justify-center gap-3">
+    <div className="absolute top-4 inset-x-4 z-50 pointer-events-none">
+      <div className="toast-in pointer-events-auto mx-auto max-w-md rounded-[16px] uber-glass text-text-primary uber-elev-2 border px-5 py-3 text-[14px] font-medium flex items-center justify-center gap-3">
         <span className="text-center">{toast}</span>
         {toastAction ? (
           <button
             type="button"
-            className="shrink-0 underline underline-offset-2"
+            className="shrink-0 rounded-[999px] bg-ink text-inverse px-3.5 py-1 text-[12px] font-medium"
             onClick={() => {
               toastAction.onClick();
               setToast("");
