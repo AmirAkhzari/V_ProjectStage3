@@ -11,6 +11,7 @@ interface Step {
   id?: string;
   if?: string;
   run?: string;
+  'working-directory'?: string;
   uses?: string;
   env?: Record<string, string>;
   with?: Record<string, unknown>;
@@ -19,6 +20,7 @@ interface Job {
   if?: string;
   env?: Record<string, string>;
   environment?: string;
+  defaults?: { run?: { 'working-directory'?: string } };
   needs?: string | string[];
   'timeout-minutes'?: number;
   steps: Step[];
@@ -72,6 +74,23 @@ describe('PC: db-migrate workflow structure', () => {
     for (const name of ['plan', 'apply', 'verify', 'gate']) {
       expect(steps(name)[0]?.run).toContain('refs/heads/main');
     }
+  });
+
+  it('runs pre-checkout shell steps and the always-run summary from the existing workspace', () => {
+    for (const name of JOBS) {
+      const list = steps(name);
+      const checkout = list.findIndex((step) => step.uses?.startsWith('actions/checkout@'));
+      expect(checkout).toBeGreaterThan(-1);
+      for (const step of list.slice(0, checkout)) {
+        if (!step.run) continue;
+        const directory =
+          step['working-directory'] ?? job(name).defaults?.run?.['working-directory'];
+        expect([undefined, '.']).toContain(directory);
+      }
+    }
+    expect(apply.find((step) => step.name === 'Step summary (always)')?.['working-directory']).toBe(
+      '.',
+    );
   });
 
   it('pins the apply gate exactly: its if, and its confirmation check', () => {
