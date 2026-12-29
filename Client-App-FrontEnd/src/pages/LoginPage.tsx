@@ -156,7 +156,7 @@ export default function LoginPage() {
                     </button>
                   </div>
 
-                  <label className="block text-[14px] font-medium text-text-primary mb-2">
+                  <label htmlFor="login-phone" className="block text-[14px] font-medium text-text-primary mb-2">
                     شماره موبایل فروشگاه
                   </label>
                   <div className="flex items-center gap-3 rounded-[8px] bg-fill px-4 py-3 border-2 border-transparent focus-within:border-[#3b82f6] mb-3">
@@ -164,6 +164,7 @@ export default function LoginPage() {
                       <IconPhone />
                     </span>
                     <input
+                      id="login-phone"
                       value={phone}
                       onChange={(e) => {
                         setPhone(e.target.value);

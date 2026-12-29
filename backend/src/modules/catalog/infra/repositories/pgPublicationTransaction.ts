@@ -67,6 +67,44 @@ export function pgPublicationTransaction(
             );
           };
           const tx: PublicationTransaction = {
+            async reserveReplay({ actorId, distributorId, key, requestHash }) {
+              assertScope(distributorId);
+              const replayScope = `CATPUB:${scope}`;
+              await client.query("SELECT set_config('app.subject_id', $1, true)", [actorId]);
+              const inserted = await client.query(
+                `INSERT INTO platform.idempotency_keys (scope, subject_id, key, request_hash, created_at)
+                VALUES ($1,$2,$3,$4,now()) ON CONFLICT (scope,subject_id,key) DO NOTHING RETURNING key`,
+                [replayScope, actorId, key, requestHash],
+              );
+              if (inserted.rowCount === 1) return { kind: 'new' };
+              const existing = await client.query<{
+                request_hash: string;
+                status_code: number | null;
+                response: unknown;
+              }>(
+                'SELECT request_hash, status_code, response FROM platform.idempotency_keys WHERE scope=$1 AND subject_id=$2 AND key=$3',
+                [replayScope, actorId, key],
+              );
+              const row = existing.rows[0];
+              if (!row) throw new AppError('INTERNAL', 500, 'Invalid publication replay record');
+              return {
+                kind: 'existing',
+                requestHash: row.request_hash,
+                statusCode: row.status_code,
+                response: row.response,
+              };
+            },
+            async completeReplay({ actorId, distributorId, key, requestHash, response }) {
+              assertScope(distributorId);
+              await client.query("SELECT set_config('app.subject_id', $1, true)", [actorId]);
+              const saved = await client.query(
+                `UPDATE platform.idempotency_keys SET status_code=200, response=$5
+                WHERE scope=$1 AND subject_id=$2 AND key=$3 AND request_hash=$4 AND status_code IS NULL RETURNING key`,
+                [`CATPUB:${scope}`, actorId, key, requestHash, JSON.stringify(response)],
+              );
+              if (saved.rowCount !== 1)
+                throw new AppError('INTERNAL', 500, 'Invalid publication replay record');
+            },
             async loadForUpdate(distributorId, productId): Promise<LockedPublication> {
               assertScope(distributorId);
               const products = await client.query<{

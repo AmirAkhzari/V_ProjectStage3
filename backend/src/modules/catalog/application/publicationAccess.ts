@@ -23,6 +23,8 @@ export function authorizePublicationScope(
   if (
     claims.typ !== 'staff' ||
     snapshot.typ !== 'staff' ||
+    claims.sub.length === 0 ||
+    claims.sid.length === 0 ||
     claims.sub !== snapshot.accountId ||
     claims.sid !== snapshot.sid ||
     claims.sv !== snapshot.sessionVersion ||
