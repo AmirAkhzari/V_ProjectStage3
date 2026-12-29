@@ -12,7 +12,8 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useProduct, useSaveProduct } from "@/features/catalog";
+import { useProduct, useSaveProduct, useUploadProductImage } from "@/features/catalog";
+import ProductImageUpload from "./ProductImageUpload";
 import { useActiveDistributorId, useCan, useRole } from "@/store/useSessionStore";
 import { CATEGORIES, SUB_CATEGORIES } from "@/services/seed/catalog";
 import { toAsciiDigits, toFaNum } from "@/lib/format";
@@ -47,7 +48,7 @@ export default function ProductFormPage() {
   const { id } = useParams<{ id?: string }>();
   const isNew = !id;
   const navigate = useNavigate();
-  const canManage = useCan("products.manage");
+  const canManage = useCan(["products.manage", "stock.manage"]);
   const httpMode = import.meta.env.VITE_API_MODE === "http";
   const scope = useActiveDistributorId();
   const role = useRole();
@@ -60,6 +61,7 @@ export default function ProductFormPage() {
         product?.revision && ((role === "super_admin" && !scope) || (scope && product.ownerDistributorId === scope)),
       ));
   const save = useSaveProduct();
+  const uploadImage = useUploadProductImage();
 
   const form = useForm<FormValues, unknown, Parsed>({
     resolver: zodResolver(schema),
@@ -251,20 +253,15 @@ export default function ProductFormPage() {
             <CardHeader>
               <CardTitle>تصویر</CardTitle>
             </CardHeader>
-            <CardContent className="grid gap-3">
-              <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-fill">
-                {img ? (
-                  <img
-                    src={img}
-                    alt=""
-                    className="size-full object-cover"
-                    onError={(e) => ((e.target as HTMLImageElement).style.visibility = "hidden")}
-                  />
-                ) : null}
-              </div>
-              <FormField label="آدرس تصویر" htmlFor="img" error={errors.img?.message}>
-                <Input id="img" dir="ltr" readOnly={readOnly} {...form.register("img")} />
-              </FormField>
+            <CardContent>
+              <ProductImageUpload
+                value={img}
+                onChange={(next) => form.setValue("img", next, { shouldValidate: true, shouldDirty: true })}
+                onUpload={(file) => uploadImage.mutateAsync(file)}
+                disabled={readOnly}
+                uploading={uploadImage.isPending}
+                error={errors.img?.message}
+              />
             </CardContent>
           </Card>
           <Card>

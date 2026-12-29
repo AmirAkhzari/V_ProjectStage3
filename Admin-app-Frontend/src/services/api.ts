@@ -111,6 +111,7 @@ export interface AdminApi {
   getProducts(): Promise<Product[]>;
   getProduct(id: string): Promise<Product | null>;
   saveProduct(product: Omit<Product, "id" | "createdAt"> & { id?: string }): Promise<Product>;
+  uploadProductImage(file: File): Promise<{ url: string }>;
   setProductActive(id: string, active: boolean): Promise<void>;
   deleteProduct(id: string): Promise<void>;
 

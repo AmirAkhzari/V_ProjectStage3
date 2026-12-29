@@ -590,6 +590,23 @@ export const mockApi: AdminApi = {
     return product;
   },
 
+  async uploadProductImage(file) {
+    await delay(300);
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") resolve(reader.result);
+        else reject(new Error("خواندن فایل تصویر ناموفق بود"));
+      };
+      reader.onerror = () => reject(new Error("خواندن فایل تصویر ناموفق بود"));
+      reader.readAsDataURL(file);
+    });
+    const db = readDb();
+    audit(db, `آپلود تصویر محصول «${file.name}»`, "product");
+    writeDb(db);
+    return { url: dataUrl };
+  },
+
   async setProductActive(id, active) {
     await delay(120);
     const db = readDb();
