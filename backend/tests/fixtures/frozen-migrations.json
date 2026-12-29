@@ -46,7 +46,7 @@
     "0041_b28_distributor_cities.sql": "7a23925a39441f0999f6289c9844706274f97f2d356a0ed718126ca937aa73b2",
     "0042_distributor_delivery_drafts.sql": "501c0cf8d12d7a85859e172b28d5c0ecdb6ed92125b1f4c5cdeae164b49e2094",
     "0043_catalog_managed_offer_registry.sql": "5089a01e0012bd60a1aba5a961ecff34eabb2143a2e69e76a5615a902ebb2702",
-    "0044_catalog_publication_rls.sql": "ea999248dab77bdb044d7854773d5abebebfba200e30501803aac67c532049c3",
-    "0045_checkout_slots_reservations.sql": "2b2cc27051115872bf65417b0cd8b4d12db48c2f94dc61d4e9bd5950bf84c88b"
+    "0044_catalog_publication_rls.sql": "6f1e213962894e658f20bd407f613b05b0c7d7fe807a7a345b08d68b538f27e9",
+    "0045_checkout_slots_reservations.sql": "65980a60c9000d58774e0c8dc958aa6d2ded5560cb1079fa2528249c6fb4e6c8"
   }
 }

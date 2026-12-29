@@ -13,17 +13,17 @@ ALTER TABLE delivery.slot_configs FORCE ROW LEVEL SECURITY;
 --> statement-breakpoint
 CREATE POLICY slot_configs_staff ON delivery.slot_configs
   USING (
-    COALESCE(current_setting('app.subject_type', true), 'none') = 'staff'
+    current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'staff'
     AND current_setting('app.distributor_id', true) IS NOT DISTINCT FROM distributor_id::text
   )
   WITH CHECK (
-    COALESCE(current_setting('app.subject_type', true), 'none') = 'staff'
+    current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'staff'
     AND current_setting('app.distributor_id', true) IS NOT DISTINCT FROM distributor_id::text
   );
 --> statement-breakpoint
 CREATE POLICY slot_configs_shopkeeper_read ON delivery.slot_configs
   FOR SELECT
-  USING (COALESCE(current_setting('app.subject_type', true), 'none') = 'shopkeeper');
+  USING (current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'shopkeeper');
 --> statement-breakpoint
 CREATE TABLE delivery.slot_reservations (
   distributor_id uuid NOT NULL REFERENCES tenancy.distributors(id),
@@ -40,13 +40,13 @@ ALTER TABLE delivery.slot_reservations FORCE ROW LEVEL SECURITY;
 CREATE POLICY slot_reservations_staff_read ON delivery.slot_reservations
   FOR SELECT
   USING (
-    COALESCE(current_setting('app.subject_type', true), 'none') = 'staff'
+    current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'staff'
     AND current_setting('app.distributor_id', true) IS NOT DISTINCT FROM distributor_id::text
   );
 --> statement-breakpoint
 CREATE POLICY slot_reservations_shopkeeper ON delivery.slot_reservations
-  USING (COALESCE(current_setting('app.subject_type', true), 'none') = 'shopkeeper')
-  WITH CHECK (COALESCE(current_setting('app.subject_type', true), 'none') = 'shopkeeper');
+  USING (current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'shopkeeper')
+  WITH CHECK (current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'shopkeeper');
 --> statement-breakpoint
 ALTER TABLE ordering.orders
   ADD COLUMN IF NOT EXISTS address_id uuid NULL,
@@ -56,7 +56,7 @@ ALTER TABLE ordering.orders
 CREATE POLICY orders_shopkeeper_insert ON ordering.orders
   FOR INSERT
   WITH CHECK (
-    COALESCE(current_setting('app.subject_type', true), 'none') = 'shopkeeper'
+    current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'shopkeeper'
     AND shopkeeper_id IS NOT NULL
     AND current_setting('app.shopkeeper_id', true) IS NOT DISTINCT FROM shopkeeper_id::text
   );
@@ -64,12 +64,12 @@ CREATE POLICY orders_shopkeeper_insert ON ordering.orders
 CREATE POLICY orders_shopkeeper_update ON ordering.orders
   FOR UPDATE
   USING (
-    COALESCE(current_setting('app.subject_type', true), 'none') = 'shopkeeper'
+    current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'shopkeeper'
     AND shopkeeper_id IS NOT NULL
     AND current_setting('app.shopkeeper_id', true) IS NOT DISTINCT FROM shopkeeper_id::text
   )
   WITH CHECK (
-    COALESCE(current_setting('app.subject_type', true), 'none') = 'shopkeeper'
+    current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'shopkeeper'
     AND shopkeeper_id IS NOT NULL
     AND current_setting('app.shopkeeper_id', true) IS NOT DISTINCT FROM shopkeeper_id::text
   );
@@ -77,7 +77,7 @@ CREATE POLICY orders_shopkeeper_update ON ordering.orders
 CREATE POLICY order_items_shopkeeper_insert ON ordering.order_items
   FOR INSERT
   WITH CHECK (
-    COALESCE(current_setting('app.subject_type', true), 'none') = 'shopkeeper'
+    current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'shopkeeper'
     AND EXISTS (
       SELECT 1 FROM ordering.orders o
       WHERE o.id = order_items.order_id
@@ -88,8 +88,8 @@ CREATE POLICY order_items_shopkeeper_insert ON ordering.order_items
 --> statement-breakpoint
 CREATE POLICY distributor_products_shopkeeper_reserve ON catalog.distributor_products
   FOR UPDATE
-  USING (COALESCE(current_setting('app.subject_type', true), 'none') = 'shopkeeper')
-  WITH CHECK (COALESCE(current_setting('app.subject_type', true), 'none') = 'shopkeeper');
+  USING (current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'shopkeeper')
+  WITH CHECK (current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'shopkeeper');
 --> statement-breakpoint
 ALTER TABLE payment.payments
   DROP CONSTRAINT payments_kind_check,
@@ -98,14 +98,14 @@ ALTER TABLE payment.payments
 --> statement-breakpoint
 CREATE POLICY idempotency_keys_app_checkout ON platform.idempotency_keys
   USING (
-    COALESCE(current_setting('app.subject_type', true), 'none') = 'shopkeeper'
-    AND scope = 'A30:' || COALESCE(current_setting('app.shopkeeper_id', true), '')
-    AND subject_id = COALESCE(current_setting('app.shopkeeper_id', true), '')
+    current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'shopkeeper'
+    AND scope IS NOT DISTINCT FROM ('A30:' || current_setting('app.shopkeeper_id', true))
+    AND subject_id IS NOT DISTINCT FROM current_setting('app.shopkeeper_id', true)
   )
   WITH CHECK (
-    COALESCE(current_setting('app.subject_type', true), 'none') = 'shopkeeper'
-    AND scope = 'A30:' || COALESCE(current_setting('app.shopkeeper_id', true), '')
-    AND subject_id = COALESCE(current_setting('app.shopkeeper_id', true), '')
+    current_setting('app.subject_type', true) IS NOT DISTINCT FROM 'shopkeeper'
+    AND scope IS NOT DISTINCT FROM ('A30:' || current_setting('app.shopkeeper_id', true))
+    AND subject_id IS NOT DISTINCT FROM current_setting('app.shopkeeper_id', true)
   );
 --> statement-breakpoint
 DO $checkout$
