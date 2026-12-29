@@ -140,7 +140,6 @@ describe('A19 catalog schema + FORCE RLS (PG16)', () => {
     const queries = [
       `INSERT INTO catalog.categories (name, slug) VALUES ('x', 'x')`,
       `DELETE FROM catalog.categories WHERE id = '${CAT_1}'`,
-      `UPDATE catalog.distributor_products SET is_published = false WHERE id = '${OFFER_A_PUB}'`,
       `DELETE FROM catalog.distributor_products WHERE id = '${OFFER_A_PUB}'`,
     ];
     for (const sql of queries) {

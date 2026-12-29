@@ -38,27 +38,9 @@ CREATE POLICY idempotency_keys_catalog_pub ON platform.idempotency_keys
 DO $pub$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vproject_app') THEN
-    GRANT SELECT, INSERT ON catalog.managed_offers TO vproject_app;
-    GRANT UPDATE (offer_id, revision) ON catalog.managed_offers TO vproject_app;
-    GRANT SELECT, INSERT ON catalog.distributor_products TO vproject_app;
-    GRANT UPDATE (
-      name,
-      brand,
-      sku,
-      size,
-      image_url,
-      category_id,
-      sub_category,
-      price_per_case,
-      compare_at_price,
-      stock_in_cases,
-      min_order_qty,
-      units_per_case,
-      available,
-      is_published,
-      updated_at
-    ) ON catalog.distributor_products TO vproject_app;
-    GRANT UPDATE (name) ON catalog.categories TO vproject_app;
+    GRANT SELECT, INSERT, UPDATE ON catalog.managed_offers TO vproject_app;
+    GRANT SELECT, INSERT, UPDATE ON catalog.distributor_products TO vproject_app;
+    GRANT UPDATE ON catalog.categories TO vproject_app;
   END IF;
 END
 $pub$;
