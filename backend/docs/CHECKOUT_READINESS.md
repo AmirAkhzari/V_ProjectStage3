@@ -4,11 +4,11 @@ Status: historical assessment, not approval to enable checkout. PR #77 subsequen
 
 ## Follow-up review after PR #77
 
-- A30 now has a route-level demo-only guard. Demo mode is limited by `demoLoginEnabled` to explicitly enabled development/test or staging environments. Demo mode must use isolated test data; this guard does not establish that staging is safe for real customers.
+- A30 is fail-closed in every environment until the database reservation and payment design is reviewed. Frontend mock mode remains available; the PostgreSQL-backed demo checkout is also unavailable.
 - Wallet checkout is rejected before any transaction in all environments: the current code marked wallet orders paid without a wallet debit or ledger entry. No production checkout should be enabled until payment and reservation lifecycles are reviewed and tested.
 - The gateway path creates a mock payment and requires a reviewed real payment integration, reconciliation and reservation expiry/release strategy. No payment settlement should be inferred from a mock result.
 - No slot configuration falls back to a default schedule in A20, while A30 accepts a slot without validating it against a schedule when the config row is absent. Define and enforce an approved no-schedule, date, timezone, cutoff and capacity policy before enabling.
-- Migration 0044 grants table-level offer UPDATE and migration 0045 introduces a shopkeeper UPDATE policy. Their combined effective access and tenant/column boundaries require PostgreSQL security tests and least-privilege review; successful unit tests are not evidence of production isolation.
+- Migration 0046 removes the customer offer UPDATE policy, removes customer reservation writes and revokes slot counter INSERT/UPDATE grants. It preserves scoped staff offer writes. The remaining shared-role grants and reservation/configuration read scope require a broader least-privilege review; these changes are not approval to enable production checkout.
 - The checkout handoff tests use a fake database, not real PostgreSQL or the three browser apps. Client checkout through admin dispatch and driver confirmation remains unverified end to end.
 
 The production migration gate remains closed. These observations are a preliminary review, not an exhaustive security assessment.

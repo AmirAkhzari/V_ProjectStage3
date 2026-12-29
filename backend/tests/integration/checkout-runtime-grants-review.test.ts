@@ -12,12 +12,8 @@ const DIST_B = 'b1000000-0000-4000-8000-000000000002';
 const SHOP = 'b2000000-0000-4000-8000-000000000001';
 const OFFER_B = 'b3000000-0000-4000-8000-000000000002';
 
-/**
- * Characterizes current migrations 0044/0045, not approved security behavior. The requests below
- * are direct SQL under the app role, not HTTP endpoints or evidence of an exploitable API. Any
- * successful writes are deliberately rolled back; do not copy this fixture into production.
- */
-describe('checkout runtime grants: current least-privilege gaps (PG16)', () => {
+/** Real app-role and FORCE RLS checks after migration 0046; no test-only grants. */
+describe('checkout runtime grants: customer write containment (PG16)', () => {
   let deps: StartedPostgresRoles;
   let owner: pg.Pool;
   let app: pg.Pool;
@@ -51,54 +47,99 @@ describe('checkout runtime grants: current least-privilege gaps (PG16)', () => {
     await deps?.postgres.stop();
   });
 
-  it('currently permits a shopkeeper with all-catalog scope to change a visible offer price', async () => {
-    const rollback = new Error('rollback review transaction');
-    await expect(
-      withTenant(
-        app,
-        { subjectType: 'shopkeeper', shopkeeperId: SHOP, catalogScope: 'all' },
-        async ({ client }) => {
-          const result = await client.query(
-            `UPDATE catalog.distributor_products SET price_per_case = 1 WHERE id = $1 RETURNING id`,
-            [OFFER_B],
-          );
-          expect(result.rowCount).toBe(1);
-          throw rollback;
-        },
-      ),
-    ).rejects.toBe(rollback);
+  it('denies customer offer changes in both marketplace and primary scopes', async () => {
+    for (const scope of [
+      { subjectType: 'shopkeeper', shopkeeperId: SHOP, catalogScope: 'all' } as const,
+      {
+        subjectType: 'shopkeeper',
+        shopkeeperId: SHOP,
+        catalogScope: 'primary',
+        primaryDistributorId: DIST_B,
+      } as const,
+    ]) {
+      const affected = await withTenant(app, scope, async ({ client }) => {
+        // The existing SELECT policy must still permit entitled reads.
+        expect(
+          (await client.query('SELECT id FROM catalog.distributor_products WHERE id=$1', [OFFER_B]))
+            .rowCount,
+        ).toBe(1);
+        const result = await client.query(
+          'UPDATE catalog.distributor_products SET price_per_case=1 WHERE id=$1 RETURNING id',
+          [OFFER_B],
+        );
+        return result.rowCount;
+      });
+      expect(affected).toBe(0);
+    }
     const row = await owner.query<{ price: number }>(
-      `SELECT price_per_case::int AS price FROM catalog.distributor_products WHERE id = $1`,
+      'SELECT price_per_case::int AS price FROM catalog.distributor_products WHERE id = $1',
       [OFFER_B],
     );
     expect(row.rows[0]?.price).toBe(1000);
   });
 
-  it('currently permits a shopkeeper to modify another distributor slot counter', async () => {
-    const rollback = new Error('rollback review transaction');
+  it('keeps scoped staff offer writes isolated across distributors', async () => {
+    await withTenant(
+      app,
+      { subjectType: 'staff', distributorId: DIST_A, isPlatform: false },
+      async ({ client }) => {
+        expect(
+          (
+            await client.query(
+              'UPDATE catalog.distributor_products SET price_per_case=1 WHERE id=$1 RETURNING id',
+              [OFFER_B],
+            )
+          ).rowCount,
+        ).toBe(0);
+      },
+    );
+    const rollback = new Error('roll back staff fixture');
     await expect(
       withTenant(
         app,
-        {
-          subjectType: 'shopkeeper',
-          shopkeeperId: SHOP,
-          catalogScope: 'primary',
-          primaryDistributorId: DIST_A,
-        },
+        { subjectType: 'staff', distributorId: DIST_B, isPlatform: false },
         async ({ client }) => {
-          const result = await client.query(
-            `UPDATE delivery.slot_reservations SET reserved_count = 0
-             WHERE distributor_id = $1 AND delivery_date = '2030-01-01' AND delivery_slot = '09:45'
-             RETURNING reserved_count`,
-            [DIST_B],
-          );
-          expect(result.rowCount).toBe(1);
+          expect(
+            (
+              await client.query(
+                'UPDATE catalog.distributor_products SET price_per_case=1200 WHERE id=$1 RETURNING id',
+                [OFFER_B],
+              )
+            ).rowCount,
+          ).toBe(1);
           throw rollback;
         },
       ),
     ).rejects.toBe(rollback);
+  });
+
+  it('revokes customer slot writes, including inserts and updates for any distributor', async () => {
+    const tenant = {
+      subjectType: 'shopkeeper',
+      shopkeeperId: SHOP,
+      catalogScope: 'primary',
+      primaryDistributorId: DIST_A,
+    } as const;
+    for (const distributor of [DIST_A, DIST_B]) {
+      await expect(
+        withTenant(app, tenant, ({ client }) =>
+          client.query(
+            `INSERT INTO delivery.slot_reservations (distributor_id, delivery_date, delivery_slot, reserved_count) VALUES ($1, '2030-01-02', '09:45', 1)`,
+            [distributor],
+          ),
+        ),
+      ).rejects.toMatchObject({ code: '42501' });
+      await expect(
+        withTenant(app, tenant, ({ client }) =>
+          client.query(
+            `UPDATE delivery.slot_reservations SET reserved_count=0 WHERE distributor_id=$1 AND delivery_date='2030-01-01'`,
+            [distributor],
+          ),
+        ),
+      ).rejects.toMatchObject({ code: '42501' });
+    }
     const row = await owner.query<{ reserved_count: number }>(
-      `SELECT reserved_count FROM delivery.slot_reservations WHERE distributor_id = $1`,
+      'SELECT reserved_count FROM delivery.slot_reservations WHERE distributor_id=$1',
       [DIST_B],
     );
     expect(row.rows[0]?.reserved_count).toBe(2);
