@@ -70,7 +70,7 @@ Migration 0045 adds a permissive shopkeeper order-update policy and a status col
 
 Migration 0023 revokes 0022's table-wide payment INSERT/UPDATE from `vproject_app`, then grants UPDATE only on `authority`, `redirect_url` and `updated_at`; 0045 does not restore the broad grant. Customer updates of those remaining fields under the owner policy still merit least-privilege review, and authority uniqueness and payment-per-order constraints are future design work. Test effective role, inherited/PUBLIC grants, RLS and seeded data rather than assuming table-wide updates.
 
-GitHub currently reports PR #80 as behind main and its PR comparison contains nine backend paths; a two-tip `git diff main HEAD` also shows changes already on main and is not the PR merge diff. Reconcile the branch with current main and inspect the actual PR merge result and migration numbering before review; do not assert that merging necessarily reverts frontend changes based on the two-tip diff. PR review and branch integration remain deferred.
+PR #80 was integrated with the then-current main on this branch; the resulting PR comparison contains only backend files. A two-tip `git diff main HEAD` can show changes already on main and is not the PR merge diff. Recheck main, migration numbering and the actual PR merge result before review or merge; do not infer frontend reverts from a two-tip diff. PR #80 remains draft.
 
 ## Pending provider verification checklist
 
