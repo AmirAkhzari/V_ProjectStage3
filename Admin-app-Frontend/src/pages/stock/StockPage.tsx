@@ -14,11 +14,19 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useDistributors, useProducts, useSetPriceMultiplier, useStock, useUpdateStock } from "@/features/catalog";
+import {
+  useDistributors,
+  useProducts,
+  usePublications,
+  usePublishOffer,
+  useSetPriceMultiplier,
+  useStock,
+  useUpdateStock,
+} from "@/features/catalog";
 import { useActiveDistributorId, useCan, useIsDistributorAdmin } from "@/store/useSessionStore";
 import { CATEGORIES } from "@/services/seed/catalog";
 import { formatMultiplier, normalizePersian, toAsciiDigits, toFaNum } from "@/lib/format";
-import type { StockEntry } from "@/types";
+import type { CatalogPublicationStatus, StockEntry } from "@/types";
 import { cn } from "@/lib/utils";
 import StockPreview from "./StockPreview";
 
@@ -28,10 +36,13 @@ export default function StockPage() {
   const httpMode = import.meta.env.VITE_API_MODE === "http";
   const scope = useActiveDistributorId();
   const canManage = useCan("stock.manage");
+  const canPublish = useCan("catalog.publish");
   const { data: distributors, isLoading: loadingDist } = useDistributors();
   const { data: products, isLoading: loadingProd } = useProducts();
   const { data: stock, isLoading: loadingStock, isError: stockError, isFetching: stockFetching } = useStock();
+  const { data: publications } = usePublications();
   const update = useUpdateStock();
+  const publishOffer = usePublishOffer();
   const setMultiplier = useSetPriceMultiplier();
 
   const [demoDistributorId, setDemoDistributorId] = useState<string>("");
@@ -52,6 +63,12 @@ export default function StockPage() {
     for (const s of stock ?? []) if (s.distributorId === distributorId) map.set(s.productId, s);
     return map;
   }, [stock, distributorId]);
+
+  const publicationByProduct = useMemo(() => {
+    const map = new Map<string, CatalogPublicationStatus>();
+    for (const pub of publications ?? []) map.set(pub.productId, pub);
+    return map;
+  }, [publications]);
 
   const rows = useMemo(() => {
     const q = normalizePersian(query.trim());
@@ -216,6 +233,7 @@ export default function StockPage() {
                 <TableHead>کارتن موجود</TableHead>
                 <TableHead>موجود</TableHead>
                 {httpMode && <TableHead>پیش‌نمایش غیرمنتشرشده</TableHead>}
+                <TableHead>وضعیت انتشار</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -304,6 +322,62 @@ export default function StockPage() {
                         )}
                       </TableCell>
                     )}
+                    <TableCell>
+                      {(() => {
+                        const pub = publicationByProduct.get(p.id);
+                        if (pub?.legacyConflict) {
+                          return <Badge variant="danger">تداخل قدیمی (نیاز به بررسی دستی)</Badge>;
+                        }
+                        const stockRev = entries.get(p.id)?.revision;
+                        const prodRev = p.revision;
+                        const canSubmitPub =
+                          canPublish &&
+                          Boolean(distributorId) &&
+                          !publishOffer.isPending &&
+                          (!httpMode || (Boolean(stockRev && stockRev > 0) && Boolean(prodRev && prodRev > 0)));
+                        return (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant={pub?.published ? "solid" : "muted"}>
+                              {pub?.published ? "منتشرشده" : pub?.offerId ? "مخفی‌شد" : "منتشرنشده"}
+                            </Badge>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={!canSubmitPub}
+                              onClick={() =>
+                                publishOffer.mutate({
+                                  action: "publish",
+                                  distributorId,
+                                  productId: p.id,
+                                  productRevision: prodRev ?? 1,
+                                  stockRevision: stockRev ?? 1,
+                                  offerRevision: pub?.offerRevision ?? null,
+                                })
+                              }
+                            >
+                              {pub?.published ? "به‌روزرسانی انتشار" : "انتشار"}
+                            </Button>
+                            {pub?.published && pub.offerRevision != null && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={!canPublish || publishOffer.isPending}
+                                onClick={() =>
+                                  publishOffer.mutate({
+                                    action: "unpublish",
+                                    distributorId,
+                                    productId: p.id,
+                                    offerRevision: pub.offerRevision!,
+                                  })
+                                }
+                              >
+                                مخفی‌سازی
+                              </Button>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </TableCell>
                   </TableRow>
                 );
               })}

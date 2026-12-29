@@ -3,6 +3,11 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { AppError } from '../../../platform/http/errors.js';
 import { getMyWallet, WALLET_LEDGER_KINDS } from '../application/getMyWallet.js';
+import { getMyPayment } from '../application/getPayment.js';
+import {
+  completeMockPayment,
+  parseMockCompleteBody,
+} from '../application/completeMockPayment.js';
 
 export const appWalletTransactionSchema = z
   .object({
@@ -96,4 +101,41 @@ export const appRoutes: FastifyPluginAsync = async (app) => {
       }
     },
   );
+
+  app.get<{ Params: { id: string } }>(
+    '/payments/:id',
+    { schema: { operationId: 'A34' } },
+    async (request) => {
+      if (!request.tenant?.shopkeeperId) {
+        throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+      }
+      if (!app.appDb) {
+        throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
+          retryAfter: 5,
+        });
+      }
+      const found = await getMyPayment(app.appDb, request.tenant, request.params.id);
+      if (!found) throw new AppError('NOT_FOUND', 404, 'Resource not found');
+      return found;
+    },
+  );
+
+  if (app.demoLogin) {
+    app.post<{ Params: { id: string } }>(
+      '/payments/:id/mock-complete',
+      { schema: { operationId: 'A35' } },
+      async (request) => {
+        if (!request.tenant?.shopkeeperId) {
+          throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+        }
+        const outcome = parseMockCompleteBody(request.body);
+        if (!app.appDb) {
+          throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
+            retryAfter: 5,
+          });
+        }
+        return completeMockPayment(app.appDb, request.tenant, request.params.id, outcome);
+      },
+    );
+  }
 };

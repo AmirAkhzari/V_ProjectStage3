@@ -4,6 +4,14 @@ import { z } from 'zod';
 import { AppError } from '../../../platform/http/errors.js';
 import { getMyOrder, readOrderId } from '../application/getMyOrder.js';
 import { getMyOrders, type AppOrder, type GetMyOrdersResult } from '../application/getMyOrders.js';
+import {
+  parseCheckoutBody,
+  parseQuoteBody,
+  quoteCheckout,
+  submitCheckout,
+} from '../application/checkout.js';
+import { createMembershipApi } from '../../membership/api.js';
+import { readIdempotencyKey } from '../../../platform/http/idempotency.js';
 import { CLIENT_ORDER_STATUSES, ORDER_STATUSES } from '../domain/orderStatus.js';
 
 export const appOrderItemSchema = z
@@ -70,6 +78,8 @@ function handleOrdersDbError(
     retryAfter: 5,
   });
 }
+
+const membershipApi = createMembershipApi();
 
 export const appRoutes: FastifyPluginAsync = async (app) => {
   const typed = app.withTypeProvider<ZodTypeProvider>();
@@ -165,4 +175,31 @@ export const appRoutes: FastifyPluginAsync = async (app) => {
       return reply.code(200).send(order);
     },
   );
+
+  app.post('/checkout/quote', { schema: { operationId: 'A29' } }, async (request) => {
+    if (!request.tenant?.shopkeeperId) {
+      throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+    }
+    const input = parseQuoteBody(request.body);
+    if (!app.appDb) {
+      throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
+        retryAfter: 5,
+      });
+    }
+    return quoteCheckout(app.appDb, membershipApi, request.tenant, input);
+  });
+
+  app.post('/checkout', { schema: { operationId: 'A30' } }, async (request) => {
+    if (!request.tenant?.shopkeeperId) {
+      throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+    }
+    const key = readIdempotencyKey(request.headers['idempotency-key']);
+    const input = parseCheckoutBody(request.body);
+    if (!app.appDb) {
+      throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
+        retryAfter: 5,
+      });
+    }
+    return submitCheckout(app.appDb, membershipApi, request.tenant, input, key);
+  });
 };

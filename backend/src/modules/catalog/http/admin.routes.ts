@@ -15,6 +15,9 @@ import {
   readProductUpdate,
   updateProduct,
 } from '../application/masterProducts.js';
+import { listPublications } from '../application/listPublications.js';
+import { executePublicationCommand } from '../application/publicationCommand.js';
+import { pgPublicationTransaction } from '../infra/repositories/pgPublicationTransaction.js';
 
 /** B18 reads the shared taxonomy. Product/stock writes remain unregistered until their slices are ready. */
 export const adminRoutes: FastifyPluginAsync = async (app) => {
@@ -117,5 +120,47 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       role: request.staffRole ?? 'staff',
       ip: request.ip,
     });
+  });
+
+  app.get('/catalog/publications', { schema: { operationId: 'B84' } }, async (request) => {
+    requirePermission(request, 'catalog.publish');
+    if (!request.tenant) throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+    if (!app.appDb)
+      throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
+        retryAfter: 5,
+      });
+    return listPublications(app.appDb, request.tenant);
+  });
+
+  app.post('/catalog/publications', { schema: { operationId: 'B85' } }, async (request) => {
+    requirePermission(request, 'catalog.publish');
+    if (!request.tenant || !request.subject || !request.sessionSnapshot)
+      throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+    if (request.tenant.isPlatform || !request.tenant.distributorId)
+      throw new AppError('FORBIDDEN', 403, 'Forbidden');
+    const key = request.headers['idempotency-key'];
+    if (key === undefined)
+      throw new AppError('IDEMPOTENCY_KEY_REQUIRED', 400, 'Idempotency key required');
+    if (typeof key !== 'string' || key.length < 16 || key.length > 128)
+      throw new AppError('VALIDATION_FAILED', 400, 'Request could not be processed');
+    if (!app.appDb)
+      throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
+        retryAfter: 5,
+      });
+    const port = pgPublicationTransaction(app.appDb, request.tenant);
+    const body =
+      request.body && typeof request.body === 'object' && !Array.isArray(request.body)
+        ? { ...(request.body as Record<string, unknown>), distributorId: request.tenant.distributorId }
+        : request.body;
+    return executePublicationCommand(
+      port,
+      {
+        claims: request.subject,
+        session: request.sessionSnapshot,
+        scopeHeader: request.headers['x-scope-distributor'],
+      },
+      body,
+      key,
+    );
   });
 };

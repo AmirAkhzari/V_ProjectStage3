@@ -17,6 +17,8 @@ import type {
   Permission,
   PlatformSettings,
   Product,
+  PublicationCommandInput,
+  PublicationCommandResult,
   Retailer,
   RetailerPlan,
   RetailerSubscription,
@@ -461,6 +463,35 @@ export const httpApi: AdminApi = {
 
   async setPriceMultiplier(distributorId, multiplier) {
     await apiFetch(`/admin/distributors/${distributorId}/price-multiplier`, { method: "PUT", json: { multiplier } });
+  },
+
+  async getPublications() {
+    const scope = readScope();
+    if (!scope) throw new Error("ابتدا شرکت پخش را انتخاب کنید");
+    const result = await apiFetch<{
+      items: Array<{
+        productId: string;
+        offerId: string | null;
+        offerRevision: number | null;
+        published: boolean;
+        legacyConflict: boolean;
+      }>;
+    }>("/admin/catalog/publications");
+    if (readScope() !== scope) throw new Error("محدوده شرکت پخش تغییر کرد؛ دوباره تلاش کنید");
+    return result.items;
+  },
+
+  async publishOffer(input: PublicationCommandInput): Promise<PublicationCommandResult> {
+    const scope = readScope();
+    if (!scope || input.distributorId !== scope) {
+      throw new Error("محدوده شرکت پخش نامعتبر است؛ دوباره بارگذاری کنید");
+    }
+    const { distributorId: _ignored, ...payload } = input;
+    return apiFetch<PublicationCommandResult>("/admin/catalog/publications", {
+      method: "POST",
+      idempotency: true,
+      json: payload,
+    });
   },
 
   async getDistributors(opts) {

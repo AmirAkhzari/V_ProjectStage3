@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiClientError } from "@/lib/adminError";
 import { api } from "@/services/client";
-import type { Distributor, Product, StockEntry } from "@/types";
+import type { Distributor, Product, PublicationCommandInput, StockEntry } from "@/types";
 import { keys, useScopeKey } from "./keys";
 import { useActiveDistributorId } from "@/store/useSessionStore";
 
@@ -122,6 +122,33 @@ export function useSetPriceMultiplier() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["distributors"] });
       toast.success("ضریب قیمت ذخیره شد");
+    },
+  });
+}
+
+export function usePublications() {
+  const scope = useScopeKey();
+  const distributorId = useActiveDistributorId();
+  return useQuery({
+    queryKey: keys.publications(scope),
+    queryFn: () => api.getPublications(),
+    enabled: import.meta.env.VITE_API_MODE !== "http" || Boolean(distributorId),
+  });
+}
+
+export function usePublishOffer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: PublicationCommandInput) => api.publishOffer(input),
+    onSuccess: async (res) => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["publications"] }),
+        qc.invalidateQueries({ queryKey: ["stock"] }),
+      ]);
+      toast.success(res.published ? "کالا با موفقیت منتشر شد" : "کالا از نمایش مشتری مخفی شد");
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "خطا در تغییر وضعیت انتشار؛ صفحه را بازخوانی کنید");
     },
   });
 }
