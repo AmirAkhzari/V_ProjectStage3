@@ -1,6 +1,6 @@
 # Catalog publication readiness
 
-Status: design and test groundwork, **not an enabled publication API**. Draft preview is hypothetical and does not promise an offer is publishable. Distributor creation and checkout remain gated.
+> **Historical design note:** PR #77 subsequently mounted publication and checkout routes and added runtime grants in migrations 0044 and 0045. Statements below describing the adapter, registry, policies, permissions, checkout, or route as unmounted or closed describe the earlier design, not current `main`. The new implementation requires a fresh security and operations review before production migration or use. Draft preview remains hypothetical.
 
 ## Product decisions
 
@@ -29,7 +29,7 @@ The registry enforces one managed record per distributor/product and ties it to 
 
 ## Security and operations review
 
-- The current table locks serialize unrelated distributors and block category, product and stock writers. PostgreSQL requires write-level table privileges for the lock modes used; the integration fixture temporarily grants broad rights that production must not receive. Passing those tests is not approval of the production access model.
+- The current table locks serialize unrelated distributors and block category, product and stock writers. Integration tests explicitly hold a publication transaction and check that unrelated-tenant writes time out while reads continue; this is a functional contention test, not a production load benchmark. PostgreSQL requires write-level table privileges for the lock modes used; the fixture adds broad test-only grants. Migration 0044 now grants runtime access as well; neither the fixture nor that migration has completed the earlier least-privilege and operational review. Passing those tests is not approval of the production access model.
 - Before enabling, review a lock design that protects both absence of legacy offers and category uniqueness against **all** writers, including non-cooperating or privileged writers. Advisory locks alone do not protect against writers that do not take them. Validate lock timeout, deadlock recovery, throughput and cross-tenant impact under realistic load.
 - Replay rows are scoped to actor and distributor, and completed with the offer and audit in one transaction. Incomplete or malformed rows fail closed. Replay returns the historical response, not current state. Define retention, cleanup, backup/recovery and abandoned/inconsistent-row procedures before enabling; deleting a completed row can remove replay protection.
 - The tests exercise rollback when either audit insertion or replay completion fails. They use an isolated PostgreSQL database with temporary, deliberately overbroad policies. Production policies, authentication freshness, end-to-end customer entitlement and permission provisioning still require separate tests.

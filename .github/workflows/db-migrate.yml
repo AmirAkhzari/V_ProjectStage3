@@ -44,6 +44,7 @@ jobs:
         working-directory: backend
     steps:
       - name: Ref guard (main only)
+        working-directory: .
         run: |
           if [ "$GITHUB_REF" != "refs/heads/main" ]; then
             echo "::error::db-migrate runs from refs/heads/main only."
@@ -166,6 +167,7 @@ jobs:
         working-directory: backend
     steps:
       - name: Ref and confirmation guard
+        working-directory: .
         env:
           MODE: ${{ inputs.mode }}
           CONFIRM: ${{ inputs.confirm }}
@@ -178,6 +180,7 @@ jobs:
 
       # First, before any secret is read: MR1_CLOSED must be 'true' for this run (logged in the summary).
       - name: MR-1 gate at apply time (MR1_CLOSED must be 'true')
+        working-directory: .
         env:
           MR1_CLOSED: ${{ vars.MR1_CLOSED }}
         run: test "$MR1_CLOSED" = "true" || { echo "::error::MR1_CLOSED is not 'true'."; exit 1; }
@@ -240,6 +243,7 @@ jobs:
           grep -qxF 'migrations applied' "$RUNNER_TEMP/apply.txt" || { echo "::error::migrate did not report 'migrations applied'; not reporting success."; exit 1; }
 
       - name: Step summary (always)
+        working-directory: .
         if: always()
         env:
           ACTOR: ${{ github.actor }}
@@ -269,6 +273,7 @@ jobs:
         working-directory: backend
     steps:
       - name: Ref guard (main only)
+        working-directory: .
         run: |
           if [ "$GITHUB_REF" != "refs/heads/main" ]; then
             echo "::error::db-migrate runs from refs/heads/main only."

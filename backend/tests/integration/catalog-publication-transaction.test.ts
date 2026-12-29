@@ -54,7 +54,7 @@ const request = (n: number) => ({
   offerRevision: null,
 });
 
-describe('PostgreSQL publication adapter (unmounted, test-only policies)', () => {
+describe('PostgreSQL publication adapter (with additional test-only grants)', () => {
   let roles: StartedPostgresRoles;
   let owner: pg.Pool;
   let app: pg.Pool;
@@ -605,5 +605,107 @@ describe('PostgreSQL publication adapter (unmounted, test-only policies)', () =>
       ).rows,
     ).toEqual([]);
     expect((await executeRaw(port(), principal, request(13), key)).status).toBe('published');
+  });
+  it('documents that the current publication locks block unrelated tenant writes but permit reads', async () => {
+    let enter!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const held = port().transaction(d1, async () => {
+      enter();
+      await gate;
+    });
+    const observer = await owner.connect();
+    try {
+      await Promise.race([
+        entered,
+        held.then(() => {
+          throw new Error('Lock holder exited unexpectedly');
+        }),
+      ]);
+      expect(
+        (await observer.query('SELECT id FROM catalog.products WHERE id=$1', [product(8)]))
+          .rowCount,
+      ).toBe(1);
+      const writes: Array<[string, unknown[]]> = [
+        ['UPDATE catalog.products SET name=$1 WHERE id=$2', ['Blocked product', product(8)]],
+        [
+          'UPDATE catalog.stock_drafts SET cartons_left=99 WHERE distributor_id=$1 AND product_id=$2',
+          [d2, product(8)],
+        ],
+        ['UPDATE catalog.categories SET name=$1 WHERE id=$2', ['Blocked category', category]],
+        [
+          'INSERT INTO catalog.distributor_products (id,distributor_id,product_id,name,price_per_case) VALUES ($1,$2,$3,$4,$5)',
+          ['05000000-0000-4000-8000-000000000099', d2, product(8), 'Blocked offer', 1000],
+        ],
+      ];
+      for (const [sql, params] of writes) {
+        await observer.query('BEGIN');
+        await observer.query("SET LOCAL lock_timeout = '200ms'");
+        await expect(observer.query(sql, params)).rejects.toMatchObject({ code: '55P03' });
+        await observer.query('ROLLBACK');
+      }
+    } finally {
+      await observer.query('ROLLBACK').catch(() => {});
+      observer.release();
+      release();
+      await held;
+    }
+  });
+  it('does not allow a scoped app session to update another tenant through test-only grants', async () => {
+    await withTenant(
+      app,
+      { subjectType: 'staff', distributorId: d1, isPlatform: false },
+      async ({ client }) => {
+        expect(
+          (
+            await client.query('UPDATE catalog.products SET name=$1 WHERE id=$2', [
+              'Forbidden',
+              product(8),
+            ])
+          ).rowCount,
+        ).toBe(0);
+        expect(
+          (
+            await client.query(
+              'UPDATE catalog.stock_drafts SET cartons_left=99 WHERE distributor_id=$1 AND product_id=$2',
+              [d2, product(8)],
+            )
+          ).rowCount,
+        ).toBe(0);
+        expect(
+          (
+            await client.query(
+              'UPDATE catalog.distributor_products SET name=$1 WHERE distributor_id=$2 AND product_id=$3',
+              ['Forbidden', d2, product(8)],
+            )
+          ).rowCount,
+        ).toBe(0);
+        expect(
+          (
+            await client.query('UPDATE catalog.categories SET name=$1 WHERE id=$2', [
+              'Forbidden',
+              category,
+            ])
+          ).rowCount,
+        ).toBe(0);
+      },
+    );
+    expect(
+      (await owner.query('SELECT name FROM catalog.products WHERE id=$1', [product(8)])).rows[0]
+        .name,
+    ).toBe('Tea');
+    expect(
+      (
+        await owner.query(
+          'SELECT cartons_left FROM catalog.stock_drafts WHERE distributor_id=$1 AND product_id=$2',
+          [d2, product(8)],
+        )
+      ).rows[0].cartons_left,
+    ).toBe(5);
   });
 });
