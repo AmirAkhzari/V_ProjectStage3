@@ -52,6 +52,7 @@ const PRINCIPALS = new Map<string, Principal>([
         'orders.cancel',
         'orders.deliver_manual',
         'deliveries.assign',
+        'deliveries.confirm',
       ],
     },
   ],
@@ -276,5 +277,123 @@ describe('B9/B10/B61-B67/B81 admin driver & delivery lifecycle (real RLS)', () =
       payload: { driverId },
     });
     expect(foreignAssign.statusCode).toBe(404);
+  });
+  it('connects a seeded order through admin dispatch, driver verification and admin confirmation', async () => {
+    // Checkout is not live: this fixture deliberately seeds the order rather than claiming A30 works.
+    const orderId = '21000000-0000-4000-8000-0000000000a3';
+    await ownerPool.query(
+      `INSERT INTO ordering.orders (id, distributor_id, shop_id, number, status, delivery_date, delivery_slot, created_at)
+       VALUES ($1, $2, $3, 'ORD-HANDOFF', 'pending', CURRENT_DATE, '09:45', now())`,
+      [orderId, DIST_A, SHOP_A],
+    );
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/admin/drivers',
+      headers: { authorization: 'Bearer tok-a' },
+      payload: {
+        distributorId: DIST_A,
+        name: 'Test Driver',
+        username: 'handoff.driver',
+        phone: '09124445567',
+        vehicle: { type: 'van', plate: 'test plate' },
+        active: true,
+        password: 'DriverStrongPass9!',
+      },
+    });
+    expect(created.statusCode).toBe(200);
+    const driverId = created.json<{ id: string }>().id;
+    PRINCIPALS.set('tok-handoff-driver', {
+      sid: 'sid-handoff-driver',
+      accountId: driverId,
+      typ: 'driver',
+      distributorId: DIST_A,
+      staffRole: null,
+      permissions: [],
+    });
+    try {
+      for (const [idx, status] of ['confirmed', 'packing'].entries()) {
+        const response = await app.inject({
+          method: 'POST',
+          url: `/v1/admin/orders/${orderId}/transition`,
+          headers: {
+            authorization: 'Bearer tok-a',
+            'idempotency-key': `handoff-transition-${idx}-0123456789`,
+          },
+          payload: { status },
+        });
+        expect(response.statusCode).toBe(200);
+      }
+      const assigned = await app.inject({
+        method: 'PUT',
+        url: `/v1/admin/orders/${orderId}/driver`,
+        headers: { authorization: 'Bearer tok-a', 'idempotency-key': 'handoff-assign-0123456789' },
+        payload: { driverId },
+      });
+      expect(assigned.statusCode).toBe(200);
+      const deliveryId = assigned.json<{ delivery: { id: string } }>().delivery.id;
+      const dispatch = await app.inject({
+        method: 'POST',
+        url: `/v1/admin/drivers/${driverId}/dispatch`,
+        headers: {
+          authorization: 'Bearer tok-a',
+          'idempotency-key': 'handoff-dispatch-0123456789',
+        },
+      });
+      expect(dispatch.statusCode).toBe(200);
+      expect(dispatch.json()).toEqual({ shipped: 1 });
+      const task = await app.inject({
+        method: 'GET',
+        url: `/v1/driver/deliveries/${deliveryId}`,
+        headers: { authorization: 'Bearer tok-handoff-driver' },
+      });
+      expect(task.statusCode).toBe(200);
+      // Owner read is a test fixture only, not an implementation of customer code delivery.
+      const code = await ownerPool.query<{ verification_code: string }>(
+        'SELECT verification_code FROM delivery.assignments WHERE id=$1',
+        [deliveryId],
+      );
+      expect(code.rows[0]?.verification_code).toMatch(/^\d{6}$/);
+      const submit = () =>
+        app.inject({
+          method: 'POST',
+          url: `/v1/driver/deliveries/${deliveryId}/verification`,
+          headers: {
+            authorization: 'Bearer tok-handoff-driver',
+            'idempotency-key': 'handoff-verify-0123456789',
+          },
+          payload: { code: code.rows[0]!.verification_code },
+        });
+      const verified = await submit();
+      expect(verified.statusCode).toBe(200);
+      expect(verified.json()).toMatchObject({ ok: true, outcome: 'valid' });
+      expect((await submit()).json()).toEqual(verified.json());
+      const before = await ownerPool.query<{ order_status: string; assignment_status: string }>(
+        'SELECT o.status AS order_status, a.status AS assignment_status FROM ordering.orders o JOIN delivery.assignments a ON a.order_id=o.id WHERE a.id=$1',
+        [deliveryId],
+      );
+      expect(before.rows[0]).toEqual({
+        order_status: 'shipped',
+        assignment_status: 'awaiting_confirmation',
+      });
+      const confirm = () =>
+        app.inject({
+          method: 'POST',
+          url: `/v1/admin/deliveries/${deliveryId}/confirm`,
+          headers: {
+            authorization: 'Bearer tok-a',
+            'idempotency-key': 'handoff-confirm-0123456789',
+          },
+        });
+      const confirmed = await confirm();
+      expect(confirmed.statusCode).toBe(200);
+      expect((await confirm()).json()).toEqual(confirmed.json());
+      const after = await ownerPool.query<{ order_status: string; assignment_status: string }>(
+        'SELECT o.status AS order_status, a.status AS assignment_status FROM ordering.orders o JOIN delivery.assignments a ON a.order_id=o.id WHERE a.id=$1',
+        [deliveryId],
+      );
+      expect(after.rows[0]).toEqual({ order_status: 'delivered', assignment_status: 'confirmed' });
+    } finally {
+      PRINCIPALS.delete('tok-handoff-driver');
+    }
   });
 });
