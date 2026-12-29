@@ -229,6 +229,53 @@ describe('End-to-end checkout, slots, payment, and isolation', () => {
     return { state, pool };
   }
 
+  it.each([
+    { name: 'non-demo gateway', demo: false, paymentMethod: 'gateway' },
+    { name: 'non-demo wallet', demo: false, paymentMethod: 'wallet' },
+    { name: 'demo wallet', demo: true, paymentMethod: 'wallet' },
+  ])(
+    'fails closed for $name without creating an order or payment',
+    async ({ demo, paymentMethod }) => {
+      const { state, pool } = createHarness();
+      const app = await buildApp({
+        config: testConfig({
+          NODE_ENV: 'development',
+          DEMO_LOGIN_ENABLED: demo ? 'true' : 'false',
+        }),
+        healthChecks: [],
+        verifier: {
+          verify: () =>
+            Promise.resolve({ sub: SHOP_ID, typ: 'shopkeeper', sid: 'sid-shop-1', sv: 0 }),
+        },
+        sessionAuthority: allowAllSessionAuthority('shopkeeper', { accountId: SHOP_ID }),
+        appDb: pool.pool,
+      });
+      try {
+        const response = await app.inject({
+          method: 'POST',
+          url: '/v1/app/checkout',
+          headers: {
+            authorization: 'Bearer tok',
+            'idempotency-key': 'blocked-checkout-0123456789',
+          },
+          payload: {
+            distributorId: DIST_1,
+            items: [{ productId: OFFER_1, qty: 1 }],
+            addressId: ADDR_1,
+            deliveryDate: '2030-01-01',
+            deliverySlot: '09:45',
+            paymentMethod,
+          },
+        });
+        expect(response.statusCode).toBe(503);
+        expect(state.paymentId).toBeNull();
+        expect(state.orderId).toBeNull();
+      } finally {
+        await app.close();
+      }
+    },
+  );
+
   it('completes slots -> quote -> idempotent checkout -> mock payment -> pending order', async () => {
     const { state, pool } = createHarness();
     const app = await buildApp({

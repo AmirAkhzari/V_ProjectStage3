@@ -190,6 +190,13 @@ export const appRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.post('/checkout', { schema: { operationId: 'A30' } }, async (request) => {
+    // Real checkout is not ready: mock payment and reservation recovery require review.
+    // Demo mode is restricted by demoLoginEnabled to non-production or staging.
+    if (!app.demoLogin) {
+      throw new AppError('SERVICE_UNAVAILABLE', 503, 'Checkout is not available', {
+        retryAfter: 60,
+      });
+    }
     if (!request.tenant?.shopkeeperId) {
       throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
     }
