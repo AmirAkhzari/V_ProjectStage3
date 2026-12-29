@@ -240,12 +240,12 @@ describe('A37 GET /v1/app/me/wallet (PG16 + Redis + EdDSA)', () => {
       expect(res.statusCode).toBe(401);
     }
 
-    // FIX-PR1 containment: unmounted payment ops stay 404/401 as expected.
+    // FIX-PR1 containment: unmounted A15 op stays 404 as expected.
     expect(
       (
         await app.inject({
-          method: 'GET',
-          url: `/v1/app/payments/${PAY_1}`,
+          method: 'POST',
+          url: '/v1/app/me/subscription/checkout',
           headers: { authorization: `Bearer ${tokens['S1']}` },
         })
       ).statusCode,

@@ -14,16 +14,16 @@ import { PUBLIC_ROUTES } from '../../src/platform/http/publicRoutes.js';
 import { productionApiConfig } from '../helpers/config.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const yamlPath = join(root, 'openapi/openapi-v1.2.0.yaml');
-const EXPECTED_SHA = 'e3dc40d5a8755d2639b77415f321bf9b7c852a7f6e4f3bb23c5102165e054601';
+const yamlPath = join(root, 'openapi/openapi-v1.3.0.yaml');
+const EXPECTED_SHA = '102cac811e05c88019446ab2a972c72e3dec2fd8b2d890dff1928e1b3a98cf48';
 const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options']);
 
 const LIVE =
-  'S1 S2 A1 A2 A3 A4 A6 A7 A8 A9 A10 A11 A12 A13 A14 A16 A17 A18 A19 A31 A32 A37 B1 B2 B3 B4 B7 B8 B9 B10 B11 B12 B13 B14 B18 B21 B22 B24 B28 B29 B30 B33 B34 B35 B36 B37 C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11 B25 B27 B61 B62 B63 B64 B65 B66 B67 B68 B69 B70 B81 B83'.split(
+  'S1 S2 A1 A2 A3 A4 A6 A7 A8 A9 A10 A11 A12 A13 A14 A16 A17 A18 A19 A20 A29 A30 A31 A32 A34 A37 B1 B2 B3 B4 B7 B8 B9 B10 B11 B12 B13 B14 B18 B21 B22 B24 B28 B29 B30 B33 B34 B35 B36 B37 B54 B55 C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11 B25 B27 B61 B62 B63 B64 B65 B66 B67 B68 B69 B70 B81 B83 B84 B85'.split(
     ' ',
   );
-// A5/B5 are the only demo-only ops; A15/A34/A35 are unmounted in every boot (PENDING/unregistered).
-const DEMO = ['A5', 'B5'];
+// A5/B5/A35 are non-production demo/mock ops; A15 remains unmounted.
+const DEMO = ['A5', 'B5', 'A35'];
 const UNREGISTERED_IN_PROD = ['A5', 'A35', 'B5', 'B79', 'B80'];
 
 export interface SpecOperation {
@@ -204,20 +204,20 @@ const PROD_ABSENT_OPERATION_IDS = spec
   .sort();
 
 describe('frozen contract coverage (slice 1b)', () => {
-  it('keeps the frozen v1.2.0 sha256', () => {
+  it('keeps the v1.3.0 sha256', () => {
     const sha = createHash('sha256').update(readFileSync(yamlPath)).digest('hex');
     expect(sha).toBe(EXPECTED_SHA);
   });
 
-  it('spec has 139 operations and the registry maps every one', () => {
-    expect(spec).toHaveLength(139);
-    expect(ROUTE_REGISTRY.rows).toHaveLength(139);
-    expect(ROUTE_REGISTRY.byOperationId.size).toBe(139);
+  it('spec has 141 operations and the registry maps every one', () => {
+    expect(spec).toHaveLength(141);
+    expect(ROUTE_REGISTRY.rows).toHaveLength(141);
+    expect(ROUTE_REGISTRY.byOperationId.size).toBe(141);
   });
 
   it('PENDING ids are counted, mapped, and not live', () => {
-    expect(PENDING_OPERATION_IDS).toHaveLength(63);
-    expect(new Set(PENDING_OPERATION_IDS).size).toBe(63);
+    expect(PENDING_OPERATION_IDS).toHaveLength(57);
+    expect(new Set(PENDING_OPERATION_IDS).size).toBe(57);
     const pending = new Set(PENDING_OPERATION_IDS);
     for (const operationId of PENDING_OPERATION_IDS) {
       expect(ROUTE_REGISTRY.byOperationId.has(operationId)).toBe(true);

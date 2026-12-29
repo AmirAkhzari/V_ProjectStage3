@@ -4,6 +4,7 @@ import type {
   AdminSession,
   AuditEntry,
   Banner,
+  CatalogPublicationStatus,
   City,
   Coupon,
   DashboardStats,
@@ -20,6 +21,8 @@ import type {
   Payment,
   PlatformSettings,
   Product,
+  PublicationCommandInput,
+  PublicationCommandResult,
   Retailer,
   RetailerPlan,
   RetailerSubscription,
@@ -115,6 +118,8 @@ export interface AdminApi {
   getStock(): Promise<StockEntry[]>;
   updateStock(entries: Array<Pick<StockEntry, "distributorId" | "productId"> & Partial<StockEntry>>): Promise<void>;
   setPriceMultiplier(distributorId: string, multiplier: number): Promise<void>;
+  getPublications(): Promise<CatalogPublicationStatus[]>;
+  publishOffer(input: PublicationCommandInput): Promise<PublicationCommandResult>;
 
   // distributors
   /**

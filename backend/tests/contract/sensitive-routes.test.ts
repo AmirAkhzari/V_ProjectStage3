@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { SENSITIVE_OPERATION_IDS } from '../../src/platform/auth/sensitiveRoutes.js';
 
-const yamlPath = join(dirname(fileURLToPath(import.meta.url)), '../../openapi/openapi-v1.2.0.yaml');
+const yamlPath = join(dirname(fileURLToPath(import.meta.url)), '../../openapi/openapi-v1.3.0.yaml');
 const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options']);
 const ALWAYS_SENSITIVE = new Set(['C11', 'C3', 'B4', 'B83']);
 const PUBLIC_PAYMENT = new Set(['S3']);

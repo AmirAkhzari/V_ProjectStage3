@@ -7,6 +7,7 @@ const ALL: Permission[] = [
   "orders.cancel",
   "products.view",
   "products.manage",
+  "catalog.publish",
   "stock.view",
   "stock.manage",
   "distributors.view",

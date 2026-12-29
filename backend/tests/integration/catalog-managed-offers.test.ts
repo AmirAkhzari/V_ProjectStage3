@@ -50,7 +50,7 @@ describe('inert managed offer registry', () => {
     expect(
       (await owner.query('SELECT count(*)::int AS n FROM catalog.managed_offers')).rows[0].n,
     ).toBe(0);
-    for (const pool of [app, worker, identity]) {
+    for (const pool of [worker, identity]) {
       await expect(pool.query('SELECT * FROM catalog.managed_offers')).rejects.toMatchObject({
         code: '42501',
       });
@@ -61,6 +61,7 @@ describe('inert managed offer registry', () => {
         ),
       ).rejects.toMatchObject({ code: '42501' });
     }
+    expect((await app.query('SELECT * FROM catalog.managed_offers')).rows).toEqual([]);
   });
   it('enforces a matching tenant/product/offer and at most one managed offer per pair', async () => {
     await expect(
@@ -97,13 +98,13 @@ describe('inert managed offer registry', () => {
       await client.query('BEGIN');
       await client.query(
         "SELECT set_config('app.subject_type', 'staff', true), set_config('app.is_platform', 'true', true), set_config('app.distributor_id', $1, true)",
-        [d1],
+        [d2],
       );
       expect((await client.query('SELECT * FROM catalog.managed_offers')).rows).toEqual([]);
       await expect(
         client.query(
           'INSERT INTO catalog.managed_offers (distributor_id, product_id, offer_id) VALUES ($1, $2, $3)',
-          [d2, p2, o3],
+          [d1, p1, o1],
         ),
       ).rejects.toMatchObject({ code: '42501' });
       await client.query('ROLLBACK');

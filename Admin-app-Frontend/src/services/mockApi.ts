@@ -642,6 +642,26 @@ export const mockApi: AdminApi = {
     writeDb(db);
   },
 
+  async getPublications() {
+    await delay(120);
+    return inScope(readDb().stock).map((s) => ({
+      productId: s.productId,
+      offerId: s.available ? `mock-offer-${s.productId}` : null,
+      offerRevision: s.available ? 1 : null,
+      published: s.available,
+      legacyConflict: false,
+    }));
+  },
+
+  async publishOffer(input) {
+    await delay(160);
+    return {
+      offerId: `mock-offer-${input.productId}`,
+      offerRevision: (input.offerRevision ?? 0) + 1,
+      published: input.action === "publish",
+    };
+  },
+
   async getDistributors(opts) {
     await delay(140);
     const db = readDb();

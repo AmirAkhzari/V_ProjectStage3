@@ -438,7 +438,7 @@ describe('S11b-3 session SoT + auth plugin', () => {
     });
     expect(open.statusCode).toBe(404);
     expect(row.permissions).toContain('settings.manage');
-    expect(row.permissions).toHaveLength(28);
+    expect(row.permissions).toHaveLength(29);
     await withTenant(appPool, { subjectType: 'staff', isPlatform: true }, async (tx) => {
       const guc = await tx.client.query<{ v: string | null }>(
         `SELECT current_setting('app.is_platform', true) AS v`,

@@ -33,6 +33,8 @@ const QUERY_FILTER_KEYS_BY_OPERATION: ReadonlyMap<string, readonly string[]> = n
  * managed by super_admin or `DriverInput`, still validated against token/RLS scope in the service).
  */
 const BODY_TARGET_KEYS_BY_OPERATION: ReadonlyMap<string, readonly string[]> = new Map([
+  ['A29', ['distributorId']],
+  ['A30', ['distributorId']],
   ['B10', ['driverId']],
   ['B63', ['distributorId']],
   ['B64', ['distributorId']],

@@ -23,14 +23,14 @@ function fail(error: string): ApiError {
  */
 const LIVE = {
   A15: false, // POST /me/subscription/checkout
-  A20: false, // GET /distributors/{id}/slots
+  A20: true, // GET /distributors/{id}/slots
   A21: false, // GET /search
   A22: false, // GET /deals
   A23: false, // GET /compare
-  A30: false, // POST /checkout
-  A31: false, // GET /me/orders
-  A32: false, // GET /me/orders/{id}
-  A34: false, // GET /payments/{id}
+  A30: true, // POST /checkout
+  A31: true, // GET /me/orders
+  A32: true, // GET /me/orders/{id}
+  A34: true, // GET /payments/{id}
   A38: false, // POST /me/wallet/topups
 } as const;
 
