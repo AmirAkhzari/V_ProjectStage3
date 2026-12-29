@@ -3,7 +3,8 @@ openapi: 3.1.0
 info:
   title: V-Project API
   version: 1.3.0
-  description: 'v1.2.0 (MINOR) — FROZEN 2026-10-16 (DECISION_LOG §I). Derived from frozen openapi-v1.1.0.yaml (sha256 a62e4465f24e3dd18e9200472966d130f40bad196e21c8bee024d8948cdbd0b1) by contract/tools/gen_v1_2_candidate.py.
+  description:
+    'v1.2.0 (MINOR) — FROZEN 2026-10-16 (DECISION_LOG §I). Derived from frozen openapi-v1.1.0.yaml (sha256 a62e4465f24e3dd18e9200472966d130f40bad196e21c8bee024d8948cdbd0b1) by contract/tools/gen_v1_2_candidate.py.
     Change: refreshToken and refreshExpiresAt are optional in the A3/B3/C2 refresh 200 responses only (new closed schemas ShopkeeperRefreshSession/StaffRefreshSession/DriverRefreshSession; client rule:
     absent = keep the current RT); login (A2/B2/C1) still requires them; nothing else changed (verified by contract/tools/diff_v1_2.py). See contract/CHANGE_RECORD_v1.2.0.md. Contract-wide rules (normative):
     (R1, AppSec C-3) A resource outside the caller tenant or ownership returns 404 NOT_FOUND with a body byte-identical to a genuinely missing resource (same code, message, shape, headers; no timing-observable
@@ -16,40 +17,40 @@ info:
     identifier: LicenseRef-Proprietary
   x-freeze-status: frozen (2026-10-16, DECISION_LOG §I, approved by Amir; Architect + AppSec reviewed)
 servers:
-- url: https://api.example.ir
-  description: placeholder (DL-05 ArvanCloud)
+  - url: https://api.example.ir
+    description: placeholder (DL-05 ArvanCloud)
 tags:
-- name: catalog
-  description: Module catalog (arch v3 §2)
-- name: customers
-  description: Module customers (arch v3 §2)
-- name: delivery
-  description: Module delivery (arch v3 §2)
-- name: identity
-  description: Module identity (arch v3 §2)
-- name: marketing
-  description: Module marketing (arch v3 §2)
-- name: membership
-  description: Module membership (arch v3 §2)
-- name: notification
-  description: Module notification (arch v3 §2)
-- name: ordering
-  description: Module ordering (arch v3 §2)
-- name: payment
-  description: Module payment (arch v3 §2)
-- name: platform
-  description: Module platform (arch v3 §2)
-- name: reporting
-  description: Module reporting (arch v3 §2)
-- name: tenancy
-  description: Module tenancy (arch v3 §2)
+  - name: catalog
+    description: Module catalog (arch v3 §2)
+  - name: customers
+    description: Module customers (arch v3 §2)
+  - name: delivery
+    description: Module delivery (arch v3 §2)
+  - name: identity
+    description: Module identity (arch v3 §2)
+  - name: marketing
+    description: Module marketing (arch v3 §2)
+  - name: membership
+    description: Module membership (arch v3 §2)
+  - name: notification
+    description: Module notification (arch v3 §2)
+  - name: ordering
+    description: Module ordering (arch v3 §2)
+  - name: payment
+    description: Module payment (arch v3 §2)
+  - name: platform
+    description: Module platform (arch v3 §2)
+  - name: reporting
+    description: Module reporting (arch v3 §2)
+  - name: tenancy
+    description: Module tenancy (arch v3 §2)
 security: []
 paths:
   /v1/app/auth/otp/send:
     post:
       operationId: A1
       tags:
-      - identity
+        - identity
       summary: ارسال OTP به موبایل (rate limit per phone/IP)
       x-endpoint-id: A1
       x-permission: public
@@ -77,7 +78,7 @@ paths:
     post:
       operationId: A2
       tags:
-      - identity
+        - identity
       summary: تأیید OTP ⇒ {accessToken, refreshToken, user}؛ ساخت حساب در اولین ورود
       x-endpoint-id: A2
       x-permission: public
@@ -104,7 +105,7 @@ paths:
     post:
       operationId: A3
       tags:
-      - identity
+        - identity
       summary: چرخش توکن
       x-endpoint-id: A3
       x-permission: public
@@ -131,7 +132,7 @@ paths:
     post:
       operationId: A4
       tags:
-      - identity
+        - identity
       summary: ابطال refresh token
       x-endpoint-id: A4
       x-permission: public
@@ -158,7 +159,7 @@ paths:
     post:
       operationId: A5
       tags:
-      - identity
+        - identity
       summary: ورود آزمایشی
       x-endpoint-id: A5
       x-permission: public
@@ -186,12 +187,12 @@ paths:
     get:
       operationId: A6
       tags:
-      - platform
+        - platform
       summary: 'composite: minOrder, walletMin/Max, proMonthlyPrice, cities, categories, banners + entitlement کاربر'
       x-endpoint-id: A6
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -208,12 +209,12 @@ paths:
     get:
       operationId: A7
       tags:
-      - customers
+        - customers
       summary: '{user, defaultAddressId, plan, primaryDistributorId, subscriptionExpiresAt}'
       x-endpoint-id: A7
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -229,12 +230,12 @@ paths:
     patch:
       operationId: A8
       tags:
-      - customers
+        - customers
       summary: ویرایش نام
       x-endpoint-id: A8
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       requestBody:
         required: false
         content:
@@ -257,12 +258,12 @@ paths:
     get:
       operationId: A9
       tags:
-      - customers
+        - customers
       summary: لیست آدرس‌ها
       x-endpoint-id: A9
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -278,12 +279,12 @@ paths:
     post:
       operationId: A10
       tags:
-      - customers
+        - customers
       summary: آدرس جدید (با cityName، lat/lng)
       x-endpoint-id: A10
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       requestBody:
         required: false
         content:
@@ -306,18 +307,18 @@ paths:
     put:
       operationId: A11
       tags:
-      - customers
+        - customers
       summary: ویرایش آدرس
       x-endpoint-id: A11
       x-permission: shopkeeper:self
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       requestBody:
         required: false
         content:
@@ -339,18 +340,18 @@ paths:
     delete:
       operationId: A13
       tags:
-      - customers
+        - customers
       summary: حذف (soft) آدرس
       x-endpoint-id: A13
       x-permission: shopkeeper:self
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -367,12 +368,12 @@ paths:
     put:
       operationId: A12
       tags:
-      - customers
+        - customers
       summary: انتخاب آدرس پیش‌فرض (روی پخش‌های قابل‌نمایش اثر دارد)
       x-endpoint-id: A12
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       requestBody:
         required: false
         content:
@@ -395,12 +396,12 @@ paths:
     get:
       operationId: A14
       tags:
-      - membership
+        - membership
       summary: پلن، انقضا، قیمت، تاریخچه
       x-endpoint-id: A14
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -417,14 +418,14 @@ paths:
     post:
       operationId: A15
       tags:
-      - membership
+        - membership
       summary: ساخت intent پرداخت Pro ⇒ {paymentId, redirectUrl, amount}
       x-endpoint-id: A15
       x-permission: shopkeeper:self
       parameters:
-      - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IdempotencyKey'
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       requestBody:
         required: false
         content:
@@ -447,12 +448,12 @@ paths:
     post:
       operationId: A16
       tags:
-      - customers
+        - customers
       summary: انتخاب پخش اصلی
       x-endpoint-id: A16
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       requestBody:
         required: false
         content:
@@ -475,18 +476,18 @@ paths:
     get:
       operationId: A17
       tags:
-      - tenancy
+        - tenancy
       summary: پخش‌های شهر با فلگ isPrimary/locked
       x-endpoint-id: A17
       x-permission: shopkeeper:self
       parameters:
-      - name: cityId
-        in: query
-        required: false
-        schema:
-          type: string
+        - name: cityId
+          in: query
+          required: false
+          schema:
+            type: string
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -503,18 +504,18 @@ paths:
     get:
       operationId: A18
       tags:
-      - tenancy
+        - tenancy
       summary: جزئیات پخش؛ 403 MARKETPLACE_REQUIRES_PRO برای Free
       x-endpoint-id: A18
       x-permission: shopkeeper:self
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -531,18 +532,18 @@ paths:
     get:
       operationId: A19
       tags:
-      - catalog
+        - catalog
       summary: offerهای منتشرشده + دسته‌ها + lastOrder هر محصول
       x-endpoint-id: A19
       x-permission: shopkeeper:self
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -559,18 +560,18 @@ paths:
     get:
       operationId: A20
       tags:
-      - delivery
+        - delivery
       summary: ۷ روز جلالی × اسلات‌ها، available از ظرفیت
       x-endpoint-id: A20
       x-permission: shopkeeper:self
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -587,23 +588,23 @@ paths:
     get:
       operationId: A21
       tags:
-      - catalog
+        - catalog
       summary: جستجو (بدون distributorId فقط برای Pro)
       x-endpoint-id: A21
       x-permission: shopkeeper:self
       parameters:
-      - name: q
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: distributorId
-        in: query
-        required: false
-        schema:
-          type: string
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: distributorId
+          in: query
+          required: false
+          schema:
+            type: string
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -620,18 +621,18 @@ paths:
     get:
       operationId: A22
       tags:
-      - catalog
+        - catalog
       summary: offerهای تخفیف‌دار پخش‌های شهر
       x-endpoint-id: A22
       x-permission: shopkeeper:self
       parameters:
-      - name: cityId
-        in: query
-        required: false
-        schema:
-          type: string
+        - name: cityId
+          in: query
+          required: false
+          schema:
+            type: string
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -648,23 +649,23 @@ paths:
     get:
       operationId: A23
       tags:
-      - catalog
+        - catalog
       summary: مقایسه‌ی قیمت محصولات مشترک دو پخش (Pro)
       x-endpoint-id: A23
       x-permission: shopkeeper:self
       parameters:
-      - name: left
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: right
-        in: query
-        required: false
-        schema:
-          type: string
+        - name: left
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: right
+          in: query
+          required: false
+          schema:
+            type: string
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -681,12 +682,12 @@ paths:
     get:
       operationId: A24
       tags:
-      - ordering
+        - ordering
       summary: سبد سمت سرور با availability
       x-endpoint-id: A24
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -702,12 +703,12 @@ paths:
     patch:
       operationId: A26
       tags:
-      - ordering
+        - ordering
       summary: تغییر qty، تاریخ/اسلات، آدرس، کوپن
       x-endpoint-id: A26
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       requestBody:
         required: false
         content:
@@ -729,12 +730,12 @@ paths:
     delete:
       operationId: A28
       tags:
-      - ordering
+        - ordering
       summary: خالی کردن سبد
       x-endpoint-id: A28
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -751,12 +752,12 @@ paths:
     post:
       operationId: A25
       tags:
-      - ordering
+        - ordering
       summary: افزودن {offerId, qty} (کارتن، MOQ، قفل پخش)
       x-endpoint-id: A25
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       requestBody:
         required: false
         content:
@@ -779,12 +780,12 @@ paths:
     post:
       operationId: A27
       tags:
-      - ordering
+        - ordering
       summary: تعویض پخش با تطبیق بارکد
       x-endpoint-id: A27
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       requestBody:
         required: false
         content:
@@ -807,12 +808,12 @@ paths:
     post:
       operationId: A29
       tags:
-      - ordering
+        - ordering
       summary: پیش‌نمایش جمع/تخفیف/هزینه‌ی ارسال سمت سرور و اعتبار کوپن
       x-endpoint-id: A29
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       requestBody:
         required: false
         content:
@@ -835,14 +836,14 @@ paths:
     post:
       operationId: A30
       tags:
-      - ordering
+        - ordering
       summary: ثبت سفارش awaiting_payment + رزرو موجودی/ظرفیت + intent پرداخت؛ Idempotency-Key
       x-endpoint-id: A30
       x-permission: shopkeeper:self
       parameters:
-      - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IdempotencyKey'
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       requestBody:
         required: false
         content:
@@ -865,12 +866,12 @@ paths:
     get:
       operationId: A31
       tags:
-      - ordering
+        - ordering
       summary: سفارش‌ها با clientStatus
       x-endpoint-id: A31
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -887,18 +888,18 @@ paths:
     get:
       operationId: A32
       tags:
-      - ordering
+        - ordering
       summary: جزئیات + کد تحویل برای سفارش‌های shipped
       x-endpoint-id: A32
       x-permission: shopkeeper:self
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -915,19 +916,19 @@ paths:
     post:
       operationId: A33
       tags:
-      - ordering
+        - ordering
       summary: لغو توسط فروشگاه‌دار قبل از confirmed
       x-endpoint-id: A33
       x-permission: shopkeeper:self
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/IdempotencyKeyOptional'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       requestBody:
         required: false
         content:
@@ -946,25 +947,26 @@ paths:
                 $ref: '#/components/schemas/Placeholder'
         4XX: *id001
         5XX: *id001
-      description: 'A33 (O4/O5, DL-28). Idempotency-Key optional but preferred: with a key, replay => stored response. Without a key it is idempotent by state: a repeat on an already-cancelled order by
+      description:
+        'A33 (O4/O5, DL-28). Idempotency-Key optional but preferred: with a key, replay => stored response. Without a key it is idempotent by state: a repeat on an already-cancelled order by
         the same owner => 200 with the current order (no new event, no second refund); other non-cancellable states => 409 ORDER_NOT_CANCELLABLE / INVALID_TRANSITION. Refund exactly-once via refund:<payment_id>
         regardless.'
   /v1/app/payments/{id}:
     get:
       operationId: A34
       tags:
-      - payment
+        - payment
       summary: وضعیت/نوع/مبلغ پرداخت
       x-endpoint-id: A34
       x-permission: shopkeeper:self
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -981,19 +983,19 @@ paths:
     post:
       operationId: A35
       tags:
-      - payment
+        - payment
       summary: شبیه‌سازی نتیجه‌ی درگاه
       x-endpoint-id: A35
       x-permission: shopkeeper:self
       x-environment: non-production (404 in production)
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       requestBody:
         required: false
         content:
@@ -1016,19 +1018,19 @@ paths:
     post:
       operationId: A36
       tags:
-      - payment
+        - payment
       summary: گرفتن redirectUrl درگاه واقعی
       x-endpoint-id: A36
       x-permission: shopkeeper:self
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/IdempotencyKey'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       requestBody:
         required: false
         content:
@@ -1052,12 +1054,12 @@ paths:
     get:
       operationId: A37
       tags:
-      - payment
+        - payment
       summary: موجودی + تراکنش‌ها
       x-endpoint-id: A37
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -1074,14 +1076,14 @@ paths:
     post:
       operationId: A38
       tags:
-      - payment
+        - payment
       summary: intent شارژ؛ Idempotency-Key
       x-endpoint-id: A38
       x-permission: shopkeeper:self
       parameters:
-      - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IdempotencyKey'
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       requestBody:
         required: false
         content:
@@ -1104,12 +1106,12 @@ paths:
     get:
       operationId: A39
       tags:
-      - notification
+        - notification
       summary: صندوق پیام‌ها
       x-endpoint-id: A39
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -1126,12 +1128,12 @@ paths:
     post:
       operationId: A40
       tags:
-      - notification
+        - notification
       summary: خوانده‌شدن {ids
       x-endpoint-id: A40
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       requestBody:
         required: false
         content:
@@ -1154,12 +1156,12 @@ paths:
     get:
       operationId: A41
       tags:
-      - marketing
+        - marketing
       summary: کوپن‌های قابل استفاده برای کاربر
       x-endpoint-id: A41
       x-permission: shopkeeper:self
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -1176,18 +1178,18 @@ paths:
     get:
       operationId: A42
       tags:
-      - payment
+        - payment
       summary: وضعیت refund (مقصد، روش، وضعیت) [جدید v3، DL-43]
       x-endpoint-id: A42
       x-permission: shopkeeper:self
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
       security:
-      - shopkeeperBearer: []
+        - shopkeeperBearer: []
       responses:
         '200':
           description: OK
@@ -1204,12 +1206,12 @@ paths:
     post:
       operationId: B1
       tags:
-      - identity
+        - identity
       summary: OTP staff / /login
       x-endpoint-id: B1
       x-permission: public
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security: []
       requestBody:
         required: true
@@ -1233,12 +1235,12 @@ paths:
     post:
       operationId: B2
       tags:
-      - identity
+        - identity
       summary: ⇒ {accessToken, refreshToken, staff, permissions} / /otp
       x-endpoint-id: B2
       x-permission: public
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security: []
       requestBody:
         required: true
@@ -1262,12 +1264,12 @@ paths:
     post:
       operationId: B3
       tags:
-      - identity
+        - identity
       summary: رفرش خودکار
       x-endpoint-id: B3
       x-permission: public
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security: []
       requestBody:
         required: true
@@ -1291,14 +1293,14 @@ paths:
     post:
       operationId: B4
       tags:
-      - identity
+        - identity
       summary: خروج
       x-endpoint-id: B4
       x-permission: staff:authenticated
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -1321,13 +1323,13 @@ paths:
     post:
       operationId: B5
       tags:
-      - identity
+        - identity
       summary: ورود آزمایشی {role} / دکمه‌های دمو
       x-endpoint-id: B5
       x-permission: public
       x-environment: non-production (404 in production)
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security: []
       requestBody:
         required: false
@@ -1351,14 +1353,14 @@ paths:
     get:
       operationId: B6
       tags:
-      - reporting
+        - reporting
       summary: DashboardStats / /
       x-endpoint-id: B6
       x-permission: dashboard.view
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -1375,49 +1377,49 @@ paths:
     get:
       operationId: B7
       tags:
-      - ordering
+        - ordering
       summary: جدول سفارش‌ها + ستون راننده / /orders
       x-endpoint-id: B7
       x-permission: orders.view
       parameters:
-      - name: q
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: status
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: distributorId
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: city
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: from
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: to
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: driver
-        in: query
-        required: false
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: distributorId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: city
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: driver
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -1434,19 +1436,19 @@ paths:
     get:
       operationId: B8
       tags:
-      - ordering
+        - ordering
       summary: جزئیات + timeline + کارت تحویل / /orders/:id
       x-endpoint-id: B8
       x-permission: orders.view
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -1463,20 +1465,20 @@ paths:
     post:
       operationId: B9
       tags:
-      - ordering
+        - ordering
       summary: '{status, note}؛ منع delivered دستی برای سفارش دارای راننده'
       x-endpoint-id: B9
       x-permission: orders.update / orders.cancel / orders.deliver_manual
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: true
         content:
@@ -1495,26 +1497,27 @@ paths:
                 $ref: '#/components/schemas/Placeholder'
         4XX: *id001
         5XX: *id001
-      description: 'State table O6-O12. x-permission depends on target: cancelled=orders.cancel; delivered (manual, DL-45 M1-M7)=orders.deliver_manual; others=orders.update. shipped->cancelled forbidden
+      description:
+        'State table O6-O12. x-permission depends on target: cancelled=orders.cancel; delivered (manual, DL-45 M1-M7)=orders.deliver_manual; others=orders.update. shipped->cancelled forbidden
         (409 ORDER_NOT_CANCELLABLE).'
   /v1/admin/orders/{id}/driver:
     put:
       operationId: B10
       tags:
-      - delivery
+        - delivery
       summary: تخصیص/حذف راننده {driverId
       x-endpoint-id: B10
       x-permission: deliveries.assign
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -1537,14 +1540,14 @@ paths:
     get:
       operationId: B11
       tags:
-      - catalog
+        - catalog
       summary: کاتالوگ master / /products
       x-endpoint-id: B11
       x-permission: products.view
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -1560,14 +1563,14 @@ paths:
     post:
       operationId: B13
       tags:
-      - catalog
+        - catalog
       summary: ایجاد master
       x-endpoint-id: B13
       x-permission: products.manage
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -1590,19 +1593,19 @@ paths:
     get:
       operationId: B12
       tags:
-      - catalog
+        - catalog
       summary: فرم محصول
       x-endpoint-id: B12
       x-permission: products.view
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -1618,19 +1621,19 @@ paths:
     put:
       operationId: B14
       tags:
-      - catalog
+        - catalog
       summary: ویرایش
       x-endpoint-id: B14
       x-permission: products.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -1652,19 +1655,19 @@ paths:
     patch:
       operationId: B15
       tags:
-      - catalog
+        - catalog
       summary: '{active}'
       x-endpoint-id: B15
       x-permission: products.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -1686,19 +1689,19 @@ paths:
     delete:
       operationId: B16
       tags:
-      - catalog
+        - catalog
       summary: حذف (soft؛ اگر در سفارش استفاده شده فقط غیرفعال)
       x-endpoint-id: B16
       x-permission: products.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -1715,14 +1718,14 @@ paths:
     post:
       operationId: B17
       tags:
-      - catalog
+        - catalog
       summary: ورود CSV (در BUILD_PLAN «stub»)
       x-endpoint-id: B17
       x-permission: products.manage
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -1745,14 +1748,14 @@ paths:
     get:
       operationId: B18
       tags:
-      - catalog
+        - catalog
       summary: دسته/زیردسته
       x-endpoint-id: B18
       x-permission: products.view
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -1768,14 +1771,14 @@ paths:
     post:
       operationId: B19
       tags:
-      - catalog
+        - catalog
       summary: ایجاد دسته (showOnHome, showInSearch)
       x-endpoint-id: B19
       x-permission: products.manage
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -1798,19 +1801,19 @@ paths:
     put:
       operationId: B20
       tags:
-      - catalog
+        - catalog
       summary: ویرایش دسته
       x-endpoint-id: B20
       x-permission: products.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -1833,14 +1836,14 @@ paths:
     get:
       operationId: B21
       tags:
-      - catalog
+        - catalog
       summary: ماتریس offer (DA فقط ردیف خودش) / /stock
       x-endpoint-id: B21
       x-permission: stock.view
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -1856,14 +1859,14 @@ paths:
     put:
       operationId: B22
       tags:
-      - catalog
+        - catalog
       summary: 'bulk: available, priceOverride, cartonsLeft, barcode, minOrderQty'
       x-endpoint-id: B22
       x-permission: stock.manage
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -1886,14 +1889,14 @@ paths:
     get:
       operationId: B84
       tags:
-      - catalog
+        - catalog
       summary: وضعیت انتشار محصولات پخش‌کننده
       x-endpoint-id: B84
       x-permission: catalog.publish
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -1907,15 +1910,15 @@ paths:
     post:
       operationId: B85
       tags:
-      - catalog
+        - catalog
       summary: انتشار یا مخفی‌سازی امن پیشنهاد کالا
       x-endpoint-id: B85
       x-permission: catalog.publish
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
-      - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/IdempotencyKey'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: true
         content:
@@ -1936,19 +1939,19 @@ paths:
     put:
       operationId: B23
       tags:
-      - catalog
+        - catalog
       summary: ضریب قیمت (قیمت‌ها را re-materialize می‌کند)
       x-endpoint-id: B23
       x-permission: stock.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -1971,19 +1974,19 @@ paths:
     get:
       operationId: B24
       tags:
-      - tenancy
+        - tenancy
       summary: لیست؛ all=1 برای سوییچر SuperAdmin
       x-endpoint-id: B24
       x-permission: distributors.view
       parameters:
-      - name: all
-        in: query
-        required: false
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: all
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -1999,14 +2002,14 @@ paths:
     post:
       operationId: B26
       tags:
-      - tenancy
+        - tenancy
       summary: ایجاد tenant
       x-endpoint-id: B26
       x-permission: distributors.manage
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -2029,19 +2032,19 @@ paths:
     get:
       operationId: B25
       tags:
-      - tenancy
+        - tenancy
       summary: جزئیات
       x-endpoint-id: B25
       x-permission: distributors.view
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -2057,19 +2060,19 @@ paths:
     put:
       operationId: B27
       tags:
-      - tenancy
+        - tenancy
       summary: ویرایش (DA پروفایل خودش؟ [تصمیم‌باز])
       x-endpoint-id: B27
       x-permission: distributors.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -2092,19 +2095,19 @@ paths:
     put:
       operationId: B28
       tags:
-      - tenancy
+        - tenancy
       summary: '{cityIds}'
       x-endpoint-id: B28
       x-permission: distributors.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -2127,14 +2130,14 @@ paths:
     get:
       operationId: B29
       tags:
-      - tenancy
+        - tenancy
       summary: شهرها
       x-endpoint-id: B29
       x-permission: settings.manage
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -2150,14 +2153,14 @@ paths:
     post:
       operationId: B30
       tags:
-      - tenancy
+        - tenancy
       summary: افزودن
       x-endpoint-id: B30
       x-permission: settings.manage
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -2180,19 +2183,19 @@ paths:
     put:
       operationId: B31
       tags:
-      - tenancy
+        - tenancy
       summary: ویرایش
       x-endpoint-id: B31
       x-permission: settings.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -2214,19 +2217,19 @@ paths:
     delete:
       operationId: B32
       tags:
-      - tenancy
+        - tenancy
       summary: حذف (اگر پخشی پوشش ندهد)
       x-endpoint-id: B32
       x-permission: settings.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -2243,19 +2246,19 @@ paths:
     get:
       operationId: B33
       tags:
-      - customers
+        - customers
       summary: لیست فروشگاه‌ها / /retailers
       x-endpoint-id: B33
       x-permission: retailers.view
       parameters:
-      - name: plan
-        in: query
-        required: false
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: plan
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -2272,19 +2275,19 @@ paths:
     get:
       operationId: B34
       tags:
-      - customers
+        - customers
       summary: جزئیات + آدرس‌ها
       x-endpoint-id: B34
       x-permission: retailers.view
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -2300,19 +2303,19 @@ paths:
     patch:
       operationId: B35
       tags:
-      - customers
+        - customers
       summary: '{status} block/unblock'
       x-endpoint-id: B35
       x-permission: retailers.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -2335,19 +2338,19 @@ paths:
     put:
       operationId: B36
       tags:
-      - customers
+        - customers
       summary: تغییر پخش اصلی
       x-endpoint-id: B36
       x-permission: retailers.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -2370,19 +2373,19 @@ paths:
     get:
       operationId: B37
       tags:
-      - ordering
+        - ordering
       summary: سفارش‌های یک فروشگاه (امروز mock فیلتر می‌کند)
       x-endpoint-id: B37
       x-permission: retailers.view
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -2399,19 +2402,19 @@ paths:
     post:
       operationId: B38
       tags:
-      - membership
+        - membership
       summary: '{action: grant'
       x-endpoint-id: B38
       x-permission: subscriptions.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -2434,24 +2437,24 @@ paths:
     get:
       operationId: B39
       tags:
-      - membership
+        - membership
       summary: لیست + summary درآمد / /finance/subscriptions
       x-endpoint-id: B39
       x-permission: subscriptions.manage
       parameters:
-      - name: plan
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: status
-        in: query
-        required: false
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: plan
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -2468,14 +2471,14 @@ paths:
     get:
       operationId: B40
       tags:
-      - marketing
+        - marketing
       summary: /marketing/coupons
       x-endpoint-id: B40
       x-permission: coupons.view
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -2491,14 +2494,14 @@ paths:
     post:
       operationId: B41
       tags:
-      - marketing
+        - marketing
       summary: ایجاد (DA فقط برای پخش خودش)
       x-endpoint-id: B41
       x-permission: coupons.manage
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -2521,19 +2524,19 @@ paths:
     put:
       operationId: B42
       tags:
-      - marketing
+        - marketing
       summary: ویرایش
       x-endpoint-id: B42
       x-permission: coupons.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -2555,19 +2558,19 @@ paths:
     delete:
       operationId: B43
       tags:
-      - marketing
+        - marketing
       summary: حذف/غیرفعال
       x-endpoint-id: B43
       x-permission: coupons.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -2584,14 +2587,14 @@ paths:
     get:
       operationId: B44
       tags:
-      - marketing
+        - marketing
       summary: /marketing/banners
       x-endpoint-id: B44
       x-permission: banners.manage
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -2607,14 +2610,14 @@ paths:
     post:
       operationId: B45
       tags:
-      - marketing
+        - marketing
       summary: ایجاد
       x-endpoint-id: B45
       x-permission: banners.manage
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -2637,19 +2640,19 @@ paths:
     put:
       operationId: B46
       tags:
-      - marketing
+        - marketing
       summary: ویرایش
       x-endpoint-id: B46
       x-permission: banners.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -2671,19 +2674,19 @@ paths:
     delete:
       operationId: B48
       tags:
-      - marketing
+        - marketing
       summary: حذف
       x-endpoint-id: B48
       x-permission: banners.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -2700,14 +2703,14 @@ paths:
     put:
       operationId: B47
       tags:
-      - marketing
+        - marketing
       summary: ترتیب {ids}
       x-endpoint-id: B47
       x-permission: banners.manage
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -2730,14 +2733,14 @@ paths:
     get:
       operationId: B49
       tags:
-      - marketing
+        - marketing
       summary: تاریخچه‌ی پیام‌های گروهی
       x-endpoint-id: B49
       x-permission: messages.send
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -2753,14 +2756,14 @@ paths:
     post:
       operationId: B50
       tags:
-      - marketing
+        - marketing
       summary: ارسال به all
       x-endpoint-id: B50
       x-permission: messages.send
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -2783,14 +2786,14 @@ paths:
     get:
       operationId: B51
       tags:
-      - payment
+        - payment
       summary: دفتر پرداخت‌ها
       x-endpoint-id: B51
       x-permission: finance.view
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -2807,14 +2810,14 @@ paths:
     get:
       operationId: B52
       tags:
-      - payment
+        - payment
       summary: کیف‌پول‌ها
       x-endpoint-id: B52
       x-permission: finance.view
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -2831,20 +2834,20 @@ paths:
     post:
       operationId: B53
       tags:
-      - payment
+        - payment
       summary: تعدیل با note (audit)
       x-endpoint-id: B53
       x-permission: finance.adjust
       parameters:
-      - name: retailerId
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: retailerId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -2867,19 +2870,19 @@ paths:
     get:
       operationId: B54
       tags:
-      - delivery
+        - delivery
       summary: قالب هفتگی + تعطیلات / /delivery/slots
       x-endpoint-id: B54
       x-permission: delivery.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -2895,19 +2898,19 @@ paths:
     put:
       operationId: B55
       tags:
-      - delivery
+        - delivery
       summary: ذخیره‌ی قالب
       x-endpoint-id: B55
       x-permission: delivery.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -2930,29 +2933,29 @@ paths:
     get:
       operationId: B56
       tags:
-      - delivery
+        - delivery
       summary: تقویم ظرفیت روزانه (رزرو/کل)
       x-endpoint-id: B56
       x-permission: delivery.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: from
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: to
-        in: query
-        required: false
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -2969,24 +2972,24 @@ paths:
     put:
       operationId: B57
       tags:
-      - delivery
+        - delivery
       summary: override دستی ظرفیت یک روز
       x-endpoint-id: B57
       x-permission: delivery.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: date
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: date
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -3009,14 +3012,14 @@ paths:
     get:
       operationId: B58
       tags:
-      - delivery
+        - delivery
       summary: خودروها و ظرفیت
       x-endpoint-id: B58
       x-permission: drivers.view
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -3032,14 +3035,14 @@ paths:
     post:
       operationId: B59
       tags:
-      - delivery
+        - delivery
       summary: ایجاد خودرو (capacityCartons, capacityStops)
       x-endpoint-id: B59
       x-permission: drivers.manage
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -3062,19 +3065,19 @@ paths:
     put:
       operationId: B60
       tags:
-      - delivery
+        - delivery
       summary: ویرایش/غیرفعال
       x-endpoint-id: B60
       x-permission: drivers.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -3097,24 +3100,24 @@ paths:
     get:
       operationId: B61
       tags:
-      - delivery
+        - delivery
       summary: DriverListItem[] / /drivers
       x-endpoint-id: B61
       x-permission: drivers.view
       parameters:
-      - name: active
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: distributorId
-        in: query
-        required: false
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: active
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: distributorId
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -3130,14 +3133,14 @@ paths:
     post:
       operationId: B63
       tags:
-      - delivery
+        - delivery
       summary: ایجاد + credential (رمز یک‌بار نمایش)
       x-endpoint-id: B63
       x-permission: drivers.manage
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -3160,19 +3163,19 @@ paths:
     get:
       operationId: B62
       tags:
-      - delivery
+        - delivery
       summary: جزئیات + مسیر امروز
       x-endpoint-id: B62
       x-permission: drivers.view
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -3188,19 +3191,19 @@ paths:
     patch:
       operationId: B64
       tags:
-      - delivery
+        - delivery
       summary: ویرایش / {active} (غیرفعال ⇒ ابطال نشست)
       x-endpoint-id: B64
       x-permission: drivers.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -3223,19 +3226,19 @@ paths:
     post:
       operationId: B65
       tags:
-      - identity
+        - identity
       summary: reset رمز
       x-endpoint-id: B65
       x-permission: drivers.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -3258,19 +3261,19 @@ paths:
     put:
       operationId: B66
       tags:
-      - delivery
+        - delivery
       summary: ترتیب {deliveryIds}
       x-endpoint-id: B66
       x-permission: deliveries.assign
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -3293,20 +3296,20 @@ paths:
     post:
       operationId: B67
       tags:
-      - delivery
+        - delivery
       summary: packing → shipped گروهی ⇒ {shipped}
       x-endpoint-id: B67
       x-permission: orders.update
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -3329,34 +3332,34 @@ paths:
     get:
       operationId: B68
       tags:
-      - delivery
+        - delivery
       summary: صف تأیید / /deliveries
       x-endpoint-id: B68
       x-permission: orders.view
       parameters:
-      - name: driverId
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: orderId
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: status
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: range
-        in: query
-        required: false
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: driverId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: orderId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: range
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -3373,20 +3376,20 @@ paths:
     post:
       operationId: B69
       tags:
-      - delivery
+        - delivery
       summary: تأیید ⇒ سفارش delivered؛ 409 اگر در انتظار نیست
       x-endpoint-id: B69
       x-permission: deliveries.confirm
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -3409,20 +3412,20 @@ paths:
     post:
       operationId: B70
       tags:
-      - delivery
+        - delivery
       summary: رد با {reason}
       x-endpoint-id: B70
       x-permission: deliveries.confirm
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: true
         content:
@@ -3445,14 +3448,14 @@ paths:
     get:
       operationId: B71
       tags:
-      - notification
+        - notification
       summary: زنگ اعلان
       x-endpoint-id: B71
       x-permission: staff:authenticated
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -3469,14 +3472,14 @@ paths:
     post:
       operationId: B72
       tags:
-      - notification
+        - notification
       summary: '{ids'
       x-endpoint-id: B72
       x-permission: staff:authenticated
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -3499,14 +3502,14 @@ paths:
     get:
       operationId: B73
       tags:
-      - platform
+        - platform
       summary: PlatformSettings
       x-endpoint-id: B73
       x-permission: settings.manage
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -3522,14 +3525,14 @@ paths:
     put:
       operationId: B74
       tags:
-      - platform
+        - platform
       summary: ذخیره
       x-endpoint-id: B74
       x-permission: settings.manage
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -3552,14 +3555,14 @@ paths:
     get:
       operationId: B75
       tags:
-      - identity
+        - identity
       summary: کارکنان
       x-endpoint-id: B75
       x-permission: staff.manage
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -3575,14 +3578,14 @@ paths:
     post:
       operationId: B76
       tags:
-      - identity
+        - identity
       summary: ایجاد staff
       x-endpoint-id: B76
       x-permission: staff.manage
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -3605,19 +3608,19 @@ paths:
     put:
       operationId: B77
       tags:
-      - identity
+        - identity
       summary: ویرایش/غیرفعال
       x-endpoint-id: B77
       x-permission: staff.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -3640,14 +3643,14 @@ paths:
     get:
       operationId: B78
       tags:
-      - platform
+        - platform
       summary: لاگ فعالیت
       x-endpoint-id: B78
       x-permission: audit.view
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -3664,15 +3667,15 @@ paths:
     post:
       operationId: B79
       tags:
-      - platform
+        - platform
       summary: reset داده‌ی دمو
       x-endpoint-id: B79
       x-permission: staff:super_admin (dev only)
       x-environment: non-production (404 in production)
       parameters:
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -3695,20 +3698,20 @@ paths:
     post:
       operationId: B80
       tags:
-      - delivery
+        - delivery
       summary: جایگزین devSimulateVerification mock
       x-endpoint-id: B80
       x-permission: staff:super_admin (dev only)
       x-environment: non-production (404 in production)
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: false
         content:
@@ -3731,20 +3734,20 @@ paths:
     post:
       operationId: B81
       tags:
-      - delivery
+        - delivery
       summary: لغو delivery فعال {reason} + Idempotency-Key؛ revoke کد در همان txn؛ 409 اگر فعال نیست [جدید v3، DL-45]
       x-endpoint-id: B81
       x-permission: deliveries.assign
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: true
         content:
@@ -3768,19 +3771,19 @@ paths:
     get:
       operationId: B82
       tags:
-      - payment
+        - payment
       summary: صف refund و manual_review [جدید v3]
       x-endpoint-id: B82
       x-permission: finance.view
       parameters:
-      - name: status
-        in: query
-        required: false
-        schema:
-          type: string
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       responses:
         '200':
           description: OK
@@ -3797,20 +3800,20 @@ paths:
     post:
       operationId: B83
       tags:
-      - identity
+        - identity
       summary: '{reason} + Idempotency-Key ⇒ 200 {driverId, wasLocked, lockedUntilBefore, active}؛ قفل نبود ⇒ 200 wasLocked=false (no-op، audit) [جدید v3.1، AUTH-LG-04]'
       x-endpoint-id: B83
       x-permission: drivers.manage
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/IdempotencyKey'
-      - $ref: '#/components/parameters/ScopeDistributor'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ScopeDistributor'
       security:
-      - staffBearer: []
+        - staffBearer: []
       requestBody:
         required: true
         content:
@@ -3829,13 +3832,14 @@ paths:
                 $ref: '#/components/schemas/DriverUnlockResponse'
         4XX: *id001
         5XX: *id001
-      description: 'B83 (AUTH-LG-04, AUTH-B83-01..06). Clears username+IP and username-global counters only (never per-IP). Not locked => 200 wasLocked=false, audited. Cross-tenant => 404. Rate limit: 10/h
+      description:
+        'B83 (AUTH-LG-04, AUTH-B83-01..06). Clears username+IP and username-global counters only (never per-IP). Not locked => 200 wasLocked=false, audited. Cross-tenant => 404. Rate limit: 10/h
         per staff, 3/h per driver => 429.'
   /v1/driver/auth/login:
     post:
       operationId: C1
       tags:
-      - identity
+        - identity
       summary: '{username, password} ⇒ DriverSession؛ 401/403/429'
       x-endpoint-id: C1
       x-permission: public
@@ -3863,7 +3867,7 @@ paths:
     post:
       operationId: C2
       tags:
-      - identity
+        - identity
       summary: رفرش
       x-endpoint-id: C2
       x-permission: public
@@ -3891,12 +3895,12 @@ paths:
     post:
       operationId: C3
       tags:
-      - identity
+        - identity
       summary: خروج
       x-endpoint-id: C3
       x-permission: driver:self
       security:
-      - driverBearer: []
+        - driverBearer: []
       requestBody:
         required: false
         content:
@@ -3919,12 +3923,12 @@ paths:
     get:
       operationId: C4
       tags:
-      - delivery
+        - delivery
       summary: DriverProfile با نام/تلفن پخش و خودرو
       x-endpoint-id: C4
       x-permission: driver:self
       security:
-      - driverBearer: []
+        - driverBearer: []
       responses:
         '200':
           description: OK
@@ -3941,12 +3945,12 @@ paths:
     get:
       operationId: C5
       tags:
-      - delivery
+        - delivery
       summary: TodaySummary (stats + stops)
       x-endpoint-id: C5
       x-permission: driver:self
       security:
-      - driverBearer: []
+        - driverBearer: []
       responses:
         '200':
           description: OK
@@ -3963,23 +3967,23 @@ paths:
     get:
       operationId: C6
       tags:
-      - delivery
+        - delivery
       summary: تاریخچه
       x-endpoint-id: C6
       x-permission: driver:self
       parameters:
-      - name: scope
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: status
-        in: query
-        required: false
-        schema:
-          type: string
+        - name: scope
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
       security:
-      - driverBearer: []
+        - driverBearer: []
       responses:
         '200':
           description: OK
@@ -3996,18 +4000,18 @@ paths:
     get:
       operationId: C7
       tags:
-      - delivery
+        - delivery
       summary: DriverTask + verification{codeLength, canSubmitCode, blockedReason, attemptsRemaining, lockedUntil}؛ 404 برای غیرمالک
       x-endpoint-id: C7
       x-permission: driver:self
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
       security:
-      - driverBearer: []
+        - driverBearer: []
       responses:
         '200':
           description: OK
@@ -4024,19 +4028,19 @@ paths:
     post:
       operationId: C8
       tags:
-      - delivery
+        - delivery
       summary: '{code} + Idempotency-Key ⇒ 200 با outcome'
       x-endpoint-id: C8
       x-permission: driver:self
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - $ref: '#/components/parameters/IdempotencyKey'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
       security:
-      - driverBearer: []
+        - driverBearer: []
       requestBody:
         required: false
         content:
@@ -4059,12 +4063,12 @@ paths:
     get:
       operationId: C9
       tags:
-      - notification
+        - notification
       summary: اعلان‌ها
       x-endpoint-id: C9
       x-permission: driver:self
       security:
-      - driverBearer: []
+        - driverBearer: []
       responses:
         '200':
           description: OK
@@ -4081,12 +4085,12 @@ paths:
     post:
       operationId: C10
       tags:
-      - notification
+        - notification
       summary: '{ids'
       x-endpoint-id: C10
       x-permission: driver:self
       security:
-      - driverBearer: []
+        - driverBearer: []
       requestBody:
         required: false
         content:
@@ -4109,12 +4113,12 @@ paths:
     post:
       operationId: C11
       tags:
-      - identity
+        - identity
       summary: '{currentPassword, newPassword} ⇒ 200 DriverSession جدید (همه‌ی familyهای قبلی ابطال؛ absolute expiry حفظ)؛ تنها route مجاز در must_change_password [جدید v3.1، AUTH-PW-04]'
       x-endpoint-id: C11
       x-permission: driver:self (allowed while must_change_password)
       security:
-      - driverBearer: []
+        - driverBearer: []
       requestBody:
         required: true
         content:
@@ -4134,13 +4138,14 @@ paths:
         4XX: *id001
         5XX: *id001
       x-allow-when-password-change-required: true
-      description: 'C11 (AUTH-PW-04, AUTH-C11-01..07). Acts on token sub only. On success: all prior refresh families revoked + sid deny-set (E3 reason=password_change), must_change_password cleared, a
+      description:
+        'C11 (AUTH-PW-04, AUTH-C11-01..07). Acts on token sub only. On success: all prior refresh families revoked + sid deny-set (E3 reason=password_change), must_change_password cleared, a
         NEW session is returned (G-4); absolute expiry preserved. Errors: CURRENT_PASSWORD_INVALID (counts to lockout), PASSWORD_REUSED, PASSWORD_TOO_SHORT, PASSWORD_BREACHED, too_many_attempts.'
   /health:
     get:
       operationId: S1
       tags:
-      - platform
+        - platform
       summary: liveness [جدید]
       x-endpoint-id: S1
       x-permission: public
@@ -4161,7 +4166,7 @@ paths:
     get:
       operationId: S2
       tags:
-      - platform
+        - platform
       summary: readiness (DB + تأخیر outbox) [جدید]
       x-endpoint-id: S2
       x-permission: public
@@ -4182,16 +4187,16 @@ paths:
     post:
       operationId: S3
       tags:
-      - payment
+        - payment
       summary: callback درگاه (بدون JWT؛ امضا/verify با provider؛ idempotent) [جدید]
       x-endpoint-id: S3
       x-permission: public
       parameters:
-      - name: provider
-        in: path
-        required: true
-        schema:
-          type: string
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
       security: []
       requestBody:
         required: false
@@ -4278,13 +4283,13 @@ components:
     Error:
       type: object
       required:
-      - error
+        - error
       properties:
         error:
           type: object
           required:
-          - code
-          - message
+            - code
+            - message
           properties:
             code:
               $ref: '#/components/schemas/ErrorCode'
@@ -4295,56 +4300,56 @@ components:
       type: string
       description: See contract/ERROR_CODES.md
       enum:
-      - VALIDATION_FAILED
-      - UNAUTHENTICATED
-      - TOKEN_TYPE_MISMATCH
-      - SESSION_REVOKED
-      - FORBIDDEN
-      - NOT_FOUND
-      - RATE_LIMITED
-      - IDEMPOTENCY_KEY_REQUIRED
-      - IDEMPOTENCY_KEY_REUSE
-      - IDEMPOTENCY_IN_PROGRESS
-      - invalid_credentials
-      - too_many_attempts
-      - driver_inactive
-      - PASSWORD_CHANGE_REQUIRED
-      - CURRENT_PASSWORD_INVALID
-      - PASSWORD_REUSED
-      - PASSWORD_TOO_SHORT
-      - PASSWORD_BREACHED
-      - USERNAME_TAKEN
-      - USERNAME_INVALID
-      - session_expired
-      - OTP_INVALID
-      - OTP_LOCKED
-      - MARKETPLACE_REQUIRES_PRO
-      - DISTRIBUTOR_LOCKED
-      - UNAVAILABLE_ITEMS
-      - MOQ_NOT_MET
-      - MIN_ORDER
-      - PRICE_CHANGED
-      - CAPACITY_UNAVAILABLE
-      - INVALID_TRANSITION
-      - ORDER_NOT_PAID
-      - ORDER_NOT_CANCELLABLE
-      - ORDER_NOT_SHIPPED
-      - ACTIVE_DELIVERY_EXISTS
-      - REASON_REQUIRED
-      - REASON_TOO_LONG
-      - DELIVERY_NOT_ACTIVE
-      - DELIVERY_AWAITING_CONFIRMATION
-      - DELIVERY_LOCKED
-      - PAYMENT_VERIFICATION_PENDING
-      - PAYMENT_NOT_STARTABLE
-      - PAYMENT_AMOUNT_MISMATCH
-      - REFUND_EXISTS
-      - TOO_MANY_PENDING_PAYMENTS
-      - REFUND_NOT_FOUND
-      - WALLET_INSUFFICIENT
-      - SERVICE_UNAVAILABLE
-      - INTERNAL
-      - DEPENDENCY_UNAVAILABLE
+        - VALIDATION_FAILED
+        - UNAUTHENTICATED
+        - TOKEN_TYPE_MISMATCH
+        - SESSION_REVOKED
+        - FORBIDDEN
+        - NOT_FOUND
+        - RATE_LIMITED
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSE
+        - IDEMPOTENCY_IN_PROGRESS
+        - invalid_credentials
+        - too_many_attempts
+        - driver_inactive
+        - PASSWORD_CHANGE_REQUIRED
+        - CURRENT_PASSWORD_INVALID
+        - PASSWORD_REUSED
+        - PASSWORD_TOO_SHORT
+        - PASSWORD_BREACHED
+        - USERNAME_TAKEN
+        - USERNAME_INVALID
+        - session_expired
+        - OTP_INVALID
+        - OTP_LOCKED
+        - MARKETPLACE_REQUIRES_PRO
+        - DISTRIBUTOR_LOCKED
+        - UNAVAILABLE_ITEMS
+        - MOQ_NOT_MET
+        - MIN_ORDER
+        - PRICE_CHANGED
+        - CAPACITY_UNAVAILABLE
+        - INVALID_TRANSITION
+        - ORDER_NOT_PAID
+        - ORDER_NOT_CANCELLABLE
+        - ORDER_NOT_SHIPPED
+        - ACTIVE_DELIVERY_EXISTS
+        - REASON_REQUIRED
+        - REASON_TOO_LONG
+        - DELIVERY_NOT_ACTIVE
+        - DELIVERY_AWAITING_CONFIRMATION
+        - DELIVERY_LOCKED
+        - PAYMENT_VERIFICATION_PENDING
+        - PAYMENT_NOT_STARTABLE
+        - PAYMENT_AMOUNT_MISMATCH
+        - REFUND_EXISTS
+        - TOO_MANY_PENDING_PAYMENTS
+        - REFUND_NOT_FOUND
+        - WALLET_INSUFFICIENT
+        - SERVICE_UNAVAILABLE
+        - INTERNAL
+        - DEPENDENCY_UNAVAILABLE
     Placeholder:
       type: object
       description: Schema pending E3-T2 (DL-23)
@@ -4352,50 +4357,50 @@ components:
     OrderStatus:
       type: string
       enum:
-      - awaiting_payment
-      - pending
-      - confirmed
-      - packing
-      - shipped
-      - delivered
-      - cancelled
+        - awaiting_payment
+        - pending
+        - confirmed
+        - packing
+        - shipped
+        - delivered
+        - cancelled
     ClientOrderStatus:
       type: string
       enum:
-      - current
-      - delivered
-      - cancelled
+        - current
+        - delivered
+        - cancelled
     DeliveryStatus:
       type: string
       enum:
-      - assigned
-      - awaiting_confirmation
-      - confirmed
-      - rejected
-      - cancelled
+        - assigned
+        - awaiting_confirmation
+        - confirmed
+        - rejected
+        - cancelled
       description: Active = assigned|awaiting_confirmation. Extensible (DL-47, P3).
     PaymentStatus:
       type: string
       enum:
-      - pending
-      - pending_verification
-      - success
-      - failed
-      - expired
+        - pending
+        - pending_verification
+        - success
+        - failed
+        - expired
     RefundStatus:
       type: string
       enum:
-      - requested
-      - succeeded
-      - failed
-      - manual_review
+        - requested
+        - succeeded
+        - failed
+        - manual_review
     Payment:
       type: object
       required:
-      - id
-      - kind
-      - amount
-      - status
+        - id
+        - kind
+        - amount
+        - status
       properties:
         id:
           type: string
@@ -4403,9 +4408,9 @@ components:
         kind:
           type: string
           enum:
-          - order
-          - wallet_topup
-          - subscription
+            - order
+            - wallet_topup
+            - subscription
         amount:
           type: integer
           format: int64
@@ -4414,20 +4419,20 @@ components:
           $ref: '#/components/schemas/PaymentStatus'
         holdUntil:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
         refund:
           oneOf:
-          - $ref: '#/components/schemas/Refund'
-          - type: 'null'
+            - $ref: '#/components/schemas/Refund'
+            - type: 'null'
     Refund:
       type: object
       required:
-      - id
-      - paymentId
-      - status
-      - amount
+        - id
+        - paymentId
+        - status
+        - amount
       description: Wallet-only refund (v2; confirmed in DECISION_LOG §I «Refunds»)
       properties:
         id:
@@ -4444,19 +4449,19 @@ components:
         reason:
           type: string
           enum:
-          - order_cancelled
-          - late_payment
-          - hold_expired_paid
-          - admin
+            - order_cancelled
+            - late_payment
+            - hold_expired_paid
+            - admin
         creditedAt:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
     ReasonRequest:
       type: object
       required:
-      - reason
+        - reason
       properties:
         reason:
           type: string
@@ -4466,16 +4471,16 @@ components:
     OrderTransitionRequest:
       type: object
       required:
-      - status
+        - status
       properties:
         status:
           type: string
           enum:
-          - confirmed
-          - packing
-          - shipped
-          - delivered
-          - cancelled
+            - confirmed
+            - packing
+            - shipped
+            - delivered
+            - cancelled
         note:
           type: string
           maxLength: 500
@@ -4484,8 +4489,8 @@ components:
     DriverLoginRequest:
       type: object
       required:
-      - username
-      - password
+        - username
+        - password
       properties:
         username:
           type: string
@@ -4496,15 +4501,16 @@ components:
     DriverLoginError:
       type: string
       enum:
-      - invalid_credentials
-      - too_many_attempts
-      description: 'Enumeration-safe (AppSec AUTH-LG-02): unknown user, wrong password and inactive account (even with correct password) all => invalid_credentials (same status/body/timing). FE LoginError
+        - invalid_credentials
+        - too_many_attempts
+      description:
+        'Enumeration-safe (AppSec AUTH-LG-02): unknown user, wrong password and inactive account (even with correct password) all => invalid_credentials (same status/body/timing). FE LoginError
         union must drop inactive (FE ticket after Gate).'
     DriverPasswordChangeRequest:
       type: object
       required:
-      - currentPassword
-      - newPassword
+        - currentPassword
+        - newPassword
       additionalProperties: false
       properties:
         currentPassword:
@@ -4520,10 +4526,10 @@ components:
     DriverSession:
       type: object
       required:
-      - accessToken
-      - refreshToken
-      - expiresAt
-      - driver
+        - accessToken
+        - refreshToken
+        - expiresAt
+        - driver
       properties:
         accessToken:
           type: string
@@ -4540,9 +4546,9 @@ components:
     DriverUnlockResponse:
       type: object
       required:
-      - driverId
-      - wasLocked
-      - active
+        - driverId
+        - wasLocked
+        - active
       properties:
         driverId:
           type: string
@@ -4552,8 +4558,8 @@ components:
           description: false => idempotent no-op (still audited)
         lockedUntilBefore:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
         active:
           type: boolean
@@ -4562,11 +4568,11 @@ components:
       type: object
       description: Outbox event envelope (E5-T5); not an HTTP payload
       required:
-      - id
-      - type
-      - version
-      - aggregate
-      - occurredAt
+        - id
+        - type
+        - version
+        - aggregate
+        - occurredAt
       properties:
         id:
           type: string
@@ -4574,15 +4580,15 @@ components:
         type:
           type: string
           examples:
-          - payment.verification_pending
+            - payment.verification_pending
         version:
           type: integer
           minimum: 1
         aggregate:
           type: object
           required:
-          - type
-          - id
+            - type
+            - id
           properties:
             type:
               type: string
@@ -4590,8 +4596,8 @@ components:
               type: string
         distributorId:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: uuid
         occurredAt:
           type: string
@@ -4601,7 +4607,8 @@ components:
     IranMobile:
       type: string
       pattern: ^\+989[0-9]{9}$
-      description: E.164 Iranian mobile only (+98 9xx...), staff included (DECISION_LOG §I LIM-OTP-01a..h; LIMITS LIM-OTP-01f). Clients normalise 09xx/989xx to this form before sending; anything else =>
+      description:
+        E.164 Iranian mobile only (+98 9xx...), staff included (DECISION_LOG §I LIM-OTP-01a..h; LIMITS LIM-OTP-01f). Clients normalise 09xx/989xx to this form before sending; anything else =>
         422 VALIDATION_FAILED without contacting the SMS provider.
     OtpCode:
       type: string
@@ -4611,7 +4618,7 @@ components:
       type: object
       additionalProperties: false
       required:
-      - phone
+        - phone
       properties:
         phone:
           $ref: '#/components/schemas/IranMobile'
@@ -4619,14 +4626,14 @@ components:
       type: object
       additionalProperties: false
       required:
-      - status
-      - expiresInSeconds
-      - resendAfterSeconds
+        - status
+        - expiresInSeconds
+        - resendAfterSeconds
       properties:
         status:
           type: string
           enum:
-          - sent
+            - sent
         expiresInSeconds:
           type: integer
           minimum: 1
@@ -4634,14 +4641,15 @@ components:
         resendAfterSeconds:
           type: integer
           minimum: 60
-      description: Byte-identical for registered and unregistered phones and for suppressed sends (LIM-OTP-01h, AUTH enumeration safety); carries no account hint and no challenge id. A new send invalidates
+      description:
+        Byte-identical for registered and unregistered phones and for suppressed sends (LIM-OTP-01h, AUTH enumeration safety); carries no account hint and no challenge id. A new send invalidates
         the previous code.
     OtpVerifyRequest:
       type: object
       additionalProperties: false
       required:
-      - phone
-      - code
+        - phone
+        - code
       properties:
         phone:
           $ref: '#/components/schemas/IranMobile'
@@ -4651,7 +4659,7 @@ components:
       type: object
       additionalProperties: false
       required:
-      - refreshToken
+        - refreshToken
       properties:
         refreshToken: &id002
           type: string
@@ -4663,7 +4671,7 @@ components:
       type: object
       additionalProperties: false
       required:
-      - refreshToken
+        - refreshToken
       properties:
         refreshToken: *id002
       description: 'A4: revokes the family of this refresh token (AUTH-LO-01). Unknown/expired token => same 200 response.'
@@ -4676,20 +4684,20 @@ components:
       type: object
       additionalProperties: false
       required:
-      - status
+        - status
       properties:
         status:
           type: string
           enum:
-          - ok
+            - ok
       description: Always the same body (idempotent; no information about the token state).
     ShopkeeperUser:
       type: object
       additionalProperties: false
       required:
-      - id
-      - phone
-      - isNewAccount
+        - id
+        - phone
+        - isNewAccount
       properties:
         id: &id003
           type: string
@@ -4703,13 +4711,13 @@ components:
       type: object
       additionalProperties: false
       required:
-      - accessToken
-      - accessTokenExpiresAt
-      - refreshToken
-      - refreshExpiresAt
-      - absoluteExpiresAt
-      - tokenType
-      - user
+        - accessToken
+        - accessTokenExpiresAt
+        - refreshToken
+        - refreshExpiresAt
+        - absoluteExpiresAt
+        - tokenType
+        - user
       properties:
         accessToken: &id004
           type: string
@@ -4723,7 +4731,8 @@ components:
         refreshExpiresAt: &id006
           type: string
           format: date-time
-          description: '(J-2: named refreshExpiresAt, not expiresAt, because DriverSession.expiresAt (C11, frozen) means ABSOLUTE expiry) When the current refresh token stops being valid (idle/sliding window,
+          description:
+            '(J-2: named refreshExpiresAt, not expiresAt, because DriverSession.expiresAt (C11, frozen) means ABSOLUTE expiry) When the current refresh token stops being valid (idle/sliding window,
             capped by absoluteExpiresAt)'
         absoluteExpiresAt: &id007
           type: string
@@ -4732,7 +4741,7 @@ components:
         tokenType: &id008
           type: string
           enum:
-          - Bearer
+            - Bearer
         user:
           $ref: '#/components/schemas/ShopkeeperUser'
       description: 'Shopkeeper: 30d sliding refresh, 90d absolute (DECISION_LOG §I «Retailer session»).'
@@ -4740,11 +4749,11 @@ components:
       type: object
       additionalProperties: false
       required:
-      - id
-      - phone
-      - role
-      - distributorId
-      - permissions
+        - id
+        - phone
+        - role
+        - distributorId
+        - permissions
       properties:
         id: *id003
         phone:
@@ -4752,12 +4761,12 @@ components:
         role:
           type: string
           enum:
-          - super_admin
-          - distributor_admin
+            - super_admin
+            - distributor_admin
         distributorId:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: uuid
           description: null for super_admin
         permissions:
@@ -4773,13 +4782,13 @@ components:
       type: object
       additionalProperties: false
       required:
-      - accessToken
-      - accessTokenExpiresAt
-      - refreshToken
-      - refreshExpiresAt
-      - absoluteExpiresAt
-      - tokenType
-      - staff
+        - accessToken
+        - accessTokenExpiresAt
+        - refreshToken
+        - refreshExpiresAt
+        - absoluteExpiresAt
+        - tokenType
+        - staff
       properties:
         accessToken: *id004
         accessTokenExpiresAt: *id005
@@ -4794,9 +4803,9 @@ components:
       type: object
       additionalProperties: false
       required:
-      - id
-      - username
-      - distributorId
+        - id
+        - username
+        - distributorId
       properties:
         id: *id003
         username:
@@ -4809,14 +4818,14 @@ components:
       type: object
       additionalProperties: false
       required:
-      - accessToken
-      - accessTokenExpiresAt
-      - refreshToken
-      - refreshExpiresAt
-      - absoluteExpiresAt
-      - tokenType
-      - mustChangePassword
-      - driver
+        - accessToken
+        - accessTokenExpiresAt
+        - refreshToken
+        - refreshExpiresAt
+        - absoluteExpiresAt
+        - tokenType
+        - mustChangePassword
+        - driver
       properties:
         accessToken: *id004
         accessTokenExpiresAt: *id005
@@ -4834,11 +4843,11 @@ components:
       type: object
       additionalProperties: false
       required:
-      - accessToken
-      - accessTokenExpiresAt
-      - absoluteExpiresAt
-      - tokenType
-      - user
+        - accessToken
+        - accessTokenExpiresAt
+        - absoluteExpiresAt
+        - tokenType
+        - user
       properties:
         accessToken:
           type: string
@@ -4856,7 +4865,8 @@ components:
         refreshExpiresAt:
           type: string
           format: date-time
-          description: '(J-2: named refreshExpiresAt, not expiresAt, because DriverSession.expiresAt (C11, frozen) means ABSOLUTE expiry) When the current refresh token stops being valid (idle/sliding window,
+          description:
+            '(J-2: named refreshExpiresAt, not expiresAt, because DriverSession.expiresAt (C11, frozen) means ABSOLUTE expiry) When the current refresh token stops being valid (idle/sliding window,
             capped by absoluteExpiresAt) Absent on a grace-replay response: client keeps its current RT.'
         absoluteExpiresAt:
           type: string
@@ -4865,27 +4875,28 @@ components:
         tokenType:
           type: string
           enum:
-          - Bearer
+            - Bearer
         user:
           $ref: '#/components/schemas/ShopkeeperUser'
-      description: 'Refresh response (v1.2.0, AUTH-RT-02 grace replay, DECISION_LOG §I 2026-10-16). refreshToken and refreshExpiresAt are present together on a normal rotation, and BOTH are absent on a
+      description:
+        'Refresh response (v1.2.0, AUTH-RT-02 grace replay, DECISION_LOG §I 2026-10-16). refreshToken and refreshExpiresAt are present together on a normal rotation, and BOTH are absent on a
         grace-replay response (an access token only; no new refresh token is minted). Client rule: absent = keep the current RT (and its refreshExpiresAt) unchanged; never clear, reuse or derive an RT from
         this response. The server never echoes the presented RT or any value derived from it. absoluteExpiresAt is always present and never extended. Otherwise identical to ShopkeeperSession (login), which
         still requires refreshToken. Shopkeeper: 30d sliding refresh, 90d absolute (DECISION_LOG §I «Retailer session»).'
       dependentRequired:
         refreshToken:
-        - refreshExpiresAt
+          - refreshExpiresAt
         refreshExpiresAt:
-        - refreshToken
+          - refreshToken
     StaffRefreshSession:
       type: object
       additionalProperties: false
       required:
-      - accessToken
-      - accessTokenExpiresAt
-      - absoluteExpiresAt
-      - tokenType
-      - staff
+        - accessToken
+        - accessTokenExpiresAt
+        - absoluteExpiresAt
+        - tokenType
+        - staff
       properties:
         accessToken:
           type: string
@@ -4903,7 +4914,8 @@ components:
         refreshExpiresAt:
           type: string
           format: date-time
-          description: '(J-2: named refreshExpiresAt, not expiresAt, because DriverSession.expiresAt (C11, frozen) means ABSOLUTE expiry) When the current refresh token stops being valid (idle/sliding window,
+          description:
+            '(J-2: named refreshExpiresAt, not expiresAt, because DriverSession.expiresAt (C11, frozen) means ABSOLUTE expiry) When the current refresh token stops being valid (idle/sliding window,
             capped by absoluteExpiresAt) Absent on a grace-replay response: client keeps its current RT.'
         absoluteExpiresAt:
           type: string
@@ -4912,28 +4924,29 @@ components:
         tokenType:
           type: string
           enum:
-          - Bearer
+            - Bearer
         staff:
           $ref: '#/components/schemas/StaffUser'
-      description: 'Refresh response (v1.2.0, AUTH-RT-02 grace replay, DECISION_LOG §I 2026-10-16). refreshToken and refreshExpiresAt are present together on a normal rotation, and BOTH are absent on a
+      description:
+        'Refresh response (v1.2.0, AUTH-RT-02 grace replay, DECISION_LOG §I 2026-10-16). refreshToken and refreshExpiresAt are present together on a normal rotation, and BOTH are absent on a
         grace-replay response (an access token only; no new refresh token is minted). Client rule: absent = keep the current RT (and its refreshExpiresAt) unchanged; never clear, reuse or derive an RT from
         this response. The server never echoes the presented RT or any value derived from it. absoluteExpiresAt is always present and never extended. Otherwise identical to StaffSession (login), which still
         requires refreshToken. Staff: 7d absolute + 12h idle (DECISION_LOG §I «Admin session»).'
       dependentRequired:
         refreshToken:
-        - refreshExpiresAt
+          - refreshExpiresAt
         refreshExpiresAt:
-        - refreshToken
+          - refreshToken
     DriverRefreshSession:
       type: object
       additionalProperties: false
       required:
-      - accessToken
-      - accessTokenExpiresAt
-      - absoluteExpiresAt
-      - tokenType
-      - mustChangePassword
-      - driver
+        - accessToken
+        - accessTokenExpiresAt
+        - absoluteExpiresAt
+        - tokenType
+        - mustChangePassword
+        - driver
       properties:
         accessToken:
           type: string
@@ -4951,7 +4964,8 @@ components:
         refreshExpiresAt:
           type: string
           format: date-time
-          description: '(J-2: named refreshExpiresAt, not expiresAt, because DriverSession.expiresAt (C11, frozen) means ABSOLUTE expiry) When the current refresh token stops being valid (idle/sliding window,
+          description:
+            '(J-2: named refreshExpiresAt, not expiresAt, because DriverSession.expiresAt (C11, frozen) means ABSOLUTE expiry) When the current refresh token stops being valid (idle/sliding window,
             capped by absoluteExpiresAt) Absent on a grace-replay response: client keeps its current RT.'
         absoluteExpiresAt:
           type: string
@@ -4960,18 +4974,19 @@ components:
         tokenType:
           type: string
           enum:
-          - Bearer
+            - Bearer
         mustChangePassword:
           type: boolean
           description: true => only C11 is allowed (AUTH-PW-04, 403 PASSWORD_CHANGE_REQUIRED elsewhere)
         driver:
           $ref: '#/components/schemas/DriverUser'
-      description: 'Refresh response (v1.2.0, AUTH-RT-02 grace replay, DECISION_LOG §I 2026-10-16). refreshToken and refreshExpiresAt are present together on a normal rotation, and BOTH are absent on a
+      description:
+        'Refresh response (v1.2.0, AUTH-RT-02 grace replay, DECISION_LOG §I 2026-10-16). refreshToken and refreshExpiresAt are present together on a normal rotation, and BOTH are absent on a
         grace-replay response (an access token only; no new refresh token is minted). Client rule: absent = keep the current RT (and its refreshExpiresAt) unchanged; never clear, reuse or derive an RT from
         this response. The server never echoes the presented RT or any value derived from it. absoluteExpiresAt is always present and never extended. Otherwise identical to DriverAuthSession (login), which
         still requires refreshToken. Driver: 10h absolute from login, not extended by refresh (DECISION_LOG §I «Driver session»). Closed counterpart of DriverSession (C11), which is left unchanged in v1.1.0.'
       dependentRequired:
         refreshToken:
-        - refreshExpiresAt
+          - refreshExpiresAt
         refreshExpiresAt:
-        - refreshToken
+          - refreshToken

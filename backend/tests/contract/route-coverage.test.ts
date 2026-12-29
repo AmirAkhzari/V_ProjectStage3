@@ -15,7 +15,7 @@ import { productionApiConfig } from '../helpers/config.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const yamlPath = join(root, 'openapi/openapi-v1.3.0.yaml');
-const EXPECTED_SHA = '715ec05110ca1a7f54a82edb5832a5c3fe6049f6eb8aa20abf375d351fe4d27e';
+const EXPECTED_SHA = '102cac811e05c88019446ab2a972c72e3dec2fd8b2d890dff1928e1b3a98cf48';
 const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options']);
 
 const LIVE =
