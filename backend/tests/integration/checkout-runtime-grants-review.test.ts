@@ -140,6 +140,23 @@ describe('checkout runtime grants: customer write containment (PG16)', () => {
     ).rejects.toBe(rollback);
   });
 
+  it('preserves reservation reads for customers and same-distributor staff', async () => {
+    const read = (subject: Parameters<typeof withTenant>[1]) =>
+      withTenant(app, subject, ({ client }) =>
+        client.query<{ reserved_count: number }>(
+          'SELECT reserved_count FROM delivery.slot_reservations WHERE distributor_id=$1',
+          [DIST_B],
+        ),
+      );
+    expect((await read({ subjectType: 'shopkeeper', shopkeeperId: SHOP })).rows).toEqual([
+      { reserved_count: 2 },
+    ]);
+    expect((await read({ subjectType: 'staff', distributorId: DIST_B })).rows).toEqual([
+      { reserved_count: 2 },
+    ]);
+    expect((await read({ subjectType: 'staff', distributorId: DIST_A })).rows).toEqual([]);
+  });
+
   it('revokes customer slot writes, including inserts and updates for any distributor', async () => {
     const tenant = {
       subjectType: 'shopkeeper',
