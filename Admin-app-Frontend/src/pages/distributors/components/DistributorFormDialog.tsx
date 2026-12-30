@@ -11,9 +11,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useSaveDistributor } from "@/features/catalog";
+import { useSaveStaff } from "@/features/people";
 import { useCities } from "@/features/ops";
 import { toAsciiDigits } from "@/lib/format";
-import { isValidIranMobile } from "@/lib/phone";
+import { isValidIranMobile, normalizePhone } from "@/lib/phone";
 import { MIN_ORDER } from "@/types";
 import type { Distributor } from "@/types";
 
@@ -40,6 +41,11 @@ const schema = z.object({
   priceMultiplier: num("عدد معتبر").pipe(z.number().min(0.5, "حداقل ۰٫۵").max(2, "حداکثر ۲")),
   minBasket: num("عدد معتبر").pipe(z.number().min(0)),
   pro: z.boolean(),
+  createAdminAccount: z.boolean().default(false),
+  adminPhone: z.string().trim().optional(),
+}).refine((v) => !v.createAdminAccount || isValidIranMobile(v.adminPhone ?? ""), {
+  message: "شماره موبایل معتبر برای ورود مدیر وارد کنید",
+  path: ["adminPhone"],
 });
 
 type FormValues = z.input<typeof schema>;
@@ -55,6 +61,7 @@ function DemoDistributorFormDialog({
   distributor?: Distributor;
 }) {
   const save = useSaveDistributor();
+  const saveStaff = useSaveStaff();
   const { data: cities } = useCities();
   const form = useForm<FormValues, unknown, Parsed>({
     resolver: zodResolver(schema),
@@ -72,6 +79,8 @@ function DemoDistributorFormDialog({
       priceMultiplier: 1,
       minBasket: MIN_ORDER,
       pro: false,
+      createAdminAccount: !distributor,
+      adminPhone: "",
     },
   });
 
@@ -92,16 +101,35 @@ function DemoDistributorFormDialog({
         priceMultiplier: distributor.priceMultiplier,
         minBasket: distributor.minBasket,
         pro: Boolean(distributor.pro),
+        createAdminAccount: false,
+        adminPhone: "",
       });
-    } else form.reset();
+    } else form.reset({
+      name: "",
+      logoText: "",
+      managerName: "",
+      phone: "",
+      cities: [],
+      area: "",
+      status: "active",
+      deliveryMins: 45,
+      freeDelivery: false,
+      deliveryFee: 10_000,
+      priceMultiplier: 1,
+      minBasket: MIN_ORDER,
+      pro: false,
+      createAdminAccount: true,
+      adminPhone: "",
+    });
   }, [open, distributor, form]);
 
   const errors = form.formState.errors;
   const selected = form.watch("cities");
   const freeDelivery = form.watch("freeDelivery");
+  const createAdminAccount = form.watch("createAdminAccount");
 
   const onSubmit = async (v: Parsed) => {
-    await save.mutateAsync({
+    const saved = await save.mutateAsync({
       id: distributor?.id,
       name: v.name,
       logoText: v.logoText,
@@ -118,6 +146,15 @@ function DemoDistributorFormDialog({
       phone: v.phone || undefined,
       managerName: v.managerName,
     });
+    if (!distributor && v.createAdminAccount && v.adminPhone) {
+      await saveStaff.mutateAsync({
+        name: v.managerName,
+        phone: normalizePhone(v.adminPhone),
+        role: "distributor_admin",
+        distributorId: saved.id,
+        active: true,
+      });
+    }
     onOpenChange(false);
   };
 
@@ -215,8 +252,36 @@ function DemoDistributorFormDialog({
             </div>
           </div>
 
+          {!distributor && (
+            <div className="grid gap-3 rounded-xl border border-separator bg-fill/40 p-3.5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-[13px] font-medium">ساخت حساب ورود مدیر شرکت پخش</div>
+                  <div className="text-[11px] text-label-secondary">
+                    ورود مدیر شرکت پخش از طریق شماره موبایل و کد یک‌بارمصرف (OTP) انجام می‌شود
+                  </div>
+                </div>
+                <Switch
+                  checked={createAdminAccount}
+                  onCheckedChange={(v) => form.setValue("createAdminAccount", v)}
+                  aria-label="ساخت حساب ورود مدیر شرکت پخش"
+                />
+              </div>
+              {createAdminAccount && (
+                <FormField
+                  label="شماره موبایل ورود مدیر"
+                  htmlFor="d-admin-phone"
+                  error={errors.adminPhone?.message}
+                  hint="مثال: 09123456789"
+                >
+                  <Input id="d-admin-phone" dir="ltr" placeholder="09123456789" {...form.register("adminPhone")} />
+                </FormField>
+              )}
+            </div>
+          )}
+
           <DialogFooter>
-            <Button type="submit" loading={save.isPending}>
+            <Button type="submit" loading={save.isPending || saveStaff.isPending}>
               {distributor ? "ذخیره" : "ایجاد"}
             </Button>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
