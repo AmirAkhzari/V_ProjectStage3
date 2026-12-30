@@ -255,6 +255,13 @@ describe('Mocked checkout service, slot and payment behavior (not end-to-end)', 
         appDb: pool.pool,
       });
       try {
+        const slots = await app.inject({
+          method: 'GET',
+          url: `/v1/app/distributors/${DIST_1}/slots`,
+          headers: { authorization: 'Bearer tok' },
+        });
+        expect(slots.statusCode).toBe(503);
+        expect(slots.json()).not.toHaveProperty('times');
         const response = await app.inject({
           method: 'POST',
           url: '/v1/app/checkout',
@@ -298,9 +305,8 @@ describe('Mocked checkout service, slot and payment behavior (not end-to-end)', 
         url: `/v1/app/distributors/${DIST_1}/slots`,
         headers: { authorization: 'Bearer tok' },
       });
-      expect(slotsRes.statusCode).toBe(200);
-      const days = slotsRes.json() as Array<{ key: string; available: boolean }>;
-      expect(days).toHaveLength(7);
+      expect(slotsRes.statusCode).toBe(503);
+      expect(slotsRes.json()).not.toHaveProperty('times');
 
       const quoteRes = await app.inject({
         method: 'POST',
@@ -319,7 +325,7 @@ describe('Mocked checkout service, slot and payment behavior (not end-to-end)', 
         distributorId: DIST_1,
         items: [{ productId: OFFER_1, qty: 2 }],
         addressId: ADDR_1,
-        deliveryDate: days[0]!.key,
+        deliveryDate: '2030-01-01',
         deliverySlot: '09:45',
         paymentMethod: 'gateway' as const,
         expectedTotal: 225000,
@@ -393,13 +399,13 @@ describe('Mocked checkout service, slot and payment behavior (not end-to-end)', 
       appDb: pool.pool,
     });
     try {
-      // Free-plan customer cannot access another distributor
+      // Slot reads fail closed for both entitled and other distributors.
       const wrongDist = await app.inject({
         method: 'GET',
         url: `/v1/app/distributors/${DIST_2}/slots`,
         headers: { authorization: 'Bearer tok' },
       });
-      expect(wrongDist.statusCode).toBe(403);
+      expect(wrongDist.statusCode).toBe(503);
 
       const wrongQuote = await app.inject({
         method: 'POST',

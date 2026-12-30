@@ -1,6 +1,6 @@
 # Checkout reservations and payment reconciliation — design draft
 
-Status: agreed design baseline for further specification, not permission to implement, deploy, migrate or operate. PR #80 remains draft and its review is deferred. Real checkout, database-backed demo checkout and mock completion remain gated by that PR. This document proposes data structures and transitions; it does not create them. Provider facts, the historical decision-log excerpt, deployed configuration and deployed order inventory have not been independently verified here.
+Status: agreed design baseline for further specification, not permission to implement, deploy, migrate or operate. PR #80 remains draft and its review is deferred. Real checkout, database-backed demo checkout, customer slot reads and mock completion remain gated by that PR. This document proposes data structures and transitions; it does not create them. Provider facts, the historical decision-log excerpt, deployed configuration and deployed order inventory have not been independently verified here.
 
 ## Baseline to carry forward
 

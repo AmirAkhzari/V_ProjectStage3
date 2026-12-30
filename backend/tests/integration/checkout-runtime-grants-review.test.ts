@@ -16,7 +16,7 @@ const ORDER = 'b5000000-0000-4000-8000-000000000001';
 const PAYMENT = 'b6000000-0000-4000-8000-000000000001';
 const OTHER_SHOP = 'b2000000-0000-4000-8000-000000000002';
 
-/** Real app-role and FORCE RLS checks after migration 0047; no test-only grants. */
+/** Real app-role and FORCE RLS checks after migration 0048; no test-only grants. */
 describe('checkout runtime grants: customer write containment (PG16)', () => {
   let deps: StartedPostgresRoles;
   let owner: pg.Pool;
@@ -145,36 +145,64 @@ describe('checkout runtime grants: customer write containment (PG16)', () => {
     ).rejects.toBe(rollback);
   });
 
-  it('preserves reservation reads for customers and same-distributor staff', async () => {
-    const read = (subject: Parameters<typeof withTenant>[1]) =>
-      withTenant(app, subject, ({ client }) =>
-        client.query<{ reserved_count: number }>(
-          'SELECT reserved_count FROM delivery.slot_reservations WHERE distributor_id=$1',
-          [DIST_B],
-        ),
-      );
-    expect((await read({ subjectType: 'shopkeeper', shopkeeperId: SHOP })).rows).toEqual([
-      { reserved_count: 2 },
-    ]);
-    expect((await read({ subjectType: 'staff', distributorId: DIST_B })).rows).toEqual([
-      { reserved_count: 2 },
-    ]);
-    expect((await read({ subjectType: 'staff', distributorId: DIST_A })).rows).toEqual([]);
-  });
-
-  it('characterizes broad customer slot reads without treating them as an approved access policy', async () => {
-    // Current RLS checks only subject_type, ignoring identity, distributor and entitlement.
-    // This is a direct-SQL characterization, not evidence of an HTTP exploit.
+  it('denies customer slot data reads for all scopes and preserves staff isolation', async () => {
     for (const context of [
       { subjectType: 'shopkeeper' } as const,
+      { subjectType: 'shopkeeper', shopkeeperId: SHOP } as const,
+      { subjectType: 'shopkeeper', shopkeeperId: SHOP, catalogScope: 'all' } as const,
       {
         subjectType: 'shopkeeper',
         shopkeeperId: SHOP,
         catalogScope: 'primary',
         primaryDistributorId: DIST_A,
       } as const,
+      {
+        subjectType: 'shopkeeper',
+        shopkeeperId: SHOP,
+        catalogScope: 'primary',
+        primaryDistributorId: DIST_B,
+      } as const,
     ]) {
       await withTenant(app, context, async ({ client }) => {
+        expect(
+          (
+            await client.query(
+              'SELECT distributor_id FROM delivery.slot_configs WHERE distributor_id=$1',
+              [DIST_B],
+            )
+          ).rowCount,
+        ).toBe(0);
+        expect(
+          (
+            await client.query(
+              'SELECT distributor_id FROM delivery.slot_reservations WHERE distributor_id=$1',
+              [DIST_B],
+            )
+          ).rowCount,
+        ).toBe(0);
+      });
+    }
+    await withTenant(app, { subjectType: 'staff', distributorId: DIST_A }, async ({ client }) => {
+      expect(
+        (
+          await client.query(
+            'SELECT distributor_id FROM delivery.slot_configs WHERE distributor_id=$1',
+            [DIST_B],
+          )
+        ).rowCount,
+      ).toBe(0);
+      expect(
+        (
+          await client.query(
+            'SELECT distributor_id FROM delivery.slot_reservations WHERE distributor_id=$1',
+            [DIST_B],
+          )
+        ).rowCount,
+      ).toBe(0);
+    });
+    const rollback = new Error('roll back slot staff fixture');
+    await expect(
+      withTenant(app, { subjectType: 'staff', distributorId: DIST_B }, async ({ client }) => {
         expect(
           (
             await client.query(
@@ -191,18 +219,17 @@ describe('checkout runtime grants: customer write containment (PG16)', () => {
             )
           ).rowCount,
         ).toBe(1);
-      });
-    }
-    await withTenant(app, { subjectType: 'staff', distributorId: DIST_A }, async ({ client }) => {
-      expect(
-        (
-          await client.query(
-            'SELECT distributor_id FROM delivery.slot_configs WHERE distributor_id=$1',
-            [DIST_B],
-          )
-        ).rowCount,
-      ).toBe(0);
-    });
+        expect(
+          (
+            await client.query(
+              'UPDATE delivery.slot_configs SET capacity_per_slot=9 WHERE distributor_id=$1 RETURNING distributor_id',
+              [DIST_B],
+            )
+          ).rowCount,
+        ).toBe(1);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
   });
 
   it('revokes customer slot writes, including inserts and updates for any distributor', async () => {
