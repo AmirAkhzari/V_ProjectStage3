@@ -16,7 +16,7 @@ const ORDER = 'b5000000-0000-4000-8000-000000000001';
 const PAYMENT = 'b6000000-0000-4000-8000-000000000001';
 const OTHER_SHOP = 'b2000000-0000-4000-8000-000000000002';
 
-/** Real app-role and FORCE RLS checks after migration 0046; no test-only grants. */
+/** Real app-role and FORCE RLS checks after migration 0047; no test-only grants. */
 describe('checkout runtime grants: customer write containment (PG16)', () => {
   let deps: StartedPostgresRoles;
   let owner: pg.Pool;
@@ -219,7 +219,7 @@ describe('checkout runtime grants: customer write containment (PG16)', () => {
     expect(state.rows[0]?.status).toBe('awaiting_payment');
   });
 
-  it('denies customer payment settlement and amount writes, but characterizes residual authority access', async () => {
+  it('denies customer payment settlement, amount and provider-reference writes', async () => {
     const shop = { subjectType: 'shopkeeper', shopkeeperId: SHOP } as const;
     await withTenant(app, shop, async ({ client }) => {
       expect(
@@ -235,34 +235,22 @@ describe('checkout runtime grants: customer write containment (PG16)', () => {
         withTenant(app, shop, ({ client }) => client.query(statement, [PAYMENT])),
       ).rejects.toMatchObject({ code: '42501' });
     }
-    const rollback = new Error('roll back authority characterization');
-    await expect(
-      withTenant(app, shop, async ({ client }) => {
-        expect(
-          (
-            await client.query(
-              "UPDATE payment.payments SET authority='changed' WHERE id=$1 RETURNING id",
-              [PAYMENT],
-            )
-          ).rowCount,
-        ).toBe(1);
-        throw rollback;
-      }),
-    ).rejects.toBe(rollback);
+    for (const column of ['authority', 'redirect_url', 'updated_at']) {
+      const statement = `UPDATE payment.payments SET ${column} = ${column} WHERE id=$1`;
+      for (const shopkeeperId of [SHOP, OTHER_SHOP]) {
+        await expect(
+          withTenant(app, { subjectType: 'shopkeeper', shopkeeperId }, ({ client }) =>
+            client.query(statement, [PAYMENT]),
+          ),
+        ).rejects.toMatchObject({ code: '42501' });
+      }
+    }
     await withTenant(
       app,
       { subjectType: 'shopkeeper', shopkeeperId: OTHER_SHOP },
       async ({ client }) => {
         expect(
           (await client.query('SELECT id FROM payment.payments WHERE id=$1', [PAYMENT])).rowCount,
-        ).toBe(0);
-        expect(
-          (
-            await client.query(
-              "UPDATE payment.payments SET authority='changed' WHERE id=$1 RETURNING id",
-              [PAYMENT],
-            )
-          ).rowCount,
         ).toBe(0);
       },
     );

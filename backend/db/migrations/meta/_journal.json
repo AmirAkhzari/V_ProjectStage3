@@ -330,6 +330,13 @@
       "when": 1797300000000,
       "tag": "0046_close_customer_write_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797400000000,
+      "tag": "0047_revoke_app_payment_updates",
+      "breakpoints": true
     }
   ]
 }
