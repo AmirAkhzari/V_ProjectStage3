@@ -63,6 +63,11 @@ describe('checkout runtime grants: customer write containment (PG16)', () => {
       [OFFER_B, DIST_B],
     );
     await owner.query(
+      `INSERT INTO delivery.slot_configs (distributor_id, days, capacity_per_slot, holidays)
+       VALUES ($1, '{"0":["09:45"]}'::jsonb, 8, '[]'::jsonb)`,
+      [DIST_B],
+    );
+    await owner.query(
       `INSERT INTO delivery.slot_reservations (distributor_id, delivery_date, delivery_slot, reserved_count)
        VALUES ($1, '2030-01-01', '09:45', 2)`,
       [DIST_B],
@@ -155,6 +160,49 @@ describe('checkout runtime grants: customer write containment (PG16)', () => {
       { reserved_count: 2 },
     ]);
     expect((await read({ subjectType: 'staff', distributorId: DIST_A })).rows).toEqual([]);
+  });
+
+  it('characterizes broad customer slot reads without treating them as an approved access policy', async () => {
+    // Current RLS checks only subject_type, ignoring identity, distributor and entitlement.
+    // This is a direct-SQL characterization, not evidence of an HTTP exploit.
+    for (const context of [
+      { subjectType: 'shopkeeper' } as const,
+      {
+        subjectType: 'shopkeeper',
+        shopkeeperId: SHOP,
+        catalogScope: 'primary',
+        primaryDistributorId: DIST_A,
+      } as const,
+    ]) {
+      await withTenant(app, context, async ({ client }) => {
+        expect(
+          (
+            await client.query(
+              'SELECT distributor_id FROM delivery.slot_configs WHERE distributor_id=$1',
+              [DIST_B],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect(
+          (
+            await client.query(
+              'SELECT distributor_id FROM delivery.slot_reservations WHERE distributor_id=$1',
+              [DIST_B],
+            )
+          ).rowCount,
+        ).toBe(1);
+      });
+    }
+    await withTenant(app, { subjectType: 'staff', distributorId: DIST_A }, async ({ client }) => {
+      expect(
+        (
+          await client.query(
+            'SELECT distributor_id FROM delivery.slot_configs WHERE distributor_id=$1',
+            [DIST_B],
+          )
+        ).rowCount,
+      ).toBe(0);
+    });
   });
 
   it('revokes customer slot writes, including inserts and updates for any distributor', async () => {
