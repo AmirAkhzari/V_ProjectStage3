@@ -16,6 +16,8 @@ Status: static source review, not a proof of deadlock freedom, deployed configur
 
 PostgreSQL may acquire additional implicit locks for foreign keys, uniqueness, triggers, indexes and updates. The rows above are examples from static reading, not a comprehensive dependency graph. In particular, a guard only serializes participants; deployed writers, jobs, database functions, administrative changes, other apps and direct privileged access require inventory and review. No conclusion is made that the current system has a reachable deadlock.
 
+A broader, still-incomplete source writer inventory is in `DRIVER_CAPACITY_WRITER_INVENTORY.md`. The real-role characterization test models a controlled row/advisory blocking interleaving; it does not invoke the HTTP handlers or establish a production incident.
+
 ## Integration requirements before implementing the guard
 
 1. Enumerate all writers of orders, stock, driver status/schedules, assignment, city, window, payments, idempotency, wallet and outbox, including DB functions and workers. Establish the identity-service coordination boundary: a driver deactivation must not race past an eligibility check. If atomic cross-service status validation is impossible, fail closed or design an explicit reviewed fencing/versioning protocol.
