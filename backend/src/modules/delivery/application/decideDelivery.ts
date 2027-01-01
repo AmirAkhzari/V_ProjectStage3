@@ -133,12 +133,25 @@ export async function decideDelivery(
 
   try {
     return await withTenant(pools.appDb, tenant, async ({ client }) => {
-      // Two decisions (or a decision racing C8) must not both act on one delivery.
+      // B10 and B9 take the order advisory lock and order row before delivery locks.
+      // Use the scoped pre-read only to locate the lock, then recheck both rows under lock.
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        `order:${current.order_id}`,
+      ]);
+      const lockedOrder = await createOrderingApi().findOrderForAssignment(client, {
+        orderId: current.order_id,
+      });
+      if (!lockedOrder) throw notFound();
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
         `delivery:${id}`,
       ]);
       const row = await findAdminDeliveryRow(client, id);
-      if (!row) throw notFound();
+      if (
+        !row ||
+        row.order_id !== lockedOrder.id ||
+        row.distributor_id !== lockedOrder.distributorId
+      )
+        throw notFound();
       if (row.status !== 'awaiting_confirmation') throw notAwaiting();
       // Captured before the UPDATE so the audit records the state that was decided, not the result.
       const statusBefore = row.status;
