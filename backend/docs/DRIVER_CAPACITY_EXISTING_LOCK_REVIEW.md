@@ -16,7 +16,7 @@ Status: static source review, not a proof of deadlock freedom, deployed configur
 
 PostgreSQL may acquire additional implicit locks for foreign keys, uniqueness, triggers, indexes and updates. The rows above are examples from static reading, not a comprehensive dependency graph. In particular, a guard only serializes participants; deployed writers, jobs, database functions, administrative changes, other apps and direct privileged access require inventory and review. No conclusion is made that the current system has a reachable deadlock.
 
-A broader, still-incomplete source writer inventory is in `DRIVER_CAPACITY_WRITER_INVENTORY.md`. The real-role characterization test models a controlled row/advisory blocking interleaving; it does not invoke the HTTP handlers or establish a production incident.
+A broader, still-incomplete source writer inventory is in `DRIVER_CAPACITY_WRITER_INVENTORY.md`. The real-role SQL characterization models the previous opposing row/advisory order, not the updated handler. B69/B70 now acquire the order advisory lock and order row before the delivery lock, like B10/B9. Controlled B10/B69 handler tests cover two orderings, but do not establish safety of B67 or all other paths, nor an actual production incident.
 
 ## Integration requirements before implementing the guard
 

@@ -14,9 +14,9 @@ const DELIVERY = 'aa000000-0000-4000-8000-000000000005';
 const DRIVER = 'aa000000-0000-4000-8000-000000000006';
 
 /**
- * Characterizes the current B10 row-then-advisory and B69 advisory-then-row
- * sequences with the real app role and RLS. This is a controlled SQL interleaving,
- * not an HTTP exploit or proof of a production incident or complete lock ordering.
+ * Characterizes the former opposing B10/B69 lock sequences with real app role
+ * and RLS. This is controlled SQL, not the current handler implementation,
+ * an HTTP exploit, or proof of a production incident or complete lock ordering.
  */
 describe('delivery lock-order characterization (PG16, app role)', () => {
   let deps: StartedPostgresRoles;

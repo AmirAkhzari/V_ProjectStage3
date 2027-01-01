@@ -99,6 +99,20 @@ async function withApp(
   };
   const pool = fakeTenantPool((sql, params) => {
     if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
+    if (sql.includes('FROM ordering.orders') && sql.includes('FOR UPDATE')) {
+      return {
+        rows: state.row
+          ? [
+              {
+                id: state.row['order_id'],
+                distributor_id: state.row['distributor_id'],
+                status: state.row['order_status'],
+                delivery_date: state.row['delivery_date'],
+              },
+            ]
+          : [],
+      };
+    }
     if (sql.includes('FROM delivery.assignments')) {
       return { rows: state.row ? [state.row] : [] };
     }
