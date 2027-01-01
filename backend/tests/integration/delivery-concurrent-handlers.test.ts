@@ -145,4 +145,133 @@ describe('concurrent real delivery handlers (PG16 and real RLS)', () => {
       blocker.release();
     }
   });
+
+  it('characterizes confirmation-first contention with the real application handlers', async () => {
+    const orderId = 'ab000000-0000-4000-8000-000000000007';
+    const deliveryId = 'ab000000-0000-4000-8000-000000000008';
+    await owner.query(
+      `INSERT INTO ordering.orders (id, distributor_id, shop_id, number, status, delivery_date, delivery_slot, created_at)
+       VALUES ($1, $2, $3, 'ORD-RACE-2', 'shipped', CURRENT_DATE, '09:45', now())`,
+      [orderId, DIST, SHOP],
+    );
+    await owner.query(
+      `INSERT INTO delivery.assignments
+       (id, distributor_id, order_id, driver_id, sequence, status, assigned_at, submitted_at, updated_at)
+       VALUES ($1, $2, $3, $4, 1, 'awaiting_confirmation', now(), now(), now())`,
+      [deliveryId, DIST, orderId, DRIVER],
+    );
+    const blocker = await owner.connect();
+    const probe = await owner.connect();
+    const store = new PgIdempotencyStore(app);
+    const pools = { appDb: app, identityPool: identity };
+    type Outcome = { kind: 'success' } | { kind: 'error'; error: unknown };
+    let confirmed: Promise<Outcome> | undefined;
+    let assigned: Promise<Outcome> | undefined;
+    const observe = (p: Promise<unknown>): Promise<Outcome> =>
+      p.then(
+        () => ({ kind: 'success' as const }),
+        (error: unknown) => ({ kind: 'error' as const, error }),
+      );
+    const confirm = () =>
+      decideDelivery(pools, tenant, store, {
+        deliveryId,
+        decision: 'confirm',
+        key: 'race-confirm-2-0123456789',
+        staffId: STAFF,
+        staffRole: 'distributor_admin',
+        ip: null,
+      });
+    try {
+      await blocker.query('BEGIN');
+      const pid = (await blocker.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!
+        .pid;
+      await blocker.query('SELECT id FROM delivery.assignments WHERE id = $1 FOR UPDATE', [
+        deliveryId,
+      ]);
+      confirmed = observe(confirm());
+      // B69 waits on our row lock after acquiring its delivery advisory lock.
+      const deadline = Date.now() + 1200;
+      let confirmationWaiting = false;
+      while (Date.now() < deadline) {
+        const result = await owner.query<{ n: number }>(
+          'SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))',
+          [pid],
+        );
+        if ((result.rows[0]?.n ?? 0) > 0) {
+          confirmationWaiting = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+      expect(confirmationWaiting).toBe(true);
+      assigned = observe(
+        assignDriverToOrder(pools, tenant, store, {
+          orderId,
+          driverId: DRIVER,
+          key: 'race-assign-2-0123456789',
+          staffId: STAFF,
+          staffRole: 'distributor_admin',
+          ip: null,
+        }),
+      );
+      // B10 locks the order before its assignment-row read. Confirm via a NOWAIT probe.
+      let orderLocked = false;
+      while (Date.now() < deadline) {
+        await probe.query('BEGIN');
+        try {
+          await probe.query('SELECT id FROM ordering.orders WHERE id = $1 FOR UPDATE NOWAIT', [
+            orderId,
+          ]);
+        } catch (error) {
+          if (
+            typeof error === 'object' &&
+            error !== null &&
+            'code' in error &&
+            error.code === '55P03'
+          ) {
+            orderLocked = true;
+          } else {
+            throw error;
+          }
+        } finally {
+          await probe.query('ROLLBACK');
+        }
+        if (orderLocked) break;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+      expect(orderLocked).toBe(true);
+      await blocker.query('COMMIT');
+      const [confirmation, assignment] = await Promise.all([confirmed, assigned]);
+      // Current code may hit deadlock detection or the tenant lock timeout. This is
+      // characterization, not an assertion that either behavior is acceptable.
+      expect(assignment.kind).toBe('error');
+      if (assignment.kind !== 'error') throw new Error('Unexpected assignment success');
+      const transient = (error: unknown) =>
+        typeof error === 'object' &&
+        error !== null &&
+        (('code' in error && error.code === '40P01') ||
+          ('statusCode' in error && error.statusCode === 503));
+      expect(
+        transient(assignment.error) ||
+          (confirmation.kind === 'error' && transient(confirmation.error)),
+      ).toBe(true);
+      if (confirmation.kind === 'error') await confirm();
+      const state = await owner.query<{ order_status: string; delivery_status: string; n: number }>(
+        `SELECT o.status AS order_status, a.status AS delivery_status,
+                (SELECT count(*)::int FROM delivery.assignments WHERE order_id = o.id) AS n
+         FROM ordering.orders o JOIN delivery.assignments a ON a.order_id = o.id WHERE a.id = $1`,
+        [deliveryId],
+      );
+      expect(state.rows).toEqual([
+        { order_status: 'delivered', delivery_status: 'confirmed', n: 1 },
+      ]);
+    } finally {
+      await blocker.query('ROLLBACK').catch(() => {});
+      await Promise.all(
+        [confirmed, assigned].filter((p): p is Promise<Outcome> => p !== undefined),
+      );
+      probe.release();
+      blocker.release();
+    }
+  });
 });
