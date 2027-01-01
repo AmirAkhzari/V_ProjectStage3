@@ -1,0 +1,54 @@
+# Order payment and reservation reconciliation — draft for review
+
+Status: background design review, not an operational runbook or authorization to change data. The agreed design baseline and remaining open details are recorded in `CHECKOUT_RESERVATION_SPEC_DRAFT.md`; earlier alternatives below are retained as review context, not competing decisions. PR #80 remains draft; review and production migrations are deferred. Checkout and demo mock payment completion remain fail-closed in that PR. This design does not establish what exists in any deployed database, prove settlement, or authorize enabling checkout.
+
+## What the current code shows
+
+- Checkout in `ordering/application/checkout.ts` creates an order and mock order payment after decrementing offer stock and incrementing a distributor/date/slot aggregate in one database transaction. The customer HTTP checkout is gated in PR #80.
+- `delivery.slot_reservations` records only an aggregate, not which order owns each count. Checkout decrements the live offer's stock directly. Order items retain an offer reference and quantity, but these facts alone cannot prove a particular legacy stock or slot reservation is still held.
+- `completeMockPayment.ts` marks a payment paid on an `ok` mock outcome. On failure it cancels an awaiting-payment order, decrements a slot counter with `GREATEST(0, ...)`, and increments offer stock while setting `available = true`. This path has no per-order release record; aggregate clamping can conceal inconsistencies and restoring availability can override later admin decisions. In PR #80 its HTTP endpoint is gated; the proposed privilege change also prevents those customer-context release writes.
+- Payment rows carry provider, kind, status, amount and an optional order relationship; `provider = 'mock'` or `status = 'paid'` is not proof of external settlement. Historical seeded or manually changed rows may not follow the checkout path. An order status alone is not evidence that inventory or a slot is held or released.
+- Current configured slot rules, timeout, timezone and cutoff semantics are not approved. Existing code falls back to default capacity if configuration is missing. Do not treat that fallback as a production policy.
+
+## Immediate legacy reconciliation: observe first, never infer a release
+
+1. Confirm deployment version, environment, database identity, migration inventory, isolation from real customers and backup/restore readiness through the existing deployment controls. Do not run this document as an instruction to access or alter production. Determine whether there are real or demo transactions and who owns any payment provider relationship.
+2. With explicit authorization and a read-only, least-privilege process, inventory order/payment status combinations, provider, amounts, timestamps, distributor, slot, item references, and any existing audit or payment-provider evidence. Limit access and redact customer details in reports. Separately inventory slot aggregates and current stock. This is an investigation, not evidence that aggregate counts belong to specific orders.
+3. Classify each case for human review: confirmed unpaid and traceable; provider-confirmed settled; ambiguous, missing, duplicated or contradictory evidence; already fulfilled/cancelled; or demonstrably isolated demo data. Record the source and time of evidence, confidence and reviewer. Unknown is a first-class state. A mock paid row must not be classified as settled merely from its database status.
+4. Freeze ambiguous cases and affected stock/slots until an authorized operator can establish a safe action. Do not automatically restore quantities, decrement counters, replay mock completion, delete rows, mark orders paid, or infer historical reservations from item rows or aggregate totals. A settled-but-unfulfilled case needs a separately approved customer remedy/refund/fulfilment decision. Investigate orders with missing offer references or mismatched values individually.
+5. Before any eventual correction, approve a separate per-case plan: immutable evidence, exact expected before-state, authorized action and scope, one-time command identifier, concurrency control, transaction boundaries, postconditions, operator/reviewer identities, audit trail and independent verification. Revalidate under lock immediately before changing anything; stale or contradictory evidence must abort. Specify recovery and customer communication. Never use a blanket correction based only on the current aggregate. The implementation, permissions, approval and tests do not yet exist.
+
+Read-only inventory counts and classifications should be independently reconciled; no SQL or production operation is included here. Backups alone are not a transaction rollback plan and do not justify applying a migration.
+
+## Proposed future reservation model
+
+Subject to product, security and operational review; this is not a schema or policy decision already made.
+
+- Give each checkout attempt a durable reservation identity tied to one order, distributor and shopkeeper. Model stock holds per offer/quantity and a slot hold per distributor/date/slot, with immutable identifiers and explicit lifecycle (`held`, `consumed`, `released`, with an exceptional review state where evidence is inconsistent). Avoid silently adopting ambiguous legacy records as holds.
+- Define how physical/on-hand stock, available-to-sell stock, held quantity and committed orders relate. Specify which record is the source of truth and whether availability is derived or materialized. Publication, admin stock adjustments, unpublishing and product inactivity must not be undone by release. A release changes the hold exactly once, not publication or an admin's availability choice.
+- Capacity must be based on approved schedule, timezone, dates, cutoff, holidays, unit and configured limit. Define whether confirmed orders continue occupying capacity and when capacity is freed. No schedule should not silently produce an invented capacity.
+- Keep durable event/audit history for reservation transitions, with a unique transition or command identifier. A materialized counter may be used only with transactional invariants and an independently testable reconciliation method. Underflow, missing reservation, insufficient stock, contradictory state or broken invariant aborts and raises an exception for review; never clamp the discrepancy away.
+- Customer-facing access must not grant arbitrary offer or slot writes. Design a narrowly scoped, separately authorized transactional service/role and RLS model, including staff versus platform scope. If using database functions, review ownership, `search_path`, privileges, input validation and bypass risk. No customer-controlled tenant setting alone may authorize cross-tenant operations. Keep a separate least-privilege worker identity and audit access; do not grant a general bypass as a shortcut.
+
+## Payment, expiry and races
+
+- A payment intent and its provider reference must be tied to the order, amount, currency and tenant. Define provider-specific authenticated verification, event uniqueness, status mapping, currency, replay protection and reconciliation before accepting settlement. External calls must not hold database locks; persist intent/outbox state and use idempotency at both sides where supported.
+- One atomic transaction serializes each relevant local state transition. Pick and document one global lock order across checkout, callbacks, expiry, cancellation, stock updates and administrative corrections (including multiple offers sorted deterministically). Recheck state after acquiring locks. A timeout worker must claim work safely; retries and duplicate deliveries must not release twice.
+- A verified settlement arriving before expiry should commit the matching holds and make the order eligible for fulfilment once, subject to validation. Expiry or an authoritative failure may release an eligible hold once. Never send an awaiting-payment order to dispatch.
+- A verified late success after a release must **not** resurrect an order or consume stock/capacity that may have been sold to someone else. Put the payment and order in an exception/reconciliation queue; after verified provider status, an authorized process determines refund or a separately approved new purchase/fulfilment. Pending, ambiguous or unreachable provider outcomes must not be treated as failure automatically without an approved policy.
+- Define expiry duration, clock authority, provider cancellation/finality, retry policy, alerts, customer communication and the late-settlement remedy with stakeholders before implementation. Idempotency keys must be bound to request content and principal, retained long enough for retries, and have a defined conflict response; they do not replace payment event deduplication.
+
+## Required verification before enabling
+
+- PostgreSQL integration tests in GitHub Actions, using the actual restricted runtime and worker roles, migrations and FORCE RLS: cross-shop/distributor reads and writes, column-level grants, authorized staff publication, and explicit denial of direct customer stock/capacity mutation.
+- Transaction and concurrency tests: last item/last slot, duplicate checkout/key with changed body, sorted multi-offer locks, callback vs expiry/cancellation, concurrent workers, duplicate/out-of-order/late provider events, crash/retry around each transaction boundary, and failures rolling back both inventory and capacity.
+- Reconciliation tests: legacy unknowns never auto-release; seeded mismatches, missing offers/holds, duplicate evidence, stale operator approval, provider amount/currency mismatch and underflow all stop safely with an audit event. Verify release preserves explicit publication and admin availability decisions.
+- Operational review: provider sandbox verification, monitoring and alerts for stuck/exception cases, recovery drills, backup/restore and rollout/rollback rehearsal, approved access and manual correction controls, and explicit migration inventory. A client → admin → driver → admin journey must be exercised with real integration boundaries before real checkout or distributor creation is enabled.
+
+## Details still needed before implementation (see agreed baseline)
+
+1. Payment provider, currency and evidence required for authoritative settlement, final failure, cancellation and refunds; who owns reconciliation?
+2. Reservation duration and policies for unknown/late payment, customer cancellation and stock/slot release.
+3. Inventory source of truth and how admin stock changes interact with holds, fulfilment and unpublication.
+4. Slot schedule ownership, no-schedule behavior, timezone, cutoff, capacity units and lifecycle after confirmation.
+5. Whether any deployed environments contain genuine transactions, and the authorized investigation and customer-remedy process. Do not assume that they do or do not.

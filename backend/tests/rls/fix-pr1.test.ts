@@ -121,18 +121,19 @@ describe('FIX PR1 containment (items 1-4)', () => {
     );
     for (const set of [`status = 'paid'`, `paid_at = now()`, `amount = 1`])
       await denied(appPool, shop, `UPDATE payment.payments SET ${set} WHERE id = $1`, [OWN]);
-    const auth = `UPDATE payment.payments SET authority = 'a2' WHERE id = $1`;
-    expect(await rows(appPool, shop, auth, [OWN])).toBe(1);
-    expect(await rows(appPool, shop, auth, [OTHER])).toBe(0);
+    for (const set of [
+      "authority = 'a2'",
+      "redirect_url = 'https://example.test'",
+      'updated_at = now()',
+    ]) {
+      await denied(appPool, shop, `UPDATE payment.payments SET ${set} WHERE id = $1`, [OWN]);
+      await denied(appPool, shop, `UPDATE payment.payments SET ${set} WHERE id = $1`, [OTHER]);
+    }
     const cols = await ownerPool.query<{ column_name: string; allowed: boolean }>(
       `SELECT column_name, has_column_privilege('vproject_app', 'payment.payments', column_name, 'UPDATE') AS allowed FROM information_schema.columns WHERE table_schema = 'payment' AND table_name = 'payments' ORDER BY column_name`,
     );
     expect(cols.rows).toHaveLength(13);
-    expect(cols.rows.filter((r) => r.allowed).map((r) => r.column_name)).toEqual([
-      'authority',
-      'redirect_url',
-      'updated_at',
-    ]);
+    expect(cols.rows.filter((r) => r.allowed)).toEqual([]);
     const ins = await ownerPool.query(
       `SELECT has_table_privilege('vproject_app', t, 'INSERT') AS i FROM unnest(ARRAY['payment.payments', 'membership.subscriptions']) t`,
     );

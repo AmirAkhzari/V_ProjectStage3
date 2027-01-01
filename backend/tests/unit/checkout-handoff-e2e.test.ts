@@ -1,5 +1,8 @@
+import { completeMockPayment } from '../../src/modules/payment/application/completeMockPayment.js';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
+import { submitCheckout } from '../../src/modules/ordering/application/checkout.js';
+import { createMembershipApi } from '../../src/modules/membership/api.js';
 import { testConfig } from '../helpers/config.js';
 import { fakeTenantPool } from '../helpers/fakeTenantPool.js';
 import { allowAllSessionAuthority } from '../helpers/sessionAuthority.js';
@@ -10,7 +13,7 @@ const DIST_2 = '02000000-0000-4000-8000-000000000002';
 const ADDR_1 = '08000000-0000-4000-8000-000000000001';
 const OFFER_1 = '07000000-0000-4000-8000-000000000001';
 
-describe('End-to-end checkout, slots, payment, and isolation', () => {
+describe('Mocked checkout service, slot and payment behavior (not end-to-end)', () => {
   function createHarness() {
     const state = {
       stockInCases: 10,
@@ -233,6 +236,7 @@ describe('End-to-end checkout, slots, payment, and isolation', () => {
     { name: 'non-demo gateway', demo: false, paymentMethod: 'gateway' },
     { name: 'non-demo wallet', demo: false, paymentMethod: 'wallet' },
     { name: 'demo wallet', demo: true, paymentMethod: 'wallet' },
+    { name: 'demo gateway', demo: true, paymentMethod: 'gateway' },
   ])(
     'fails closed for $name without creating an order or payment',
     async ({ demo, paymentMethod }) => {
@@ -251,6 +255,13 @@ describe('End-to-end checkout, slots, payment, and isolation', () => {
         appDb: pool.pool,
       });
       try {
+        const slots = await app.inject({
+          method: 'GET',
+          url: `/v1/app/distributors/${DIST_1}/slots`,
+          headers: { authorization: 'Bearer tok' },
+        });
+        expect(slots.statusCode).toBe(503);
+        expect(slots.json()).not.toHaveProperty('times');
         const response = await app.inject({
           method: 'POST',
           url: '/v1/app/checkout',
@@ -276,7 +287,7 @@ describe('End-to-end checkout, slots, payment, and isolation', () => {
     },
   );
 
-  it('completes slots -> quote -> idempotent checkout -> mock payment -> pending order', async () => {
+  it('exercises the unmounted checkout service with a fake database, followed by mock payment', async () => {
     const { state, pool } = createHarness();
     const app = await buildApp({
       config: testConfig({ NODE_ENV: 'development', DEMO_LOGIN_ENABLED: 'true' }),
@@ -294,9 +305,8 @@ describe('End-to-end checkout, slots, payment, and isolation', () => {
         url: `/v1/app/distributors/${DIST_1}/slots`,
         headers: { authorization: 'Bearer tok' },
       });
-      expect(slotsRes.statusCode).toBe(200);
-      const days = slotsRes.json() as Array<{ key: string; available: boolean }>;
-      expect(days).toHaveLength(7);
+      expect(slotsRes.statusCode).toBe(503);
+      expect(slotsRes.json()).not.toHaveProperty('times');
 
       const quoteRes = await app.inject({
         method: 'POST',
@@ -315,64 +325,61 @@ describe('End-to-end checkout, slots, payment, and isolation', () => {
         distributorId: DIST_1,
         items: [{ productId: OFFER_1, qty: 2 }],
         addressId: ADDR_1,
-        deliveryDate: days[0]!.key,
+        deliveryDate: '2030-01-01',
         deliverySlot: '09:45',
-        paymentMethod: 'gateway',
+        paymentMethod: 'gateway' as const,
         expectedTotal: 225000,
       };
-      const checkout1 = await app.inject({
-        method: 'POST',
-        url: '/v1/app/checkout',
-        headers: {
-          authorization: 'Bearer tok',
-          'idempotency-key': 'checkout-key-0123456789',
-        },
-        payload: checkoutPayload,
-      });
-      expect(checkout1.statusCode).toBe(200);
-      const body1 = checkout1.json() as {
-        order: { id: string; status: string };
-        payment: { id: string };
-      };
+      const tenant = { subjectType: 'shopkeeper', shopkeeperId: SHOP_ID } as const;
+      const key = 'checkout-key-0123456789';
+      const body1 = await submitCheckout(
+        pool.pool,
+        createMembershipApi(),
+        tenant,
+        checkoutPayload,
+        key,
+      );
       expect(body1.order.status).toBe('awaiting_payment');
       expect(state.stockInCases).toBe(8);
       expect(state.slotReserved).toBe(1);
 
-      // Duplicate checkout with same Idempotency-Key must replay without decrementing stock again
-      const checkoutReplay = await app.inject({
-        method: 'POST',
-        url: '/v1/app/checkout',
-        headers: {
-          authorization: 'Bearer tok',
-          'idempotency-key': 'checkout-key-0123456789',
-        },
-        payload: checkoutPayload,
-      });
-      expect(checkoutReplay.statusCode).toBe(200);
-      expect(checkoutReplay.json()).toEqual(body1);
+      const replay = await submitCheckout(
+        pool.pool,
+        createMembershipApi(),
+        tenant,
+        checkoutPayload,
+        key,
+      );
+      expect(replay).toEqual(body1);
       expect(state.stockInCases).toBe(8);
+      await expect(
+        submitCheckout(
+          pool.pool,
+          createMembershipApi(),
+          tenant,
+          {
+            ...checkoutPayload,
+            items: [{ productId: OFFER_1, qty: 3 }],
+          },
+          key,
+        ),
+      ).rejects.toMatchObject({ statusCode: 409 });
 
-      // Same key with different payload must return 409 conflict
-      const checkoutConflict = await app.inject({
-        method: 'POST',
-        url: '/v1/app/checkout',
-        headers: {
-          authorization: 'Bearer tok',
-          'idempotency-key': 'checkout-key-0123456789',
-        },
-        payload: { ...checkoutPayload, items: [{ productId: OFFER_1, qty: 3 }] },
-      });
-      expect(checkoutConflict.statusCode).toBe(409);
-
-      // Completing payment transitions order to pending (ready for Admin/Driver)
-      const payRes = await app.inject({
-        method: 'POST',
-        url: `/v1/app/payments/${body1.payment.id}/mock-complete`,
-        headers: { authorization: 'Bearer tok' },
-        payload: { outcome: 'ok' },
-      });
-      expect(payRes.statusCode).toBe(200);
-      expect(payRes.json().data.order.status).toBe('pending');
+      // The HTTP path is unavailable; exercise only the old service against a fake DB.
+      for (const outcome of ['ok', 'fail'] as const) {
+        const response = await app.inject({
+          method: 'POST',
+          url: `/v1/app/payments/${body1.payment.id}/mock-complete`,
+          headers: { authorization: 'Bearer tok' },
+          payload: { outcome },
+        });
+        expect(response.statusCode).toBe(503);
+        expect(state.orderStatus).toBe('awaiting_payment');
+        expect(state.stockInCases).toBe(8);
+        expect(state.slotReserved).toBe(1);
+      }
+      const result = await completeMockPayment(pool.pool, tenant, body1.payment.id, 'ok');
+      expect(result.data?.order?.status).toBe('pending');
       expect(state.orderStatus).toBe('pending');
     } finally {
       await app.close();
@@ -392,13 +399,13 @@ describe('End-to-end checkout, slots, payment, and isolation', () => {
       appDb: pool.pool,
     });
     try {
-      // Free-plan customer cannot access another distributor
+      // Slot reads fail closed for both entitled and other distributors.
       const wrongDist = await app.inject({
         method: 'GET',
         url: `/v1/app/distributors/${DIST_2}/slots`,
         headers: { authorization: 'Bearer tok' },
       });
-      expect(wrongDist.statusCode).toBe(403);
+      expect(wrongDist.statusCode).toBe(503);
 
       const wrongQuote = await app.inject({
         method: 'POST',
@@ -409,14 +416,11 @@ describe('End-to-end checkout, slots, payment, and isolation', () => {
       expect(wrongQuote.statusCode).toBe(403);
 
       // Checkout then fail payment -> releases stock & slot
-      const checkout = await app.inject({
-        method: 'POST',
-        url: '/v1/app/checkout',
-        headers: {
-          authorization: 'Bearer tok',
-          'idempotency-key': 'checkout-fail-key-012345',
-        },
-        payload: {
+      const checkout = await submitCheckout(
+        pool.pool,
+        createMembershipApi(),
+        { subjectType: 'shopkeeper', shopkeeperId: SHOP_ID },
+        {
           distributorId: DIST_1,
           items: [{ productId: OFFER_1, qty: 3 }],
           addressId: ADDR_1,
@@ -424,19 +428,18 @@ describe('End-to-end checkout, slots, payment, and isolation', () => {
           deliverySlot: '09:45',
           paymentMethod: 'gateway',
         },
-      });
-      expect(checkout.statusCode).toBe(200);
+        'checkout-fail-key-012345',
+      );
       expect(state.stockInCases).toBe(7);
       expect(state.slotReserved).toBe(1);
 
-      const failPay = await app.inject({
-        method: 'POST',
-        url: `/v1/app/payments/${checkout.json().payment.id}/mock-complete`,
-        headers: { authorization: 'Bearer tok' },
-        payload: { outcome: 'fail' },
-      });
-      expect(failPay.statusCode).toBe(200);
-      expect(failPay.json()).toEqual({ ok: false });
+      const failPay = await completeMockPayment(
+        pool.pool,
+        { subjectType: 'shopkeeper', shopkeeperId: SHOP_ID },
+        checkout.payment.id,
+        'fail',
+      );
+      expect(failPay).toEqual({ ok: false });
       expect(state.orderStatus).toBe('cancelled');
       expect(state.stockInCases).toBe(10);
       expect(state.slotReserved).toBe(0);

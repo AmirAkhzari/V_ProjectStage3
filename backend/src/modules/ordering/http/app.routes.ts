@@ -4,14 +4,8 @@ import { z } from 'zod';
 import { AppError } from '../../../platform/http/errors.js';
 import { getMyOrder, readOrderId } from '../application/getMyOrder.js';
 import { getMyOrders, type AppOrder, type GetMyOrdersResult } from '../application/getMyOrders.js';
-import {
-  parseCheckoutBody,
-  parseQuoteBody,
-  quoteCheckout,
-  submitCheckout,
-} from '../application/checkout.js';
+import { parseQuoteBody, quoteCheckout } from '../application/checkout.js';
 import { createMembershipApi } from '../../membership/api.js';
-import { readIdempotencyKey } from '../../../platform/http/idempotency.js';
 import { CLIENT_ORDER_STATUSES, ORDER_STATUSES } from '../domain/orderStatus.js';
 
 export const appOrderItemSchema = z
@@ -189,24 +183,14 @@ export const appRoutes: FastifyPluginAsync = async (app) => {
     return quoteCheckout(app.appDb, membershipApi, request.tenant, input);
   });
 
+  // No PostgreSQL-backed checkout, even in demo mode, until reservation and
+  // payment access have been redesigned. Frontend mock mode is unaffected.
   app.post('/checkout', { schema: { operationId: 'A30' } }, async (request) => {
-    // Real checkout is not ready: mock payment and reservation recovery require review.
-    // Demo mode is restricted by demoLoginEnabled to non-production or staging.
-    if (!app.demoLogin) {
-      throw new AppError('SERVICE_UNAVAILABLE', 503, 'Checkout is not available', {
-        retryAfter: 60,
-      });
-    }
     if (!request.tenant?.shopkeeperId) {
       throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
     }
-    const key = readIdempotencyKey(request.headers['idempotency-key']);
-    const input = parseCheckoutBody(request.body);
-    if (!app.appDb) {
-      throw new AppError('SERVICE_UNAVAILABLE', 503, 'Service temporarily unavailable', {
-        retryAfter: 5,
-      });
-    }
-    return submitCheckout(app.appDb, membershipApi, request.tenant, input, key);
+    throw new AppError('SERVICE_UNAVAILABLE', 503, 'Checkout is not available', {
+      retryAfter: 60,
+    });
   });
 };

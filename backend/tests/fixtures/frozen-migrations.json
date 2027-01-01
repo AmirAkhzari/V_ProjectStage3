@@ -47,6 +47,9 @@
     "0042_distributor_delivery_drafts.sql": "501c0cf8d12d7a85859e172b28d5c0ecdb6ed92125b1f4c5cdeae164b49e2094",
     "0043_catalog_managed_offer_registry.sql": "5089a01e0012bd60a1aba5a961ecff34eabb2143a2e69e76a5615a902ebb2702",
     "0044_catalog_publication_rls.sql": "49190f303b1a5c08fb7a1730bfbc57aac6f9e3e5758a03df578acd50706775bd",
-    "0045_checkout_slots_reservations.sql": "d6742d873dc08c9eb418fdbae84486d236b37aea642c01351d8c456397bc0223"
+    "0045_checkout_slots_reservations.sql": "d6742d873dc08c9eb418fdbae84486d236b37aea642c01351d8c456397bc0223",
+    "0046_close_customer_write_policies.sql": "eff4c5041052006921bf1192b8f1cd4fa2ae0b58d38738b5529e078e53443974",
+    "0047_revoke_app_payment_updates.sql": "001b2f77109a62dea51a99e2ee8dc5c1383f07f51a3599c408bc3f626566481d",
+    "0048_gate_customer_slot_reads.sql": "4fcb90e206a394d752326759ceb4ac8d4405d187a53e7313e6812ba6269e5098"
   }
 }
